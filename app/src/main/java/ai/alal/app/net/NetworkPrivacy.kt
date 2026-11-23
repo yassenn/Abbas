@@ -61,6 +61,69 @@ object NetworkPrivacy {
             configure()
         }.build()
 
+    /**
+     * TCP-connects to the configured proxy with a short timeout. Blocking: call
+     * off the main thread. Returns true when mode is OFF (nothing to reach).
+     */
+    fun isProxyReachable(timeoutMs: Int = 1500): Boolean {
+        val r = route
+        if (r.mode == OFF) return true
+        return try {
+            java.net.Socket().use { it.connect(InetSocketAddress(r.host, r.port), timeoutMs) }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** The user-facing text for "the proxy can't be reached" in the current mode. */
+    fun proxyDownMessage(): String {
+        val r = route
+        return if (r.mode == TOR) {
+            "Orbot isn't connected. Open Orbot and wait until it says Connected, or turn off Tor in Alal's network privacy settings."
+        } else {
+            "Can't reach your SOCKS proxy at ${r.host}:${r.port}. Check it's running or turn it off in network privacy settings."
+        }
+    }
+
+    /**
+     * Pure, message-based check: a clear message when [e] looks like the proxy
+     * itself is unreachable (and a proxy is in use), else null. Never touches
+     * the network. See [explain] for the version that confirms with a TCP probe.
+     */
+    fun describeFailure(e: Throwable): String? = if (looksLikeProxyFailure(e)) proxyDownMessage() else null
+
+    /**
+     * [describeFailure] plus a confirmation: if the error looks proxy-related
+     * but the proxy actually accepts connections, the proxy isn't the cause
+     * (e.g. Tor reporting "SOCKS: Host unreachable" for the target) and null is
+     * returned so the original message is kept. Blocking; call off the main thread.
+     */
+    fun explain(e: Throwable): String? {
+        if (!looksLikeProxyFailure(e)) return null
+        return if (isProxyReachable()) null else proxyDownMessage()
+    }
+
+    private fun looksLikeProxyFailure(e: Throwable): Boolean {
+        val r = route
+        if (r.mode == OFF) return false
+        val hostPort = "${r.host}:${r.port}"
+        var t: Throwable? = e
+        var depth = 0
+        while (t != null && depth++ < 8) {
+            val msg = t.message.orEmpty()
+            val mentionsProxy = msg.contains(hostPort) || msg.contains(r.host) && msg.contains(r.port.toString())
+            when {
+                t is java.net.UnknownHostException && (mentionsProxy || msg.contains(r.host)) -> return true
+                t is java.net.ConnectException && (mentionsProxy || msg.contains("refused", true)) -> return true
+                t is java.net.SocketException && (mentionsProxy || msg.contains("SOCKS", true) ||
+                    msg.contains("refused", true)) -> return true
+            }
+            t = t.cause?.takeIf { it !== t }
+        }
+        return false
+    }
+
     /** Route a JavaMail session (IMAP) through the same proxy. */
     fun applyToMail(props: Properties, protocol: String = "imaps") {
         val r = route

@@ -512,7 +512,7 @@ class ChatViewModel(
                 _stripePaymentEvent.emit(config)
                 viewModelScope.launch(Dispatchers.Main) { onResult(true, "Stripe ready") }
             } catch (e: Exception) {
-                viewModelScope.launch(Dispatchers.Main) { onResult(false, "Stripe init failed: ${e.message}") }
+                viewModelScope.launch(Dispatchers.Main) { onResult(false, "Stripe init failed: ${ai.alal.app.net.NetworkPrivacy.explain(e) ?: e.message}") }
             }
         }
     }
@@ -530,7 +530,7 @@ class ChatViewModel(
                 _payPalPaymentEvent.emit(PayPalPaymentConfig(orderId = orderId))
                 viewModelScope.launch(Dispatchers.Main) { onResult(true, "PayPal ready") }
             } catch (e: Exception) {
-                viewModelScope.launch(Dispatchers.Main) { onResult(false, "PayPal init failed: ${e.message}") }
+                viewModelScope.launch(Dispatchers.Main) { onResult(false, "PayPal init failed: ${ai.alal.app.net.NetworkPrivacy.explain(e) ?: e.message}") }
             }
         }
     }
@@ -644,6 +644,7 @@ class ChatViewModel(
                         _uiState.value = ChatUiState.Corrupted(model, exception.message ?: "Model files are corrupted")
                     }
                     else -> {
+                        // Download failures already carry the Orbot/SOCKS message (see ModelDownloader).
                         val msg = exception?.message ?: "An unexpected error occurred during initialization."
                         val protectedMsg = if (msg.contains("Access Denied", ignoreCase = true)) {
                             "This model is gated. Please visit the Hugging Face URL and accept the license, then try again."
@@ -960,9 +961,11 @@ class ChatViewModel(
                             }
                         }.trimEnd()
                     } else {
+                        WebSearchRepository.lastProxyFailure()?.let { _errors.emit(it) }
                         ""
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    withContext(Dispatchers.IO) { ai.alal.app.net.NetworkPrivacy.explain(e) }?.let { _errors.emit(it) }
                     ""
                 }
             }

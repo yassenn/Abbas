@@ -115,7 +115,7 @@ object ModelCatalog {
             "Model list updated (${list.size} models)"
         } catch (e: Exception) {
             if (BuildConfig.DEBUG) android.util.Log.w("Catalog", "Refresh failed", e)
-            "Couldn't check for model updates: ${e.message ?: "network error"}"
+            NetworkPrivacy.explain(e) ?: "Couldn't check for model updates: ${e.message ?: "network error"}"
         }
     }
 

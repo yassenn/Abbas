@@ -204,7 +204,8 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
                 _message.value = "Added ${account.email}"
                 refresh()
             } catch (e: Exception) {
-                _outlook.value = OutlookSignIn(error = e.message ?: "Sign-in failed")
+                val proxyMsg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ai.alal.app.net.NetworkPrivacy.explain(e) }
+                _outlook.value = OutlookSignIn(error = proxyMsg ?: e.message ?: "Sign-in failed")
             }
         }
     }

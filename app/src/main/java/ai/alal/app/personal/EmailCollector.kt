@@ -41,7 +41,8 @@ object EmailCollector {
                 store.upsert(updated)
             } catch (e: Exception) {
                 if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Email sync failed for ${account.label}", e)
-                store.upsert(account.copy(lastError = e.message ?: e.javaClass.simpleName))
+                val msg = ai.alal.app.net.NetworkPrivacy.explain(e) ?: e.message ?: e.javaClass.simpleName
+                store.upsert(account.copy(lastError = msg))
             }
         }
         return out
@@ -54,7 +55,7 @@ object EmailCollector {
             open(account, password).close()
             null
         } catch (e: Exception) {
-            e.message ?: e.javaClass.simpleName
+            ai.alal.app.net.NetworkPrivacy.explain(e) ?: e.message ?: e.javaClass.simpleName
         }
     }
 

@@ -150,7 +150,7 @@ class DownloadService : Service() {
                             progress = 1f,
                             status = "Failed",
                             done = true,
-                            error = err?.message ?: "Unknown error"
+                            error = err?.let { ai.alal.app.net.NetworkPrivacy.explain(it) } ?: err?.message ?: "Unknown error"
                         )
                         _currentStates[model.id] = failed
                         _progressFlow.tryEmit(failed)
@@ -162,7 +162,8 @@ class DownloadService : Service() {
                 _progressFlow.tryEmit(state.copy(status = "Cancelled", done = true))
             } catch (e: Exception) {
                 if (BuildConfig.DEBUG) android.util.Log.e("DownloadSvc", "Download exception: ${e.javaClass.simpleName}: ${e.message}", e)
-                val failed = state.copy(status = "Failed: ${e.message}", done = true, error = e.message)
+                val msg = ai.alal.app.net.NetworkPrivacy.explain(e) ?: e.message
+                val failed = state.copy(status = "Failed: $msg", done = true, error = msg)
                 _currentStates[model.id] = failed
                 _progressFlow.tryEmit(failed)
             }

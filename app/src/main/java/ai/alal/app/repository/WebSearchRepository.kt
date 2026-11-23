@@ -216,15 +216,25 @@ object WebSearchRepository {
             .header("User-Agent", USER_AGENT)
             .build()
 
+        proxyFailure = null
         return try {
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string() ?: return emptyList()
                 parseResultsV2(body, limit)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            proxyFailure = ai.alal.app.net.NetworkPrivacy.explain(e)
             emptyList()
         }
     }
+
+    @Volatile private var proxyFailure: String? = null
+
+    /**
+     * Set when the most recent search failed because the privacy proxy (Tor/SOCKS)
+     * couldn't be reached, so the UI can say so instead of silently searching nothing.
+     */
+    fun lastProxyFailure(): String? = proxyFailure
 
     /**
      * DDG Lite v2 parser: result-link <a> tags and result-snippet <td> blocks

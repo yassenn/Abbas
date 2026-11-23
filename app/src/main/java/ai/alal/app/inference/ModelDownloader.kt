@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import okhttp3.Call
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -22,7 +21,6 @@ class ModelDownloader(private val token: String? = null) {
         const val PROGRESS_STEP_BYTES = 2L * 1024 * 1024
     }
 
-    private val client: OkHttpClient = ai.alal.app.net.NetworkPrivacy.client()
     private var currentCall: Call? = null
 
     /**
@@ -47,7 +45,8 @@ class ModelDownloader(private val token: String? = null) {
             if (e is kotlinx.coroutines.CancellationException) {
                 throw e
             }
-            throw IOException("Failed to download model: ${e.message}", e)
+            val proxyMsg = ai.alal.app.net.NetworkPrivacy.explain(e)
+            throw IOException(proxyMsg ?: "Failed to download model: ${e.message}", e)
         } finally {
             currentCall?.cancel()
         }
@@ -69,7 +68,8 @@ class ModelDownloader(private val token: String? = null) {
             requestBuilder.addHeader("Authorization", "Bearer $it")
         }
 
-        val call = client.newCall(requestBuilder.build())
+        // Built per request so the current privacy route always applies (fail-closed).
+        val call = ai.alal.app.net.NetworkPrivacy.client().newCall(requestBuilder.build())
         currentCall = call
         try {
             call.execute().use { response ->
