@@ -80,18 +80,6 @@ val retiredModels: List<ModelConfig> get() = ai.alal.app.inference.ModelCatalog.
 val builtInModels = listOf(
     // ── High: best answers and summaries ───────────────────────────────────────
     ModelConfig(
-        id = "Qwen3.5-9B-Q4_K_M",
-        name = "Qwen3.5 9B (Alibaba)",
-        ggufFile = "Qwen3.5-9B-Q4_K_M.gguf",
-        baseUrl = "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/",
-        estimatedRamBytes = 9_500_000_000L,
-        contextSize = 8192,
-        tier = "HIGH",
-        strengths = listOf("CHAT", "REASONING", "CODING", "SUMMARIES", "DOCUMENTS", "LANGUAGES"),
-        note = "Smartest model here. Flagship phones with 12 GB+ RAM only.",
-        sha256 = "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
-    ),
-    ModelConfig(
         id = "Qwen3.5-4B-Q4_K_M",
         name = "Qwen3.5 4B (Alibaba)",
         ggufFile = "Qwen3.5-4B-Q4_K_M.gguf",
@@ -162,18 +150,6 @@ val builtInModels = listOf(
         strengths = listOf("REASONING", "CODING", "CHAT"),
         note = "Precise, structured answers; strong at math and code.",
         sha256 = "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a"
-    ),
-    ModelConfig(
-        id = "Ministral-3-8B-Instruct-2512-Q4_K_M",
-        name = "Ministral 3 8B (Mistral)",
-        ggufFile = "Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
-        baseUrl = "https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF/resolve/main/",
-        estimatedRamBytes = 6_500_000_000L,
-        contextSize = 4096,
-        tier = "HIGH",
-        strengths = listOf("CHAT", "LANGUAGES", "SUMMARIES"),
-        note = "High quality, great in European languages. Needs lots of RAM; slow.",
-        sha256 = "33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761"
     ),
 
     // ── Mid: good balance of speed and quality ─────────────────────────────────
@@ -270,6 +246,24 @@ val builtInModels = listOf(
  * are already on the phone, so nobody loses a model they downloaded.
  */
 val retiredBuiltIn = listOf(
+    ModelConfig(
+        id = "Qwen3.5-9B-Q4_K_M",
+        name = "Qwen3.5 9B (Alibaba)",
+        ggufFile = "Qwen3.5-9B-Q4_K_M.gguf",
+        baseUrl = "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/",
+        estimatedRamBytes = 9_500_000_000L,
+        tier = "RETIRED",
+        note = "Too large for most phones (needs 12 GB+ RAM). Kept because it is on your phone."
+    ),
+    ModelConfig(
+        id = "Ministral-3-8B-Instruct-2512-Q4_K_M",
+        name = "Ministral 3 8B (Mistral)",
+        ggufFile = "Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+        baseUrl = "https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF/resolve/main/",
+        estimatedRamBytes = 6_500_000_000L,
+        tier = "RETIRED",
+        note = "Too large and slow for most phones. Kept because it is on your phone."
+    ),
     ModelConfig(
         id = "Olmo-3-7B-Instruct-Q4_K_M",
         name = "OLMo 3 7B (Ai2)",
