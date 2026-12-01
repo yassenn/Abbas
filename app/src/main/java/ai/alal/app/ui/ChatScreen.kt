@@ -67,6 +67,10 @@ fun ChatScreen(viewModel: ChatViewModel) {
     val systemPromptSettings by viewModel.systemPromptSettings.collectAsState()
 
     var currentTab by rememberSaveable { mutableStateOf(AppTab.CHAT) }
+    var digestSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = currentTab == AppTab.DIGEST && digestSettingsOpen) {
+        digestSettingsOpen = false
+    }
     var showAddCustomModel by remember { mutableStateOf(false) }
     var showClearChats by remember { mutableStateOf(false) }
     var showDocumentPicker by remember { mutableStateOf(false) }
@@ -430,7 +434,13 @@ fun ChatScreen(viewModel: ChatViewModel) {
                     )
                     currentTab == AppTab.DIGEST -> CenterAlignedTopAppBar(
                         title = {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (digestSettingsOpen) {
+                                Text(
+                                    "Summary settings",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     "Summaries & To-dos",
                                     style = MaterialTheme.typography.titleMedium,
@@ -444,8 +454,19 @@ fun ChatScreen(viewModel: ChatViewModel) {
                             }
                         },
                         navigationIcon = {
-                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            if (digestSettingsOpen) {
+                                IconButton(onClick = { digestSettingsOpen = false }) {
+                                    Icon(Icons.Outlined.ArrowBack, contentDescription = "Go back to summaries")
+                                }
+                            } else IconButton(onClick = { scope.launch { drawerState.open() } }) {
                                 Icon(Icons.Outlined.Menu, contentDescription = "Menu")
+                            }
+                        },
+                        actions = {
+                            if (!digestSettingsOpen) {
+                                IconButton(onClick = { digestSettingsOpen = true }) {
+                                    Icon(Icons.Outlined.Settings, contentDescription = "Open summary settings")
+                                }
                             }
                         },
                         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -532,7 +553,11 @@ fun ChatScreen(viewModel: ChatViewModel) {
                     }
                 } else if (currentTab == AppTab.DIGEST && uiState != ChatUiState.Donating) {
                     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-                        DigestScreen(viewModel = androidx.lifecycle.viewmodel.compose.viewModel<PersonalViewModel>())
+                        DigestScreen(
+                            viewModel = androidx.lifecycle.viewmodel.compose.viewModel<PersonalViewModel>(),
+                            showSettings = digestSettingsOpen,
+                            onOpenSettings = { digestSettingsOpen = true }
+                        )
                     }
                 } else if (currentTab == AppTab.DOCS && uiState != ChatUiState.Donating) {
                     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {

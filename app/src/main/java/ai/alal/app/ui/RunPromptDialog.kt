@@ -30,15 +30,11 @@ fun RunPromptDialog(
     saved: List<SummaryPromptEntity>,
     onRun: (PromptSpec) -> Unit,
     onSave: (name: String, prompt: String) -> Unit,
-    onRename: (id: Long, name: String) -> Unit,
-    onDelete: (id: Long) -> Unit,
     onDismiss: () -> Unit
 ) {
     var choice by rememberSaveable { mutableStateOf("b0") }
     var custom by rememberSaveable { mutableStateOf("") }
     var presetName by rememberSaveable { mutableStateOf("") }
-    var renaming by remember { mutableStateOf<SummaryPromptEntity?>(null) }
-    var deleting by remember { mutableStateOf<SummaryPromptEntity?>(null) }
 
     val spec: PromptSpec? = when {
         choice == CUSTOM -> custom.trim().takeIf { it.isNotEmpty() }?.let { BuiltInPrompts.custom(it) }
@@ -55,10 +51,7 @@ fun RunPromptDialog(
                 Spacer(Modifier.height(8.dp))
                 BuiltInPrompts.all.forEachIndexed { i, (name, _) -> ChoiceRow(name, choice == "b$i", onSelect = { choice = "b$i" }) }
                 saved.forEach { p ->
-                    ChoiceRow(p.name, choice == "s${p.id}", { choice = "s${p.id}" }) {
-                        IconButton(onClick = { renaming = p }) { Icon(Icons.Outlined.Edit, contentDescription = "Rename preset ${p.name}") }
-                        IconButton(onClick = { deleting = p }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete preset ${p.name}") }
-                    }
+                    ChoiceRow(p.name, choice == "s${p.id}", { choice = "s${p.id}" })
                 }
                 ChoiceRow("Write my own prompt", choice == CUSTOM, onSelect = { choice = CUSTOM })
                 if (choice == CUSTOM) {
@@ -83,31 +76,6 @@ fun RunPromptDialog(
         confirmButton = { TextButton(onClick = { spec?.let(onRun) }, enabled = spec != null) { Text("Run prompt") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
-
-    renaming?.let { target ->
-        var name by remember(target.id) { mutableStateOf(target.name) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text("Rename preset") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, singleLine = true, label = { Text("Name") }) },
-            confirmButton = { TextButton(onClick = { onRename(target.id, name); renaming = null }, enabled = name.isNotBlank()) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } }
-        )
-    }
-    deleting?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete preset?") },
-            text = { Text("\"${target.name}\" will be removed. Summaries already made with it are kept.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (choice == "s${target.id}") choice = "b0"
-                    onDelete(target.id); deleting = null
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
-        )
-    }
 }
 
 @Composable

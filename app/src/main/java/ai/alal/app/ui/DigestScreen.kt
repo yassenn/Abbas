@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import kotlinx.coroutines.launch
@@ -51,10 +52,9 @@ import java.util.Locale
 
 /** Summaries & To-dos tab: digests and tasks drafted from the user's phone activity. */
 @Composable
-fun DigestScreen(viewModel: PersonalViewModel) {
+fun DigestScreen(viewModel: PersonalViewModel, showSettings: Boolean, onOpenSettings: () -> Unit) {
     val sources by viewModel.sources.collectAsState()
     val message by viewModel.message.collectAsState()
-    var page by rememberSaveable { mutableStateOf(0) }
 
     // Permissions and system toggles are granted in other screens; re-read on return.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -72,37 +72,22 @@ fun DigestScreen(viewModel: PersonalViewModel) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            TabRow(
-                selectedTabIndex = page,
-                containerColor = MaterialTheme.colorScheme.background,
-                contentColor = AlalBlue
-            ) {
-                listOf("Summaries", "Data access", "Write access").forEachIndexed { i, title ->
-                    Tab(selected = page == i, onClick = { page = i }, text = { Text(title) })
-                }
-            }
-            when (page) {
-                0 -> SummariesPage(viewModel, sources, onOpenSources = { page = 1 })
-                1 -> DataAccessPage(viewModel, sources)
-                else -> WriteAccessPage(viewModel, sources)
-            }
-        }
+        if (showSettings) SummarySettingsScreen(viewModel, sources)
+        else SummariesPage(viewModel, sources, onOpenSettings = onOpenSettings)
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
-private fun SourceState.anyOn(): Boolean =
+internal fun SourceState.anyOn(): Boolean =
     sms || calls || notifications || (files && folders.isNotEmpty()) || allFiles || (email && emailAccounts.isNotEmpty()) || usage || calendar || health || location || screen
 
 @Composable
-private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, onOpenSources: () -> Unit) {
+private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, onOpenSettings: () -> Unit) {
     val todos by viewModel.todos.collectAsState()
     val digests by viewModel.digests.collectAsState()
     val pending by viewModel.pendingCount.collectAsState()
     val progress by viewModel.progress.collectAsState()
     val routine by viewModel.routine.collectAsState()
-    var showErase by remember { mutableStateOf(false) }
     val linkCounts by viewModel.linkCounts.collectAsState()
     val busy by viewModel.summaryBusy.collectAsState()
     var selecting by rememberSaveable { mutableStateOf(false) }
@@ -124,8 +109,6 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
                 showRunPrompt = false; selecting = false; selected = emptySet()
             },
             onSave = viewModel::savePromptPreset,
-            onRename = viewModel::renamePromptPreset,
-            onDelete = viewModel::deletePromptPreset,
             onDismiss = { showRunPrompt = false }
         )
     }
@@ -173,8 +156,8 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
                         TextButton(onClick = {
                             showParentsOf = null
                             val index = digests.indexOfFirst { it.id == p.id }
-                            // Rows above the summaries: control card, [turn-on hint], 4 cards, to-do header, to-dos, header, [select bar].
-                            val above = 1 + (if (!sources.anyOn()) 1 else 0) + 4 + 1 + maxOf(1, todos.size) + 1 +
+                            // Rows above the summaries: control card, [turn-on hint], routine card, to-do header, to-dos, header, [select bar].
+                            val above = 1 + (if (!sources.anyOn()) 1 else 0) + 1 + 1 + maxOf(1, todos.size) + 1 +
                                 (if (selecting && !busy) 1 else 0)
                             if (index >= 0) scope.launch { listState.animateScrollToItem(above + index) }
                         }) { Text(displayTitle(p), maxLines = 1) }
@@ -182,20 +165,6 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
                 }
             },
             confirmButton = { TextButton(onClick = { showParentsOf = null }) { Text("Close") } }
-        )
-    }
-
-    if (showErase) {
-        AlertDialog(
-            onDismissRequest = { showErase = false },
-            title = { Text("Erase collected data?") },
-            text = { Text("Deletes every collected message, call, notification, document, usage, health, location and screen record, plus all summaries and to-dos. Your chats are not affected.") },
-            confirmButton = {
-                TextButton(onClick = { viewModel.eraseAll(); showErase = false }) {
-                    Text("Erase", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { showErase = false }) { Text("Cancel") } }
         )
     }
 
@@ -210,25 +179,19 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
                 sources = sources,
                 pending = pending,
                 progress = progress,
-                onBackground = viewModel::setBackground,
                 onSummarize = viewModel::summarizeNow,
                 enabled = sources.anyOn()
             )
         }
         if (!sources.anyOn()) {
             item {
-                TextButton(onClick = onOpenSources) {
-                    Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                TextButton(onClick = onOpenSettings) {
+                    Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Turn on a data source in Data access")
+                    Text("Turn on a data source in Summary settings")
                 }
             }
         }
-
-        item { SummarySettingsCard(viewModel, sources) }
-        item { SummaryInstructionsCard(viewModel, sources) }
-
-        item { DmCheckCard(viewModel, sources, busy = progress != null) }
 
         item { RoutineCard(routine?.describe()) }
 
@@ -292,18 +255,6 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
             }
         }
 
-        item {
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "Everything is collected and summarized on this phone, in an encrypted database. Nothing is uploaded.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray
-                )
-                TextButton(onClick = { showErase = true }) {
-                    Text("Erase collected data", color = MaterialTheme.colorScheme.error)
-                }
-            }
-        }
     }
 }
 
@@ -319,7 +270,7 @@ private fun RoutineCard(text: String?) {
             Spacer(Modifier.height(6.dp))
             if (text == null) {
                 Text(
-                    "Turn on App usage (and Location for places) in Data access, and Alal will learn your daily routine.",
+                    "Turn on App usage (and Location for places) in Summary settings, and Alal will learn your daily routine.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.Gray
                 )
@@ -334,18 +285,10 @@ private fun RoutineCard(text: String?) {
     }
 }
 
-@Composable
-private fun DataAccessPage(viewModel: PersonalViewModel, sources: SourceState) {
-    val counts by viewModel.counts.collectAsState()
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item { SourcesCard(sources, counts.associate { it.source to it.count }, viewModel) }
-        item { EmailAndImportCard(viewModel, sources) }
-        item { NetworkPrivacyCard() }
-    }
+internal fun LazyListScope.dataAccessItems(viewModel: PersonalViewModel, sources: SourceState, counts: Map<String, Int>) {
+    item { SourcesCard(sources, counts, viewModel) }
+    item { EmailAndImportCard(viewModel, sources) }
+    item { NetworkPrivacyCard() }
 }
 
 @Composable
@@ -353,29 +296,11 @@ private fun ControlCard(
     sources: SourceState,
     pending: Int,
     progress: String?,
-    onBackground: (Boolean) -> Unit,
     onSummarize: () -> Unit,
     enabled: Boolean
 ) {
     OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
         Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Background summaries", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (sources.background) "About every 4 hours while charging"
-                        else "Off — summaries only run when you tap Summarize now",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.Gray
-                    )
-                }
-                Switch(
-                    checked = sources.background,
-                    onCheckedChange = onBackground,
-                    colors = SwitchDefaults.colors(checkedTrackColor = AlalBlue)
-                )
-            }
-            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     onClick = onSummarize,
@@ -604,7 +529,7 @@ private fun GroupLabel(text: String) {
 }
 
 @Composable
-private fun WriteAccessPage(viewModel: PersonalViewModel, sources: SourceState) {
+internal fun WriteAccessSection(viewModel: PersonalViewModel, sources: SourceState) {
     val w = sources.write
     val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         viewModel.setWrite { it.writeCalendar = r.values.all { granted -> granted } }
@@ -612,19 +537,15 @@ private fun WriteAccessPage(viewModel: PersonalViewModel, sources: SourceState) 
     val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         viewModel.setWrite { it.writeSms = r[Manifest.permission.SEND_SMS] == true }
     }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        run {
             Text(
                 "Choose what Alal may do for you from chat. Every action appears as a card you must Confirm — nothing happens on its own.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.Gray
             )
         }
-        item {
+        run {
             OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
                 Column(Modifier.padding(vertical = 8.dp)) {
                     GroupLabel("Phone")
@@ -652,7 +573,7 @@ private fun WriteAccessPage(viewModel: PersonalViewModel, sources: SourceState) 
                 }
             }
         }
-        item {
+        run {
             Text(
                 "Android doesn't let any app send email or WhatsApp messages silently from your accounts, so those open as drafts and you press send. Text messages are the only thing Alal can send directly. Phone settings stay read-only.",
                 style = MaterialTheme.typography.labelSmall,
@@ -660,9 +581,9 @@ private fun WriteAccessPage(viewModel: PersonalViewModel, sources: SourceState) 
             )
         }
         if (!sources.contacts) {
-            item {
+            run {
                 Text(
-                    "Tip: turn on Contacts in Data access so you can say “text Mom” instead of typing numbers.",
+                    "Tip: turn on Contacts in Sources so you can say “text Mom” instead of typing numbers.",
                     style = MaterialTheme.typography.labelSmall,
                     color = AlalBlue
                 )
