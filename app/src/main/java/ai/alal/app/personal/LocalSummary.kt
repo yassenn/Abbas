@@ -13,6 +13,8 @@ import ai.alal.app.data.DigestEntity
 import ai.alal.app.data.GenerationSettings
 import ai.alal.app.data.IngestedItemEntity
 import ai.alal.app.data.SummaryLinkEntity
+import ai.alal.app.data.SummaryPromptEntity
+import kotlinx.coroutines.flow.first
 import ai.alal.app.inference.LlamaEngineManager
 import kotlinx.coroutines.CancellationException
 
@@ -34,6 +36,15 @@ class RoomSummaryStore(private val db: AppDatabase) : SummaryStore {
     override suspend fun delete(id: Long) = dao.deleteDigest(id)
     override suspend fun itemsForPeriod(start: Long, end: Long): List<IngestedItemEntity> =
         dao.itemsBetween(start, end, 300)
+}
+
+/** Room-backed saved prompt presets (same encrypted database). */
+class RoomPromptPresetStore(private val db: AppDatabase) : PromptPresetStore {
+    private val dao get() = db.personalDao()
+    override suspend fun list() = dao.promptPresets().first()
+    override suspend fun add(name: String, prompt: String) = dao.insertPromptPreset(SummaryPromptEntity(name = name, prompt = prompt))
+    override suspend fun rename(id: Long, name: String) = dao.renamePromptPreset(id, name)
+    override suspend fun delete(id: Long) = dao.deletePromptPreset(id)
 }
 
 /**
