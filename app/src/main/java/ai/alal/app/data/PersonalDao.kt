@@ -78,6 +78,18 @@ interface PersonalDao {
     )
     suspend fun parentsOf(childId: Long): List<DigestEntity>
 
+    @Query("SELECT * FROM summary_prompts ORDER BY id ASC")
+    fun promptPresets(): Flow<List<SummaryPromptEntity>>
+
+    @Insert
+    suspend fun insertPromptPreset(preset: SummaryPromptEntity): Long
+
+    @Query("UPDATE summary_prompts SET name = :name WHERE id = :id")
+    suspend fun renamePromptPreset(id: Long, name: String)
+
+    @Query("DELETE FROM summary_prompts WHERE id = :id")
+    suspend fun deletePromptPreset(id: Long)
+
     @Query("SELECT childId, COUNT(*) AS count FROM summary_links GROUP BY childId")
     fun linkCounts(): Flow<List<LinkCount>>
 

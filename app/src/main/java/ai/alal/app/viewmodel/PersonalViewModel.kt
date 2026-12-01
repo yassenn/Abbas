@@ -13,6 +13,10 @@ import ai.alal.app.data.GenerationSettings
 import ai.alal.app.personal.LocalSummaryGenerator
 import ai.alal.app.personal.RoomSummaryStore
 import ai.alal.app.personal.SensitiveClipboard
+import ai.alal.app.data.SummaryPromptEntity
+import ai.alal.app.personal.PromptPresetManager
+import ai.alal.app.personal.PromptSpec
+import ai.alal.app.personal.RoomPromptPresetStore
 import ai.alal.app.personal.SummaryException
 import ai.alal.app.personal.SummaryGenerator
 import ai.alal.app.personal.SummaryManager
@@ -394,9 +398,25 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
         _message.value = "Copied. The clipboard clears in a minute."
     }
 
-    /** Combines 2+ summaries into a NEW linked summary using the on-device model only. */
-    fun summarizeSummaries(ids: Collection<Long>) =
-        runSummaryTask("Combining ${ids.size} summaries…") { it.summarizeSummaries(ids.toList(), ::setProgress); "Created a combined summary" }
+    /** Runs [spec] over 1+ summaries into a NEW linked summary using the on-device model only. */
+    fun runPrompt(ids: Collection<Long>, spec: PromptSpec) =
+        runSummaryTask("Running prompt on ${ids.size} summar${if (ids.size == 1) "y" else "ies"}…") {
+            it.runPrompt(ids.toList(), spec, ::setProgress); "Saved a new summary"
+        }
+
+    private val presetManager = PromptPresetManager(RoomPromptPresetStore(AppDatabase.getInstance(app)))
+
+    /** Saved (user) prompt presets. */
+    val promptPresets: StateFlow<List<SummaryPromptEntity>> = dao.promptPresets()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private fun presetTask(work: suspend () -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        try { work() } catch (e: SummaryException) { _message.value = e.message ?: "Couldn't save the preset" }
+    }
+
+    fun savePromptPreset(name: String, prompt: String) = presetTask { presetManager.save(name, prompt); _message.value = "Preset saved" }
+    fun renamePromptPreset(id: Long, name: String) = presetTask { presetManager.rename(id, name) }
+    fun deletePromptPreset(id: Long) = presetTask { presetManager.delete(id) }
 
     /** Re-runs one summary from its original source, replacing only its text. */
     fun regenerateDigest(digest: DigestEntity) =

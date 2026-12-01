@@ -72,11 +72,23 @@ data class DigestEntity(
     @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0,
     @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
     /** A [SummaryOrigin] value: what [summary] was generated from. */
-    val sourceRef: String? = null
+    val sourceRef: String? = null,
+    /** The instruction a [SummaryOrigin.PROMPT] result was produced with; "Regenerate" re-runs it. */
+    val prompt: String? = null
+)
+
+/** A user-saved reusable prompt (stored in the encrypted database). */
+@Entity(tableName = "summary_prompts")
+data class SummaryPromptEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val prompt: String
 )
 
 /** What a summary was generated from; decides how "Regenerate" rebuilds it. */
 object SummaryOrigin {
+    /** A prompt run over other summaries; the instruction is kept in [DigestEntity.prompt]. */
+    const val PROMPT = "prompt"
     /** Collected phone activity between periodStart and periodEnd. */
     const val ITEMS = "items"
     /** Other summaries, linked through [SummaryLinkEntity]. */

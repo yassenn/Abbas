@@ -16,9 +16,9 @@ import java.io.File
     entities = [
         DocumentEntity::class, ChunkEntity::class, MessageEntity::class, ChatSessionEntity::class,
         IngestedItemEntity::class, DigestEntity::class, TodoEntity::class, LocationPointEntity::class,
-        SummaryLinkEntity::class
+        SummaryLinkEntity::class, SummaryPromptEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -98,6 +98,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v6 → v7: results of custom prompts keep their instruction; saved prompt presets table. */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE digests ADD COLUMN prompt TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS summary_prompts " +
+                        "(id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, prompt TEXT NOT NULL)"
+                )
+            }
+        }
+
         /**
          * Ensures the on-disk DB is one SQLCipher can open with [passphrase].
          *
@@ -157,7 +168,7 @@ abstract class AppDatabase : RoomDatabase() {
                     DB_NAME
                 )
                     .openHelperFactory(factory)
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

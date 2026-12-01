@@ -110,8 +110,25 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
     var renaming by remember { mutableStateOf<DigestEntity?>(null) }
     var deleting by remember { mutableStateOf<DigestEntity?>(null) }
     var showParentsOf by remember { mutableStateOf<DigestEntity?>(null) }
+    var showRunPrompt by remember { mutableStateOf(false) }
+    val savedPrompts by viewModel.promptPresets.collectAsState()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    if (showRunPrompt && selected.isNotEmpty()) {
+        RunPromptDialog(
+            count = selected.size,
+            saved = savedPrompts,
+            onRun = { spec ->
+                viewModel.runPrompt(selected, spec)
+                showRunPrompt = false; selecting = false; selected = emptySet()
+            },
+            onSave = viewModel::savePromptPreset,
+            onRename = viewModel::renamePromptPreset,
+            onDelete = viewModel::deletePromptPreset,
+            onDismiss = { showRunPrompt = false }
+        )
+    }
 
     renaming?.let { target ->
         var text by remember(target.id) { mutableStateOf(target.title.orEmpty()) }
@@ -234,7 +251,7 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
             SectionHeader("Summaries", Icons.Outlined.AutoAwesome) {
                 if (busy) {
                     TextButton(onClick = viewModel::cancelSummaryTask) { Text("Cancel") }
-                } else if (digests.size >= 2) {
+                } else if (digests.isNotEmpty()) {
                     TextButton(onClick = { selecting = !selecting; selected = emptySet() }) {
                         Text(if (selecting) "Done" else "Select")
                     }
@@ -244,13 +261,13 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
         if (selecting && !busy) {
             item {
                 Button(
-                    onClick = { viewModel.summarizeSummaries(selected); selecting = false; selected = emptySet() },
-                    enabled = selected.size >= 2,
+                    onClick = { showRunPrompt = true },
+                    enabled = selected.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (selected.size >= 2) "Summarize ${selected.size} summaries" else "Select 2 or more to summarize")
+                    Text(if (selected.isNotEmpty()) "Run prompt on ${selected.size}" else "Select summaries to run a prompt")
                 }
             }
         }

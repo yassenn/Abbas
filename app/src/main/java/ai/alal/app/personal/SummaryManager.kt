@@ -39,12 +39,17 @@ class SummaryManager(
     private val itemsSystemPrompt: () -> String = { PersonalSummarizer.systemPrompt() }
 ) {
 
-    /** Builds a NEW summary from [ids] (2+). Returns its id; the sources are never modified. */
-    suspend fun summarizeSummaries(ids: List<Long>, onProgress: (String) -> Unit = {}): Long {
+    /**
+     * Runs [spec] over [ids] (1+) and saves the answer as a NEW summary linked to them,
+     * titled after the prompt. Returns its id; the sources are never modified. The result is
+     * plain text only: it never creates to-dos or other actions.
+     */
+    suspend fun runPrompt(ids: List<Long>, spec: PromptSpec, onProgress: (String) -> Unit = {}): Long {
         val distinct = ids.distinct()
-        if (distinct.size < 2) throw SummaryException("Pick at least two summaries")
+        if (distinct.isEmpty()) throw SummaryException("Pick at least one summary")
+        if (spec.instruction.isBlank()) throw SummaryException("Write a prompt first")
         val parents = distinct.map { store.get(it) ?: throw SummaryException("A selected summary no longer exists") }
-        val text = combine(parents, onProgress)
+        val text = applyPrompt(parents, spec.instruction, onProgress)
         val now = clock()
         return store.create(
             DigestEntity(
@@ -53,8 +58,10 @@ class SummaryManager(
                 periodEnd = parents.maxOf { it.periodEnd },
                 itemCount = parents.sumOf { it.itemCount },
                 summary = text,
+                title = PromptTemplate.title(spec.label, distinct.size),
                 updatedAt = now,
-                sourceRef = SummaryOrigin.SUMMARIES
+                sourceRef = SummaryOrigin.PROMPT,
+                prompt = spec.instruction
             ),
             distinct
         )
@@ -64,6 +71,13 @@ class SummaryManager(
     suspend fun regenerate(id: Long, onProgress: (String) -> Unit = {}) {
         val target = store.get(id) ?: throw SummaryException("Summary no longer exists")
         val text = when (target.sourceRef) {
+            SummaryOrigin.PROMPT -> {
+                val instruction = target.prompt?.takeIf { it.isNotBlank() }
+                    ?: throw SummaryException("The prompt for this summary wasn't saved")
+                val parents = store.parents(id)
+                if (parents.isEmpty()) throw SummaryException("The summaries this was generated from were deleted")
+                applyPrompt(parents, instruction, onProgress)
+            }
             SummaryOrigin.SUMMARIES -> {
                 val parents = store.parents(id)
                 if (parents.isEmpty()) throw SummaryException("The summaries this was generated from were deleted")
@@ -84,6 +98,15 @@ class SummaryManager(
     suspend fun setPinned(id: Long, pinned: Boolean) = store.setPinned(id, pinned)
     suspend fun delete(id: Long) = store.delete(id)
 
+    /** Applies [instruction] to the parents' text, chunking long input; summary text is fenced as untrusted data. */
+    private suspend fun applyPrompt(parents: List<DigestEntity>, instruction: String, onProgress: (String) -> Unit): String {
+        val sections = parents.mapIndexed { i, p -> "Summary ${i + 1}:\n${p.summary.trim()}" }
+        return reduce(
+            sections, PromptTemplate.system(instruction), PromptTemplate.frame(instruction, ""), onProgress,
+            frame = { PromptTemplate.frame(instruction, it) }, part = { PromptTemplate.frame(instruction, it) }
+        ).trim().ifBlank { "Nothing found." }
+    }
+
     private suspend fun combine(parents: List<DigestEntity>, onProgress: (String) -> Unit): String {
         val sections = parents.mapIndexed { i, p -> "Summary ${i + 1}:\n${p.summary.trim()}" }
         return reduce(sections, COMBINE_SYSTEM, COMBINE_PROMPT, onProgress).trim().ifBlank { "Nothing important." }
@@ -94,7 +117,11 @@ class SummaryManager(
      * more than one chunk, summarize each, then repeat on the partial results until a
      * single chunk remains. Rounds are capped so a rambling model can't loop forever.
      */
-    internal suspend fun reduce(sections: List<String>, system: String, instruction: String, onProgress: (String) -> Unit): String {
+    internal suspend fun reduce(
+        sections: List<String>, system: String, instruction: String, onProgress: (String) -> Unit,
+        frame: (String) -> String = { "$instruction\n\n$it" },
+        part: (String) -> String = { "$PART_PROMPT\n\n$it" }
+    ): String {
         val budget = (generator.charBudget - instruction.length).coerceAtLeast(MIN_BUDGET)
         var texts = sections
         var round = 0
@@ -102,16 +129,16 @@ class SummaryManager(
             val chunks = SummaryChunker.chunk(texts, budget)
             if (chunks.size <= 1) {
                 onProgress("Writing summary…")
-                return generator.generate(system, "$instruction\n\n${chunks.firstOrNull().orEmpty()}")
+                return generator.generate(system, frame(chunks.firstOrNull().orEmpty()))
             }
             if (round >= MAX_ROUNDS) {
                 // Still too big after repeated passes: keep what fits rather than loop.
                 onProgress("Writing summary…")
-                return generator.generate(system, "$instruction\n\n${chunks.joinToString("\n\n").take(budget)}")
+                return generator.generate(system, frame(chunks.joinToString("\n\n").take(budget)))
             }
             texts = chunks.mapIndexed { i, chunk ->
                 onProgress("Summarizing part ${i + 1} of ${chunks.size}…")
-                generator.generate(system, "$PART_PROMPT\n\n$chunk").trim()
+                generator.generate(system, part(chunk)).trim()
             }.filter { it.isNotBlank() }
             round++
         }
