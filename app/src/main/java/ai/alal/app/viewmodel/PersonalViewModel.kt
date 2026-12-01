@@ -387,6 +387,12 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
         .map { rows -> rows.associate { it.childId to it.count } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    /** Kind (Original/Joint/Branch), parent count and branch parent title per summary id. */
+    val summaryInfo: StateFlow<Map<Long, SummaryInfo>> =
+        kotlinx.coroutines.flow.combine(digests, dao.allLinks()) { list, links ->
+            deriveSummaryInfo(list, links)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     suspend fun parentsOf(id: Long): List<DigestEntity> = withContext(Dispatchers.IO) { dao.parentsOf(id) }
 
     fun deleteDigest(digest: DigestEntity) = viewModelScope.launch(Dispatchers.IO) { crud.delete(digest.id) }

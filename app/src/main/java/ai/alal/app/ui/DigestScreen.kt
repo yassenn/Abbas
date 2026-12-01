@@ -1,3 +1,8 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class
+)
+
 package ai.alal.app.ui
 
 import android.Manifest
@@ -10,6 +15,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.style.TextOverflow
+import ai.alal.app.viewmodel.SummaryFilter
+import ai.alal.app.viewmodel.SummaryInfo
+import ai.alal.app.viewmodel.SummaryKind
+import ai.alal.app.viewmodel.SummarySort
+import ai.alal.app.viewmodel.applySummaryQuery
+import ai.alal.app.viewmodel.summaryPreview
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -88,8 +103,17 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
     val pending by viewModel.pendingCount.collectAsState()
     val progress by viewModel.progress.collectAsState()
     val routine by viewModel.routine.collectAsState()
-    val linkCounts by viewModel.linkCounts.collectAsState()
+    val info by viewModel.summaryInfo.collectAsState()
     val busy by viewModel.summaryBusy.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(SummaryFilter.ALL) }
+    var sort by rememberSaveable { mutableStateOf(SummarySort.NEWEST) }
+    val titleOf: (DigestEntity) -> String = { displayTitle(it) }
+    val visible = remember(digests, info, query, filter, sort) {
+        applySummaryQuery(digests, info, query, filter, sort, titleOf)
+    }
+    val pinnedList = remember(visible) { visible.filter { it.pinned } }
+    val restList = remember(visible) { visible.filter { !it.pinned } }
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<Long>()) }
     var renaming by remember { mutableStateOf<DigestEntity?>(null) }
@@ -155,11 +179,16 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
                     else list.forEach { p ->
                         TextButton(onClick = {
                             showParentsOf = null
-                            val index = digests.indexOfFirst { it.id == p.id }
-                            // Rows above the summaries: control card, [turn-on hint], routine card, to-do header, to-dos, header, [select bar].
-                            val above = 1 + (if (!sources.anyOn()) 1 else 0) + 1 + 1 + maxOf(1, todos.size) + 1 +
-                                (if (selecting && !busy) 1 else 0)
-                            if (index >= 0) scope.launch { listState.animateScrollToItem(above + index) }
+                            // Show everything so the parent is guaranteed to be in the list, then scroll to it.
+                            query = ""; filter = SummaryFilter.ALL
+                            val all = applySummaryQuery(digests, info, "", SummaryFilter.ALL, sort, titleOf)
+                            val pins = all.filter { it.pinned }
+                            val ordered = pins + all.filter { !it.pinned }
+                            val index = ordered.indexOfFirst { it.id == p.id }
+                            // Rows above the cards: control card, [turn-on hint], routine card, to-do header, to-dos, list header.
+                            val above = 1 + (if (!sources.anyOn()) 1 else 0) + 1 + 1 + maxOf(1, todos.size) + 1
+                            val sectionRows = if (pins.isNotEmpty()) (if (index < pins.size) 1 else 2) else 0
+                            if (index >= 0) scope.launch { listState.animateScrollToItem(above + sectionRows + index) }
                         }) { Text(displayTitle(p), maxLines = 1) }
                     }
                 }
@@ -168,6 +197,15 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
         )
     }
 
+    Column(Modifier.fillMaxSize()) {
+    if (selecting) {
+        SelectionBar(
+            count = selected.size,
+            busy = busy,
+            onClose = { selecting = false; selected = emptySet() },
+            onRunPrompt = { showRunPrompt = true }
+        )
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -210,41 +248,63 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
             }
         }
 
+        // ── The summaries list: its own area, separate from the header cards above ──
         item {
-            SectionHeader("Summaries", Icons.Outlined.AutoAwesome) {
-                if (busy) {
-                    TextButton(onClick = viewModel::cancelSummaryTask) { Text("Cancel") }
-                } else if (digests.isNotEmpty()) {
-                    TextButton(onClick = { selecting = !selecting; selected = emptySet() }) {
-                        Text(if (selecting) "Done" else "Select")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Divider(color = Color.Gray.copy(alpha = 0.2f))
+                SectionHeader("Summaries", Icons.Outlined.AutoAwesome) {
+                    if (busy) {
+                        TextButton(onClick = viewModel::cancelSummaryTask) { Text("Cancel") }
+                    } else if (digests.isNotEmpty() && !selecting) {
+                        TextButton(onClick = { selecting = true; selected = emptySet() }) {
+                            Icon(Icons.Outlined.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Select")
+                        }
                     }
                 }
-            }
-        }
-        if (selecting && !busy) {
-            item {
-                Button(
-                    onClick = { showRunPrompt = true },
-                    enabled = selected.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (selected.isNotEmpty()) "Run prompt on ${selected.size}" else "Select summaries to run a prompt")
+                if (digests.isNotEmpty()) {
+                    SummaryControls(
+                        query = query, onQuery = { query = it },
+                        filter = filter, onFilter = { filter = it },
+                        sort = sort, onSort = { sort = it }
+                    )
                 }
             }
         }
         if (digests.isEmpty()) {
-            item { EmptyLine("No summaries yet. Turn on a data source and tap Summarize now.") }
+            item {
+                EmptyState(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "No summaries yet",
+                    body = if (sources.anyOn()) "Summarize your recent activity to create your first summary."
+                    else "Turn on a data source, then summarize to create your first summary.",
+                    actionLabel = if (sources.anyOn()) "Summarize now" else "Open Summary settings",
+                    onAction = if (sources.anyOn()) viewModel::summarizeNow else onOpenSettings
+                )
+            }
+        } else if (visible.isEmpty()) {
+            item {
+                EmptyState(
+                    icon = Icons.Outlined.SearchOff,
+                    title = "No matching summaries",
+                    body = "Nothing matches your search or filter.",
+                    actionLabel = "Clear search and filters",
+                    onAction = { query = ""; filter = SummaryFilter.ALL }
+                )
+            }
         } else {
-            items(digests, key = { "digest-${it.id}" }) { digest ->
+            val card: @Composable (DigestEntity) -> Unit = { digest ->
+                val details = info[digest.id]
                 DigestCard(
                     digest = digest,
-                    parentCount = linkCounts[digest.id] ?: 0,
+                    info = details,
+                    parentTitle = details?.parentId?.let { id -> digests.firstOrNull { it.id == id }?.let(::displayTitle) },
                     selecting = selecting,
                     selected = digest.id in selected,
                     busy = busy,
                     onToggleSelect = { selected = if (digest.id in selected) selected - digest.id else selected + digest.id },
+                    onSelect = { selecting = true; selected = setOf(digest.id) },
                     onCopy = { viewModel.copyDigest(digest) },
                     onRename = { renaming = digest },
                     onPin = { viewModel.setDigestPinned(digest, !digest.pinned) },
@@ -253,8 +313,99 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
                     onOpenParents = { showParentsOf = digest }
                 )
             }
+            if (pinnedList.isNotEmpty()) item(key = "pinned-header") { GroupLabel("Pinned") }
+            items(pinnedList, key = { "digest-${it.id}" }) { card(it) }
+            if (pinnedList.isNotEmpty() && restList.isNotEmpty()) item(key = "others-header") { GroupLabel("Other summaries") }
+            items(restList, key = { "digest-${it.id}" }) { card(it) }
         }
+    }
+    }
+}
 
+/** Contextual top bar shown in Select mode: count, close, and the run-prompt action. */
+@Composable
+private fun SelectionBar(count: Int, busy: Boolean, onClose: () -> Unit, onRunPrompt: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Exit select mode") }
+            Text(
+                if (count == 0) "Select summaries" else "$count selected",
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)
+            )
+            Button(onClick = onRunPrompt, enabled = count > 0 && !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (count > 0) "Run prompt on $count" else "Run prompt")
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+    }
+}
+
+/** Search field, filter chips and sort menu. */
+@Composable
+private fun SummaryControls(
+    query: String, onQuery: (String) -> Unit,
+    filter: SummaryFilter, onFilter: (SummaryFilter) -> Unit,
+    sort: SummarySort, onSort: (SummarySort) -> Unit
+) {
+    var sortMenu by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedTextField(
+            value = query, onValueChange = { onQuery(it.take(100)) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            placeholder = { Text("Search summaries") },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQuery("") }) { Icon(Icons.Outlined.Close, contentDescription = "Clear search") }
+                }
+            }
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SummaryFilter.values().forEach { f ->
+                    FilterChip(selected = filter == f, onClick = { onFilter(f) }, label = { Text(f.label) })
+                }
+            }
+            Box {
+                IconButton(onClick = { sortMenu = true }) {
+                    Icon(Icons.Outlined.Sort, contentDescription = "Sort summaries, currently ${sort.label}")
+                }
+                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    SummarySort.values().forEach { s ->
+                        DropdownMenuItem(
+                            text = { Text(s.label) },
+                            leadingIcon = { if (s == sort) Icon(Icons.Outlined.Check, contentDescription = "Selected") },
+                            onClick = { sortMenu = false; onSort(s) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Empty / no-results state with one clear action. */
+@Composable
+private fun EmptyState(icon: ImageVector, title: String, body: String, actionLabel: String, onAction: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(40.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+        FilledTonalButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(actionLabel) }
     }
 }
 
@@ -668,11 +819,13 @@ private fun TodoRow(todo: TodoEntity, onToggle: (Boolean) -> Unit, onDelete: () 
 @Composable
 private fun DigestCard(
     digest: DigestEntity,
-    parentCount: Int,
+    info: SummaryInfo?,
+    parentTitle: String?,
     selecting: Boolean,
     selected: Boolean,
     busy: Boolean,
     onToggleSelect: () -> Unit,
+    onSelect: () -> Unit,
     onCopy: () -> Unit,
     onRename: () -> Unit,
     onPin: () -> Unit,
@@ -681,10 +834,28 @@ private fun DigestCard(
     onOpenParents: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable(digest.id) { mutableStateOf(false) }
     val title = displayTitle(digest)
+    val parentCount = info?.parentCount ?: 0
+    val badge = when (info?.kind ?: SummaryKind.ORIGINAL) {
+        SummaryKind.ORIGINAL -> "Original"
+        SummaryKind.JOINT -> "Joint · from $parentCount"
+        SummaryKind.BRANCH -> "Branch · of ${parentTitle ?: "deleted summary"}"
+    }
+    val relative = remember(digest.createdAt) {
+        android.text.format.DateUtils.getRelativeTimeSpanString(
+            digest.createdAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS
+        ).toString()
+    }
     OutlinedCard(
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) AlalBlue else Color.Gray.copy(alpha = 0.15f))
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) AlalBlue else Color.Gray.copy(alpha = 0.15f)),
+        modifier = Modifier.combinedClickable(
+            onClickLabel = if (selecting) "Toggle selection" else if (expanded) "Collapse summary" else "Expand summary",
+            onLongClickLabel = "Show actions",
+            onClick = { if (selecting) onToggleSelect() else expanded = !expanded },
+            onLongClick = { if (!selecting) menu = true }
+        )
     ) {
         Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -704,17 +875,17 @@ private fun DigestCard(
                         }
                         Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
-                    Text(
-                        "${digest.itemCount} items · ${formatStamp(digest.periodStart)} – ${formatStamp(digest.periodEnd)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.Gray
-                    )
+                    Text(relative, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
                 }
                 Box {
                     IconButton(onClick = { menu = true }) {
                         Icon(Icons.Outlined.MoreVert, contentDescription = "More actions for $title", tint = Color.Gray, modifier = Modifier.size(20.dp))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Select") }, leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
+                            onClick = { menu = false; onSelect() }
+                        )
                         DropdownMenuItem(
                             text = { Text("Copy") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
                             onClick = { menu = false; onCopy() }
@@ -738,18 +909,35 @@ private fun DigestCard(
                     }
                 }
             }
-            if (parentCount > 0) {
-                TextButton(onClick = onOpenParents, contentPadding = PaddingValues(0.dp)) {
-                    Text(
-                        "Generated from $parentCount ${if (parentCount == 1) "summary" else "summaries"} · Show sources",
-                        style = MaterialTheme.typography.labelMedium, color = AlalBlue
-                    )
-                }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.padding(top = 4.dp)
+            ) {
+                Text(
+                    badge, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
             }
-            Material3RichText(Modifier.padding(end = 12.dp, top = 4.dp)) {
-                ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp)) {
-                    Markdown(content = digest.summary)
+            if (expanded) {
+                if (parentCount > 0) {
+                    TextButton(onClick = onOpenParents, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) {
+                        Text(
+                            "Show sources ($parentCount ${if (parentCount == 1) "summary" else "summaries"})",
+                            style = MaterialTheme.typography.labelMedium, color = AlalBlue
+                        )
+                    }
                 }
+                Material3RichText(Modifier.padding(end = 12.dp, top = 4.dp)) {
+                    ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp)) {
+                        Markdown(content = digest.summary)
+                    }
+                }
+            } else {
+                Text(
+                    summaryPreview(digest.summary), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 12.dp, top = 6.dp)
+                )
             }
         }
     }
