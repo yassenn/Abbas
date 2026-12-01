@@ -93,6 +93,9 @@ interface PersonalDao {
     @Query("SELECT childId, COUNT(*) AS count FROM summary_links GROUP BY childId")
     fun linkCounts(): Flow<List<LinkCount>>
 
+    @Query("SELECT * FROM summary_links")
+    fun allLinks(): Flow<List<SummaryLinkEntity>>
+
     @Query("SELECT * FROM ingested_items WHERE timestamp BETWEEN :start AND :end ORDER BY timestamp ASC LIMIT :limit")
     suspend fun itemsBetween(start: Long, end: Long, limit: Int): List<IngestedItemEntity>
 
