@@ -387,6 +387,10 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
         .map { rows -> rows.associate { it.childId to it.count } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    /** Every parent link, for the detail screen's lineage. */
+    val summaryLinks: StateFlow<List<ai.alal.app.data.SummaryLinkEntity>> = dao.allLinks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /** Kind (Original/Joint/Branch), parent count and branch parent title per summary id. */
     val summaryInfo: StateFlow<Map<Long, SummaryInfo>> =
         kotlinx.coroutines.flow.combine(digests, dao.allLinks()) { list, links ->

@@ -64,6 +64,63 @@ fun applySummaryQuery(
     }
 }
 
+// ── Lineage (parents / branches), pure so it can be unit-tested ──
+
+/** One row of the flattened branch tree: a summary at [depth] (1 = direct child), or a "+N more" marker. */
+sealed interface BranchRow {
+    data class Node(val id: Long, val depth: Int) : BranchRow
+    data class More(val count: Int, val depth: Int) : BranchRow
+}
+
+const val MAX_BRANCH_DEPTH = 3
+
+/** Ids [id] was made from (its parents), without duplicates. */
+fun parentIdsOf(id: Long, links: List<SummaryLinkEntity>): List<Long> =
+    links.filter { it.childId == id }.map { it.parentId }.distinct()
+
+/**
+ * Children of [rootId], then their children, depth-first, down to [maxDepth] levels. Anything deeper
+ * collapses into a "+N more" row. A summary already on the current path (a cycle) is never followed.
+ */
+fun buildBranchRows(rootId: Long, links: List<SummaryLinkEntity>, maxDepth: Int = MAX_BRANCH_DEPTH): List<BranchRow> {
+    val children = links.groupBy({ it.parentId }, { it.childId }).mapValues { (_, v) -> v.distinct().sorted() }
+    val rows = mutableListOf<BranchRow>()
+
+    fun hiddenBelow(id: Long, path: Set<Long>): Int {
+        val seen = mutableSetOf<Long>()
+        fun visit(n: Long, p: Set<Long>) {
+            for (c in children[n].orEmpty()) if (c !in p && seen.add(c)) visit(c, p + c)
+        }
+        visit(id, path)
+        return seen.size
+    }
+
+    fun walk(id: Long, depth: Int, path: Set<Long>) {
+        for (child in children[id].orEmpty()) {
+            if (child in path) continue
+            rows += BranchRow.Node(child, depth)
+            val next = path + child
+            if (depth < maxDepth) walk(child, depth + 1, next)
+            else hiddenBelow(child, next).takeIf { it > 0 }?.let { rows += BranchRow.More(it, depth + 1) }
+        }
+    }
+    walk(rootId, 1, setOf(rootId))
+    return rows
+}
+
+/** Other summaries a user can join with [selfId], filtered by search (title + text), newest first. */
+fun joinCandidates(
+    digests: List<DigestEntity>, selfId: Long, query: String, titleOf: (DigestEntity) -> String
+): List<DigestEntity> =
+    applySummaryQuery(digests.filter { it.id != selfId }, emptyMap(), query, SummaryFilter.ALL, SummarySort.NEWEST, titleOf)
+
+/** Badge text: "Original", "Joint · from N" or "Branch · of <parent title>". */
+fun summaryBadge(info: SummaryInfo?, parentTitle: String?): String = when (info?.kind ?: SummaryKind.ORIGINAL) {
+    SummaryKind.ORIGINAL -> "Original"
+    SummaryKind.JOINT -> "Joint · from ${info?.parentCount ?: 0}"
+    SummaryKind.BRANCH -> "Branch · of ${parentTitle ?: "deleted summary"}"
+}
+
 /** Plain-text preview: markdown markers stripped, whitespace collapsed. */
 fun summaryPreview(markdown: String): String =
     markdown.replace(Regex("(?m)^\\s*(?:[-*+•]|#{1,6}|\\d+\\.)\\s+"), "")

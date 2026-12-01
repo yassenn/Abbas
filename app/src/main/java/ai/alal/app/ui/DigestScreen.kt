@@ -24,6 +24,7 @@ import ai.alal.app.viewmodel.SummaryInfo
 import ai.alal.app.viewmodel.SummaryKind
 import ai.alal.app.viewmodel.SummarySort
 import ai.alal.app.viewmodel.applySummaryQuery
+import ai.alal.app.viewmodel.summaryBadge
 import ai.alal.app.viewmodel.summaryPreview
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -86,9 +87,28 @@ fun DigestScreen(viewModel: PersonalViewModel, showSettings: Boolean, onOpenSett
         message?.let { snackbar.showSnackbar(it); viewModel.consumeMessage() }
     }
 
+    // Detail navigation: a trail of summary ids ("3,7"); the last is on screen. The list below stays
+    // composed (just covered), so its scroll position, search and filters survive going back.
+    var trail by rememberSaveable { mutableStateOf("") }
+    val open = trail.split(',').mapNotNull { it.toLongOrNull() }
+
     Box(Modifier.fillMaxSize()) {
         if (showSettings) SummarySettingsScreen(viewModel, sources)
-        else SummariesPage(viewModel, sources, onOpenSettings = onOpenSettings)
+        else {
+            SummariesPage(
+                viewModel, sources, onOpenSettings = onOpenSettings,
+                onOpen = { id -> trail = (open + id).joinToString(",") }
+            )
+            open.lastOrNull()?.let { current ->
+                key(current) {
+                    SummaryDetailScreen(
+                        viewModel, current,
+                        onOpen = { id -> trail = (open + id).joinToString(",") },
+                        onBack = { trail = open.dropLast(1).joinToString(",") }
+                    )
+                }
+            }
+        }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -97,7 +117,7 @@ internal fun SourceState.anyOn(): Boolean =
     sms || calls || notifications || (files && folders.isNotEmpty()) || allFiles || (email && emailAccounts.isNotEmpty()) || usage || calendar || health || location || screen
 
 @Composable
-private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, onOpenSettings: () -> Unit) {
+private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, onOpenSettings: () -> Unit, onOpen: (Long) -> Unit) {
     val todos by viewModel.todos.collectAsState()
     val digests by viewModel.digests.collectAsState()
     val pending by viewModel.pendingCount.collectAsState()
@@ -118,7 +138,6 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
     var selected by remember { mutableStateOf(emptySet<Long>()) }
     var renaming by remember { mutableStateOf<DigestEntity?>(null) }
     var deleting by remember { mutableStateOf<DigestEntity?>(null) }
-    var showParentsOf by remember { mutableStateOf<DigestEntity?>(null) }
     var showRunPrompt by remember { mutableStateOf(false) }
     val savedPrompts by viewModel.promptPresets.collectAsState()
     val listState = rememberLazyListState()
@@ -163,37 +182,6 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
                 }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
-        )
-    }
-    showParentsOf?.let { child ->
-        var parents by remember(child.id) { mutableStateOf<List<DigestEntity>?>(null) }
-        LaunchedEffect(child.id) { parents = viewModel.parentsOf(child.id) }
-        AlertDialog(
-            onDismissRequest = { showParentsOf = null },
-            title = { Text("Generated from") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val list = parents
-                    if (list == null) CircularProgressIndicator(Modifier.size(20.dp))
-                    else if (list.isEmpty()) Text("The source summaries were deleted.")
-                    else list.forEach { p ->
-                        TextButton(onClick = {
-                            showParentsOf = null
-                            // Show everything so the parent is guaranteed to be in the list, then scroll to it.
-                            query = ""; filter = SummaryFilter.ALL
-                            val all = applySummaryQuery(digests, info, "", SummaryFilter.ALL, sort, titleOf)
-                            val pins = all.filter { it.pinned }
-                            val ordered = pins + all.filter { !it.pinned }
-                            val index = ordered.indexOfFirst { it.id == p.id }
-                            // Rows above the cards: control card, [turn-on hint], routine card, to-do header, to-dos, list header.
-                            val above = 1 + (if (!sources.anyOn()) 1 else 0) + 1 + 1 + maxOf(1, todos.size) + 1
-                            val sectionRows = if (pins.isNotEmpty()) (if (index < pins.size) 1 else 2) else 0
-                            if (index >= 0) scope.launch { listState.animateScrollToItem(above + sectionRows + index) }
-                        }) { Text(displayTitle(p), maxLines = 1) }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showParentsOf = null }) { Text("Close") } }
         )
     }
 
@@ -310,7 +298,7 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
                     onPin = { viewModel.setDigestPinned(digest, !digest.pinned) },
                     onRegenerate = { viewModel.regenerateDigest(digest) },
                     onDelete = { deleting = digest },
-                    onOpenParents = { showParentsOf = digest }
+                    onOpen = { onOpen(digest.id) }
                 )
             }
             if (pinnedList.isNotEmpty()) item(key = "pinned-header") { GroupLabel("Pinned") }
@@ -831,17 +819,11 @@ private fun DigestCard(
     onPin: () -> Unit,
     onRegenerate: () -> Unit,
     onDelete: () -> Unit,
-    onOpenParents: () -> Unit
+    onOpen: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
-    var expanded by rememberSaveable(digest.id) { mutableStateOf(false) }
     val title = displayTitle(digest)
-    val parentCount = info?.parentCount ?: 0
-    val badge = when (info?.kind ?: SummaryKind.ORIGINAL) {
-        SummaryKind.ORIGINAL -> "Original"
-        SummaryKind.JOINT -> "Joint · from $parentCount"
-        SummaryKind.BRANCH -> "Branch · of ${parentTitle ?: "deleted summary"}"
-    }
+    val badge = summaryBadge(info, parentTitle)
     val relative = remember(digest.createdAt) {
         android.text.format.DateUtils.getRelativeTimeSpanString(
             digest.createdAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS
@@ -851,9 +833,9 @@ private fun DigestCard(
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) AlalBlue else Color.Gray.copy(alpha = 0.15f)),
         modifier = Modifier.combinedClickable(
-            onClickLabel = if (selecting) "Toggle selection" else if (expanded) "Collapse summary" else "Expand summary",
+            onClickLabel = if (selecting) "Toggle selection" else "Open summary",
             onLongClickLabel = "Show actions",
-            onClick = { if (selecting) onToggleSelect() else expanded = !expanded },
+            onClick = { if (selecting) onToggleSelect() else onOpen() },
             onLongClick = { if (!selecting) menu = true }
         )
     ) {
@@ -919,26 +901,10 @@ private fun DigestCard(
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
-            if (expanded) {
-                if (parentCount > 0) {
-                    TextButton(onClick = onOpenParents, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) {
-                        Text(
-                            "Show sources ($parentCount ${if (parentCount == 1) "summary" else "summaries"})",
-                            style = MaterialTheme.typography.labelMedium, color = AlalBlue
-                        )
-                    }
-                }
-                Material3RichText(Modifier.padding(end = 12.dp, top = 4.dp)) {
-                    ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp)) {
-                        Markdown(content = digest.summary)
-                    }
-                }
-            } else {
-                Text(
-                    summaryPreview(digest.summary), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 12.dp, top = 6.dp)
-                )
-            }
+            Text(
+                summaryPreview(digest.summary), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 12.dp, top = 6.dp)
+            )
         }
     }
 }
@@ -952,6 +918,6 @@ private fun folderName(treeUri: String): String = try {
     treeUri
 }
 
-private fun displayTitle(d: DigestEntity): String = d.title?.takeIf { it.isNotBlank() } ?: formatStamp(d.createdAt)
+internal fun displayTitle(d: DigestEntity): String = d.title?.takeIf { it.isNotBlank() } ?: formatStamp(d.createdAt)
 
-private fun formatStamp(at: Long): String = SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()).format(Date(at))
+internal fun formatStamp(at: Long): String = SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()).format(Date(at))

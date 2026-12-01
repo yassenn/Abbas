@@ -77,6 +77,66 @@ class SummaryListModelTest {
 
     @Test fun sortTitleIgnoresCase() = assertEquals(listOf(2L, 3L, 4L, 5L, 1L), query(s = SummarySort.TITLE))
 
+    // ── lineage ──
+
+    private fun link(child: Long, parent: Long) = SummaryLinkEntity(child, parent)
+
+    @Test fun parentsListsDistinctSources() =
+        assertEquals(listOf(1L, 2L), parentIdsOf(4, listOf(link(4, 1), link(4, 2), link(4, 1), link(3, 1))))
+
+    @Test fun noParentsForAnOriginal() = assertEquals(emptyList<Long>(), parentIdsOf(1, listOf(link(3, 1))))
+
+    @Test fun childrenNestDepthFirst() {
+        // 1 -> 2 -> 3, 1 -> 4
+        val rows = buildBranchRows(1, listOf(link(2, 1), link(3, 2), link(4, 1)))
+        assertEquals(
+            listOf(BranchRow.Node(2, 1), BranchRow.Node(3, 2), BranchRow.Node(4, 1)),
+            rows
+        )
+    }
+
+    @Test fun noChildrenGivesNoRows() = assertEquals(emptyList<BranchRow>(), buildBranchRows(9, listOf(link(2, 1))))
+
+    @Test fun depthIsCappedAtThreeWithPlusNMore() {
+        // chain 1 -> 2 -> 3 -> 4 -> 5 -> 6
+        val chain = listOf(link(2, 1), link(3, 2), link(4, 3), link(5, 4), link(6, 5))
+        val rows = buildBranchRows(1, chain)
+        assertEquals(
+            listOf(BranchRow.Node(2, 1), BranchRow.Node(3, 2), BranchRow.Node(4, 3), BranchRow.More(2, 4)),
+            rows
+        )
+    }
+
+    @Test fun moreCountsAllHiddenDescendantsOnce() {
+        val links = listOf(link(2, 1), link(3, 2), link(4, 3), link(5, 4), link(6, 4), link(7, 5))
+        assertEquals(BranchRow.More(3, 4), buildBranchRows(1, links).last())
+    }
+
+    @Test fun cyclesAreNotFollowed() {
+        // 1 -> 2 -> 3 -> 1 (cycle) and a self link 2 -> 2
+        val rows = buildBranchRows(1, listOf(link(2, 1), link(3, 2), link(1, 3), link(2, 2)))
+        assertEquals(listOf(BranchRow.Node(2, 1), BranchRow.Node(3, 2)), rows)
+    }
+
+    @Test fun cycleBelowTheCapStillTerminates() {
+        val rows = buildBranchRows(1, listOf(link(2, 1), link(3, 2), link(4, 3), link(5, 4), link(4, 5)))
+        assertEquals(BranchRow.Node(4, 3), rows[2])
+        assertEquals(BranchRow.More(1, 4), rows[3])
+    }
+
+    @Test fun joinCandidatesExcludeSelfAndSearch() {
+        assertEquals(setOf(2L, 3L, 4L, 5L), joinCandidates(digests, 1, "", titleOf).map { it.id }.toSet())
+        assertEquals(listOf(2L), joinCandidates(digests, 1, "meeting", titleOf).map { it.id })
+        assertEquals(emptyList<Long>(), joinCandidates(digests, 2, "meeting", titleOf).map { it.id })
+    }
+
+    @Test fun badgeText() {
+        assertEquals("Original", summaryBadge(info[1], null))
+        assertEquals("Joint · from 2", summaryBadge(info[4], null))
+        assertEquals("Branch · of Zebra notes", summaryBadge(info[3], "Zebra notes"))
+        assertEquals("Branch · of deleted summary", summaryBadge(info[3], null))
+    }
+
     @Test fun previewStripsMarkdown() =
         assertEquals("First point x second", summaryPreview("- First point **x**\n- second"))
 }
