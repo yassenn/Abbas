@@ -13,8 +13,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 197
-        versionName = "1.6.36-cpu"
+        versionCode = 198
+        versionName = "1.6.37-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
 
         // -PlegacyBridge=true builds a one-time update for the old "Abbas" install
