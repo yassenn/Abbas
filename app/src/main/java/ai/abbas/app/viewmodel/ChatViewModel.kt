@@ -921,6 +921,22 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * Runs the loaded on-device model over a compact, already-aggregated insights prompt.
+     * Returns null when no model is loaded. No network is involved.
+     */
+    suspend fun summarizeLocally(prompt: String): String? {
+        if (llmEngineManager.currentModel.value == null) return null
+        return kotlinx.coroutines.withContext(Dispatchers.Default) {
+            val sb = StringBuilder()
+            llmEngineManager.generateResponse(
+                prompt, emptyList(), _generationSettings.value,
+                ai.abbas.app.insights.SummaryPromptBuilder.SYSTEM
+            ).collect { sb.append(it) }
+            splitThinking(sb.toString()).text
+        }
+    }
+
     private fun generateInternal(query: String, sessionId: String, botMessageId: String? = null, context: String = "") {
         val effectiveId = botMessageId ?: UUID.randomUUID().toString()
         // Only set generating message if not already showing (e.g. from regenerate which doesn't pre-set it)

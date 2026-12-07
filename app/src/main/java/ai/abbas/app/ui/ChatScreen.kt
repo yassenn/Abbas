@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
 
 const val APP_VERSION = "v${BuildConfig.VERSION_NAME}"
 
-private enum class AppTab { CHAT, HUB, DOCS, PROMPTS }
+private enum class AppTab { CHAT, HUB, DOCS, PROMPTS, USAGE, DATA }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,6 +66,8 @@ fun ChatScreen(viewModel: ChatViewModel) {
     val systemPromptSettings by viewModel.systemPromptSettings.collectAsState()
 
     var currentTab by rememberSaveable { mutableStateOf(AppTab.CHAT) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val insightsRepo = remember { ai.abbas.app.insights.InsightsRepository(appContext) }
     var showAddCustomModel by remember { mutableStateOf(false) }
     var showClearChats by remember { mutableStateOf(false) }
     var showDocumentPicker by remember { mutableStateOf(false) }
@@ -215,6 +217,38 @@ fun ChatScreen(viewModel: ChatViewModel) {
                             contentDescription = null
                         )
                     },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                    colors = NavigationDrawerItemDefaults.colors(
+                        selectedContainerColor = AbbasBlue.copy(alpha = 0.1f),
+                        selectedTextColor = AbbasBlue,
+                        selectedIconColor = AbbasBlue
+                    )
+                )
+
+                NavigationDrawerItem(
+                    label = { Text("Phone usage") },
+                    selected = currentTab == AppTab.USAGE,
+                    onClick = {
+                        currentTab = AppTab.USAGE
+                        scope.launch { drawerState.close() }
+                    },
+                    icon = { Icon(Icons.Outlined.BarChart, contentDescription = null) },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                    colors = NavigationDrawerItemDefaults.colors(
+                        selectedContainerColor = AbbasBlue.copy(alpha = 0.1f),
+                        selectedTextColor = AbbasBlue,
+                        selectedIconColor = AbbasBlue
+                    )
+                )
+
+                NavigationDrawerItem(
+                    label = { Text("Collected data") },
+                    selected = currentTab == AppTab.DATA,
+                    onClick = {
+                        currentTab = AppTab.DATA
+                        scope.launch { drawerState.close() }
+                    },
+                    icon = { Icon(Icons.Outlined.Storage, contentDescription = null) },
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
                     colors = NavigationDrawerItemDefaults.colors(
                         selectedContainerColor = AbbasBlue.copy(alpha = 0.1f),
@@ -441,6 +475,23 @@ fun ChatScreen(viewModel: ChatViewModel) {
                             containerColor = MaterialTheme.colorScheme.background
                         )
                     )
+                    currentTab == AppTab.USAGE || currentTab == AppTab.DATA -> CenterAlignedTopAppBar(
+                        title = {
+                            Text(
+                                if (currentTab == AppTab.USAGE) "Phone usage" else "Collected data",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Outlined.Menu, contentDescription = "Menu")
+                            }
+                        },
+                        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background
+                        )
+                    )
                     currentTab == AppTab.PROMPTS -> CenterAlignedTopAppBar(
                         title = {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -522,6 +573,14 @@ fun ChatScreen(viewModel: ChatViewModel) {
                             documents = documents,
                             onDelete = viewModel::deleteDocument
                         )
+                    }
+                } else if (currentTab == AppTab.USAGE && uiState != ChatUiState.Donating) {
+                    Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+                        UsageGraphsScreen(repo = insightsRepo)
+                    }
+                } else if (currentTab == AppTab.DATA && uiState != ChatUiState.Donating) {
+                    Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+                        DataInsightsScreen(repo = insightsRepo, summarize = viewModel::summarizeLocally)
                     }
                 } else if (currentTab == AppTab.PROMPTS && uiState != ChatUiState.Donating) {
                     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {

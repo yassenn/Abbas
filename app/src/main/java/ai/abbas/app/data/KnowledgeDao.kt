@@ -81,6 +81,32 @@ interface KnowledgeDao {
     @Delete
     suspend fun deleteDocument(document: DocumentEntity)
 
+    // ---- Insights / data view ----
+
+    @Query(
+        "SELECT d.title AS title, d.sessionId AS sessionId, d.addedAt AS addedAt, COUNT(c.id) AS chunkCount " +
+            "FROM documents d LEFT JOIN chunks c ON c.docId = d.id GROUP BY d.id"
+    )
+    suspend fun getDocRows(): List<DocRowDb>
+
+    @Query("SELECT COUNT(*) AS count, MIN(addedAt) AS minTs, MAX(addedAt) AS maxTs FROM documents")
+    suspend fun documentCountRange(): CountRange
+
+    @Query("SELECT COUNT(*) FROM chunks")
+    suspend fun chunkCount(): Int
+
+    @Query(
+        "SELECT * FROM documents WHERE :q = '' OR title LIKE '%' || :q || '%' " +
+            "ORDER BY addedAt DESC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun pageDocuments(q: String, limit: Int, offset: Int): List<DocumentEntity>
+
+    @Query(
+        "SELECT * FROM chunks WHERE :q = '' OR text LIKE '%' || :q || '%' " +
+            "ORDER BY id DESC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun pageChunks(q: String, limit: Int, offset: Int): List<ChunkEntity>
+
     // Delete all chunks for a document (handled by cascade foreign key, but explicit for clarity)
     @Query("DELETE FROM chunks WHERE docId = :docId")
     suspend fun deleteChunksForDoc(docId: Long)
