@@ -70,6 +70,7 @@ fun DataOverviewContent(types: List<DataTypeInfo>?, onOpen: (DataTypeInfo) -> Un
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InsightsCard(repo: InsightsRepository, summarize: suspend (String) -> String?) {
     var g by remember { mutableStateOf(Granularity.DAILY) }
