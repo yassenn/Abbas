@@ -103,6 +103,10 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CardDefaults
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
@@ -239,25 +243,42 @@ private fun HubHome(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(SettingsSystem.values().toList()) { system ->
+                    // Identical fixed height for every card; grows with font scale so text never clips.
+                    val cardHeight = (132f * maxOf(1f, LocalDensity.current.fontScale)).dp
                     OutlinedCard(
-                        modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { onOpen(system) },
+                        modifier = Modifier.fillMaxWidth().height(cardHeight).clip(RoundedCornerShape(16.dp)).clickable { onOpen(system) },
                         shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))
+                        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(system.icon(), contentDescription = null, tint = AlalBlue)
-                            Text(system.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(system.icon(), contentDescription = null, tint = AlalBlue, modifier = Modifier.size(24.dp))
+                                Spacer(Modifier.weight(1f))
+                                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                    Text(
+                                        "${SettingsRegistry.countFor(system)}",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
                             Text(
-                                status(system),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                system.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "${SettingsRegistry.countFor(system)} settings",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.Gray
+                                status(system),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -274,17 +295,18 @@ private fun HubHome(
                         OutlinedCard(
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onOpen(entry.system) },
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))
+                            colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(entry.system.icon(), contentDescription = null, tint = AlalBlue)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(entry.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(entry.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                     Text(
                                         "${entry.system.title} · ${entry.description}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color.Gray
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
