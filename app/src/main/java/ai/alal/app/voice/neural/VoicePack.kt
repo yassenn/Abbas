@@ -13,6 +13,8 @@ data class VoicePack(
     val url: String,
     /** Lowercase hex sha256 of the archive. Empty = not yet pinned; installs are refused. */
     val sha256: String,
+    /** Exact archive size in bytes. */
+    val sizeBytes: Long = 0L,
     val speakers: List<VoiceSpeaker> = listOf(VoiceSpeaker(0, "Default")),
 ) {
     /** Archive file name taken from the URL. */
@@ -32,7 +34,8 @@ object VoicePacks {
             language = "multi",
             approxSizeMb = 140,
             url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2",
-            sha256 = "", // TODO: fill via `make voice-hashes`
+            sha256 = "259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c",
+            sizeBytes = 147_052_523L,
             // TODO_VERIFY: speaker list for v1.1 is partial; confirm against the pack's README.
             speakers = listOf(
                 VoiceSpeaker(0, "af_maple"),
@@ -47,7 +50,8 @@ object VoicePacks {
             language = "en",
             approxSizeMb = 310,
             url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2",
-            sha256 = "", // TODO: fill via `make voice-hashes`
+            sha256 = "912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7",
+            sizeBytes = 319_625_534L,
             speakers = listOf(
                 VoiceSpeaker(0, "af"),
                 VoiceSpeaker(1, "af_bella"),
@@ -68,8 +72,9 @@ object VoicePacks {
             engine = NeuralEngineType.PIPER,
             language = "en-US",
             approxSizeMb = 65,
-            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2", // TODO_VERIFY
-            sha256 = "", // TODO: fill via `make voice-hashes`
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2",
+            sha256 = "9e3febfacf0abf4270172d2958bcec246032b7e88efc2720840cc80c93de334e",
+            sizeBytes = 67_230_653L,
         ),
         VoicePack(
             id = "vits-piper-en_GB-alan-medium",
@@ -77,8 +82,9 @@ object VoicePacks {
             engine = NeuralEngineType.PIPER,
             language = "en-GB",
             approxSizeMb = 65,
-            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_GB-alan-medium.tar.bz2", // TODO_VERIFY
-            sha256 = "", // TODO: fill via `make voice-hashes`
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_GB-alan-medium.tar.bz2",
+            sha256 = "a48d4017da0f77668b27bed63fe6e04dd64c6397e1fadad4f460efb0ef7c9012",
+            sizeBytes = 67_220_121L,
         ),
     )
 

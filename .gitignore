@@ -17,4 +17,5 @@ local.properties
 /mlc4j/build
 /llama/build
 /llama/.cxx
+/app/libs/*.aar
 /dist

@@ -157,6 +157,12 @@ free_gb=$(df -Pk "$ROOT" | awk 'NR==2 {print int($4/1048576)}')
 (( free_gb >= 5 )) || fail 10 "Only ${free_gb} GB free; the build needs about 5 GB"
 log "Free disk: ${free_gb} GB · branch: $(git rev-parse --abbrev-ref HEAD 2>/dev/null) @ $(git rev-parse --short HEAD 2>/dev/null)"
 
+# Vendored sherpa-onnx AAR (not on Maven Central); fetched on demand.
+if ! ls app/libs/sherpa-onnx-*.aar >/dev/null 2>&1; then
+  log "sherpa-onnx AAR missing: running make vendor-sherpa"
+  make vendor-sherpa >>"$REPORT" 2>&1 || fail 10 "make vendor-sherpa failed (see report)"
+fi
+
 [[ "$CLEAN" == 1 ]] && { log "Cleaning"; ./gradlew clean >/dev/null 2>&1; }
 
 # ── 2. Compile ───────────────────────────────────────────────────────────

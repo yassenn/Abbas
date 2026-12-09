@@ -1,5 +1,5 @@
 # Reusable entry points (also what the remote assistant runs through Claude Connect).
-.PHONY: build audit verify-models verify-candidates device-audit catalog-key catalog catalog-verify voice-hashes
+.PHONY: build audit verify-models verify-candidates device-audit catalog-key catalog catalog-verify voice-hashes vendor-sherpa
 
 build:
 	./scripts/build-apk.sh
@@ -18,6 +18,15 @@ device-audit:
 
 voice-hashes:
 	grep -o 'https://[^"]*\.tar\.bz2' app/src/main/java/ai/alal/app/voice/neural/VoicePack.kt | sort -u | xargs python3 scripts/remote-sha256.py
+
+SHERPA_VERSION ?= 1.12.21
+SHERPA_AAR ?= app/libs/sherpa-onnx-static-link-onnxruntime-$(SHERPA_VERSION).aar
+SHERPA_URL ?= https://huggingface.co/csukuangfj/sherpa-onnx-libs/resolve/main/android/aar/$(SHERPA_VERSION)/sherpa-onnx-static-link-onnxruntime-$(SHERPA_VERSION).aar
+# Empty = download and print the hash only; set to pin and verify.
+SHERPA_SHA256 ?=
+
+vendor-sherpa:
+	python3 scripts/fetch-verified.py $(SHERPA_URL) $(SHERPA_AAR) $(SHERPA_SHA256)
 
 catalog-key:
 	./tools/catalog/catalog.sh keygen
