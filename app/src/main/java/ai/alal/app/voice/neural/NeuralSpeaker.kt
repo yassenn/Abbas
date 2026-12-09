@@ -1,0 +1,121 @@
+package ai.alal.app.voice.neural
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Streams speech: sentence N+1 is synthesized while sentence N plays, so audio starts after the
+ * first sentence. Spoken text is never logged.
+ */
+class NeuralSpeaker(private val engine: NeuralTtsEngine) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var job: Job? = null
+    @Volatile private var track: AudioTrack? = null
+
+    fun speak(
+        pack: VoicePack,
+        packDir: java.io.File,
+        sentences: List<String>,
+        speakerId: Int,
+        speed: Float,
+        onFinished: () -> Unit,
+    ) {
+        stop()
+        if (sentences.isEmpty()) {
+            onFinished()
+            return
+        }
+        job = scope.launch {
+            var completed = false
+            try {
+                engine.load(pack, packDir)
+                val rate = engine.sampleRate
+                if (rate <= 0) return@launch
+                val audio = Channel<FloatArray>(capacity = 1)
+                val producer = launch {
+                    try {
+                        for (s in sentences) {
+                            if (!isActive) break
+                            val pcm = engine.synthesize(s, speakerId, speed)
+                            if (pcm != null && pcm.isNotEmpty()) audio.send(pcm)
+                        }
+                    } finally {
+                        audio.close()
+                    }
+                }
+                val t = newTrack(rate)
+                track = t
+                var frames = 0L
+                try {
+                    t.play()
+                    for (pcm in audio) {
+                        var off = 0
+                        while (off < pcm.size && isActive) {
+                            val n = t.write(pcm, off, pcm.size - off, AudioTrack.WRITE_BLOCKING)
+                            if (n <= 0) break
+                            off += n
+                        }
+                        frames += pcm.size
+                    }
+                    t.stop() // stream mode: plays out what is buffered
+                    while (isActive && t.playbackHeadPosition < frames) delay(40)
+                    completed = true
+                } finally {
+                    producer.cancel()
+                    try { t.pause(); t.flush() } catch (_: Exception) {}
+                    t.release()
+                    if (track === t) track = null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Synthesis/playback failure: fall through and report finished.
+            } finally {
+                if (completed || isActive) onFinished()
+            }
+        }
+    }
+
+    private fun newTrack(rate: Int): AudioTrack {
+        val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+        return AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                    .setSampleRate(rate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(maxOf(min, rate * 4))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        try { track?.pause(); track?.flush() } catch (_: Exception) {}
+    }
+
+    fun dispose() {
+        stop()
+        scope.cancel()
+    }
+}

@@ -85,7 +85,14 @@ android {
     }
 }
 
+// Single place to change the on-device neural TTS runtime version.
+val sherpaOnnxVersion = "1.12.14"
+
 dependencies {
+    // sherpa-onnx (Apache-2.0), Maven Central: on-device neural TTS (Kokoro / Piper). arm64-v8a is kept in abiFilters.
+    implementation("com.k2fsa.sherpa.onnx:sherpa-onnx-android:$sherpaOnnxVersion")
+    // Apache-2.0: extracts .tar.bz2 voice packs (pure Java).
+    implementation("org.apache.commons:commons-compress:1.26.1")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.fragment:fragment-ktx:1.6.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
