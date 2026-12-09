@@ -1,0 +1,79 @@
+package ai.alal.app.personal.index
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ContextPolicyTest {
+    private val now = 1_700_000_000_000L
+
+    private fun smart(msg: String, known: Boolean = false, bm25: Double? = null) =
+        ContextPolicy.decide(msg, ContextPolicy.Mode.SMART, known, bm25, now)
+
+    @Test fun greetingSkips() {
+        val d = smart("hello")
+        assertFalse(d.inject)
+        assertEquals("greeting", d.reason)
+    }
+
+    @Test fun timeAndSourceInject() {
+        val d = smart("what did mom text yesterday")
+        assertTrue(d.inject)
+        assertTrue(d.score > 0)
+    }
+
+    @Test fun codingSkips() {
+        assertFalse(smart("write a python loop").inject)
+    }
+
+    @Test fun personalPronounWithNounInjects() {
+        assertTrue(smart("how many steps did I walk, check my steps").inject)
+        assertTrue(smart("who called me").inject)
+    }
+
+    @Test fun knownContactInjects() {
+        assertTrue(smart("anything new from Alice", known = true).inject)
+    }
+
+    @Test fun bm25ThresholdInjects() {
+        assertFalse(smart("tell me about the plan", bm25 = 1.0).inject)
+        assertTrue(smart("tell me about the plan", bm25 = ContextPolicy.BM25_THRESHOLD + 1).inject)
+    }
+
+    @Test fun modesOverride() {
+        assertTrue(ContextPolicy.decide("hello", ContextPolicy.Mode.ALWAYS).inject)
+        assertFalse(ContextPolicy.decide("what did mom text yesterday", ContextPolicy.Mode.OFF).inject)
+    }
+
+    @Test fun budgetScalesWithContext() {
+        assertEquals(0, ContextPolicy.budgetChars(1024))
+        assertEquals(0, ContextPolicy.budgetChars(2047))
+        assertEquals(1228, ContextPolicy.budgetChars(2048, 15))
+        assertEquals(2457, ContextPolicy.budgetChars(4096, 15))
+        assertEquals(2500, ContextPolicy.budgetChars(32768, 15))
+        assertEquals(2500, ContextPolicy.budgetChars(32768, 99))
+        assertTrue(ContextPolicy.budgetChars(4096, 5) < ContextPolicy.budgetChars(4096, 30))
+    }
+
+    @Test fun toolsNeedGateAndRoom() {
+        assertFalse(ContextPolicy.toolsAllowed(false, 8192))
+        assertFalse(ContextPolicy.toolsAllowed(true, 2048))
+        assertTrue(ContextPolicy.toolsAllowed(true, 4096))
+    }
+
+    @Test fun dedupeWithinSessionAndResetOnNewSession() {
+        val m = ContextPolicy.SessionMemory()
+        m.begin("a")
+        assertTrue(m.isNew(1L))
+        m.markProvided(listOf(1L, 2L), withInventory = true)
+        assertFalse(m.isNew(1L))
+        assertTrue(m.isNew(3L))
+        assertTrue(m.inventoryShown)
+        m.begin("a")
+        assertFalse(m.isNew(2L))
+        m.begin("b")
+        assertTrue(m.isNew(1L))
+        assertFalse(m.inventoryShown)
+    }
+}

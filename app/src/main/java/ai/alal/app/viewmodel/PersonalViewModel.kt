@@ -82,6 +82,8 @@ data class SourceState(
     val email: Boolean = false,
     val chatTools: Boolean = true,
     val chatAutoContext: Boolean = true,
+    val contextMode: String = "SMART",
+    val dataBudgetPercent: Int = 15,
     val emailAccounts: List<EmailAccount> = emptyList(),
     val dmApps: Set<String> = emptySet(),
     val installedDmApps: List<DmApp> = emptyList()
@@ -140,6 +142,8 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
         email = settings.emailEnabled,
         chatTools = settings.chatToolsEnabled,
         chatAutoContext = settings.chatAutoContextEnabled,
+        contextMode = settings.contextMode,
+        dataBudgetPercent = settings.dataBudgetPercent,
         emailAccounts = EmailAccounts(getApplication()).all(),
         dmApps = settings.dmApps,
         installedDmApps = DmApps.installed(getApplication()),
@@ -171,6 +175,8 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
     fun setEmail(on: Boolean) { settings.emailEnabled = on; refresh() }
     fun setChatTools(on: Boolean) { settings.chatToolsEnabled = on; refresh() }
     fun setChatAutoContext(on: Boolean) { settings.chatAutoContextEnabled = on; refresh() }
+    fun setContextMode(mode: String) { settings.contextMode = mode; refresh() }
+    fun setDataBudgetPercent(percent: Int) { settings.dataBudgetPercent = percent; refresh() }
 
     /** Gmail (app password) or any other IMAP server. Tests the login before saving. */
     fun addPasswordAccount(label: String, email: String, password: String, host: String, port: Int) {

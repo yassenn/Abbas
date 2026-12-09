@@ -31,6 +31,7 @@ import ai.alal.app.repository.WebSearchRepository
 import kotlinx.coroutines.Job
 import ai.alal.app.mcp.ChatToolLoop
 import ai.alal.app.personal.index.ChatContextBuilder
+import ai.alal.app.personal.index.ContextPolicy
 import ai.alal.app.personal.index.PersonalIndex
 import ai.alal.app.mcp.PersonalMcp
 import ai.alal.app.mcp.ToolCallParser
@@ -987,16 +988,19 @@ class ChatViewModel(
             val currentDate = java.time.LocalDate.now()
                 .format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy"))
 
-            val autoPhoneData = if (personalSettings.chatAutoContextEnabled) {
-                try {
-                    buildAutoPhoneData(text)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Auto phone data failed", e)
-                    ""
-                }
-            } else ""
+            val ctxMode = if (personalSettings.chatAutoContextEnabled) {
+                ContextPolicy.Mode.fromName(personalSettings.contextMode)
+            } else ContextPolicy.Mode.OFF
+            val auto = try {
+                buildAutoPhoneData(text, sessionId, ctxMode, ctxSize)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Auto phone data failed", e)
+                AutoData("", false)
+            }
+            val autoPhoneData = auto.text
+            lastGateFired = auto.gate
             val phoneContext = try {
                 buildPhoneContext(text, skipRecent = autoPhoneData.isNotBlank())
             } catch (e: CancellationException) {
@@ -1102,7 +1106,9 @@ class ChatViewModel(
     // ── Phone data + actions ─────────────────────────────────────────
 
     private val personalSettings = PersonalSettings(context)
-    private val AUTO_CONTEXT_BUDGET = ChatContextBuilder.DEFAULT_BUDGET
+    private class AutoData(val text: String, val gate: Boolean)
+    private val contextMemory = ContextPolicy.SessionMemory()
+    @Volatile private var lastGateFired = false
     private val personalDao = ai.alal.app.data.AppDatabase.getInstance(context).personalDao()
     private val phoneToolServer by lazy { PersonalMcp.create(personalDao) }
 
@@ -1118,10 +1124,21 @@ class ChatViewModel(
      * Recent phone activity + open to-dos for questions like "summarize my messages
      * from today". Empty unless the question mentions phone data and a source is on.
      */
-    private suspend fun buildAutoPhoneData(query: String): String = withContext(Dispatchers.IO) {
+    private suspend fun buildAutoPhoneData(
+        query: String,
+        sessionId: String,
+        mode: ContextPolicy.Mode,
+        nCtx: Int
+    ): AutoData = withContext(Dispatchers.IO) {
+        contextMemory.begin(sessionId)
         val stats = personalDao.sourceStats()
-        if (stats.isEmpty()) return@withContext ""
+        if (stats.isEmpty()) return@withContext AutoData("", false)
         val now = System.currentTimeMillis()
+        val knownName = runCatching {
+            namesIn(query).any { ai.alal.app.personal.ContactsDirectory.find(context, it, limit = 1).isNotEmpty() }
+        }.getOrDefault(false)
+        val pre = ContextPolicy.decide(query, mode, knownName, null, now)
+        if (pre.hardSkip) return@withContext AutoData("", false)
         val zone = java.time.ZoneId.systemDefault()
         val range = ChatContextBuilder.parseTimeRange(query, now, zone)
         val sourceName = ChatContextBuilder.parseSourceHint(query)
@@ -1131,10 +1148,16 @@ class ChatViewModel(
         if (hits.isEmpty() && (source != null || range != null)) {
             hits = PersonalIndex.search(context, query, 8)
         }
+        val gate = ContextPolicy.decide(query, mode, knownName, hits.maxOfOrNull { it.score }, now)
+        if (!gate.inject) return@withContext AutoData("", false)
+        val budget = ContextPolicy.budgetChars(nCtx, personalSettings.dataBudgetPercent)
+        if (budget <= 0) return@withContext AutoData("", true)
+        var repeatedHit = false
         val candidates = ArrayList<ChatContextBuilder.Candidate>()
         for (hit in hits) {
             val item = personalDao.itemById(hit.itemId) ?: continue
             if (PersonalSummarizer.isNoise(item)) continue
+            if (!contextMemory.isNew(item.id)) { repeatedHit = true; continue }
             candidates += ChatContextBuilder.Candidate(
                 item.id, PersonalSummarizer.formatItem(item), 10.0 + hit.score
             )
@@ -1163,7 +1186,18 @@ class ChatViewModel(
             },
             zone
         )
-        ChatContextBuilder.wrap(ChatContextBuilder.pack(inventory, candidates, AUTO_CONTEXT_BUDGET))
+        val fresh = candidates.filter { contextMemory.isNew(it.id) }
+        val invText = if (contextMemory.inventoryShown) "" else inventory
+        var keptIds: List<Long> = emptyList()
+        val body = ChatContextBuilder.pack(invText, fresh, budget) { keptIds = it }
+        contextMemory.markProvided(keptIds, invText.isNotBlank() && body.isNotBlank())
+        val text = if (body.isBlank()) {
+            if (repeatedHit) ContextPolicy.ALREADY_PROVIDED_NOTE else ""
+        } else {
+            val wrapped = ChatContextBuilder.wrap(body)
+            if (repeatedHit) wrapped + "\n" + ContextPolicy.ALREADY_PROVIDED_NOTE else wrapped
+        }
+        AutoData(text, true)
     }
 
     private suspend fun buildPhoneContext(query: String, skipRecent: Boolean = false): String {
@@ -1325,7 +1359,9 @@ class ChatViewModel(
                 // The user's persona / tone rules come first so the retrieved context
                 // is read in the voice the user asked for.
                 val toolServer = if (personalSettings.chatToolsEnabled) phoneToolServer else null
-                val manifest = if (toolServer != null) {
+                val manifest = if (toolServer != null &&
+                    ContextPolicy.toolsAllowed(lastGateFired, llmEngineManager.currentModel.value?.contextSize ?: 4096)
+                ) {
                     try {
                         withContext(Dispatchers.IO) { ChatToolLoop.manifest(toolServer) }
                     } catch (e: CancellationException) {
