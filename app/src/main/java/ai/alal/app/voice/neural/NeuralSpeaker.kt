@@ -18,6 +18,8 @@ import kotlinx.coroutines.launch
  * Streams speech: sentence N+1 is synthesized while sentence N plays, so audio starts after the
  * first sentence. Spoken text is never logged.
  */
+private const val PAUSE_MS = 150
+
 class NeuralSpeaker(private val engine: NeuralTtsEngine) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var job: Job? = null
@@ -29,6 +31,7 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
         sentences: List<String>,
         speakerId: Int,
         speed: Float,
+        onError: (String) -> Unit = {},
         onFinished: () -> Unit,
     ) {
         stop()
@@ -41,14 +44,22 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
             try {
                 engine.load(pack, packDir)
                 val rate = engine.sampleRate
-                if (rate <= 0) return@launch
+                if (rate <= 0) {
+                    ai.alal.app.inference.ModelLoadLog.record("TTS (sherpa-onnx)", 0, false, "model loaded but reports no sample rate")
+                    onError("model loaded but reports no sample rate")
+                    return@launch
+                }
                 val audio = Channel<FloatArray>(capacity = 1)
                 val producer = launch {
                     try {
-                        for (s in sentences) {
+                        val gap = FloatArray((rate * PAUSE_MS / 1000).toInt())
+                        for ((i, s) in sentences.withIndex()) {
                             if (!isActive) break
                             val pcm = engine.synthesize(s, speakerId, speed)
-                            if (pcm != null && pcm.isNotEmpty()) audio.send(pcm)
+                            if (pcm != null && pcm.isNotEmpty()) {
+                                audio.send(pcm)
+                                if (i < sentences.size - 1) audio.send(gap) // short natural pause between sentences
+                            }
                         }
                     } finally {
                         audio.close()
@@ -83,6 +94,7 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                 // Synthesis/playback failure, including UnsatisfiedLinkError from the sherpa JNI lib
                 // (an Error, which would otherwise crash the app): record it and report finished.
                 ai.alal.app.inference.ModelLoadLog.record("TTS (sherpa-onnx)", 0, false, "${t.javaClass.name}: ${t.message}")
+                onError("${t.javaClass.simpleName}: ${t.message}")
             } finally {
                 if (completed || isActive) onFinished()
             }

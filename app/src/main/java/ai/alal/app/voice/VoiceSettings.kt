@@ -8,4 +8,6 @@ data class VoiceSettings(
     val engine: VoiceEngineChoice = VoiceEngineChoice.NEURAL,
     val packId: String? = null,
     val speakerId: Int = 0,
+    /** Speech speed (sherpa speed = 1/lengthScale). 1.0 is natural. */
+    val speed: Float = 1.0f,
 )

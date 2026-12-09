@@ -31,6 +31,7 @@ import ai.alal.app.voice.neural.NeuralEngineType
 import ai.alal.app.voice.neural.VoicePack
 import ai.alal.app.voice.neural.VoicePackManager
 import ai.alal.app.voice.neural.VoicePacks
+import ai.alal.app.voice.neural.VoiceSpeakers
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -78,6 +79,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -543,6 +545,8 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
     val speechRate by voice.prefs.speechRate.collectAsState()
     val availability by voice.output.availability.collectAsState()
     val vs by voice.output.settings.collectAsState()
+    val activeVoice by voice.output.activeVoice.collectAsState()
+    val neuralError by voice.output.neuralError.collectAsState()
     var progress by remember { mutableStateOf<Map<String, DownloadProgress>>(emptyMap()) }
     var jobs by remember { mutableStateOf<Map<String, Job>>(emptyMap()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -553,7 +557,8 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
         val job = scope.launch {
             try {
                 manager.install(pack).collect { progress = progress + (pack.id to it) }
-                voice.output.refreshAvailability()
+                // Neural becomes the default engine as soon as a pack is installed.
+                voice.output.updateSettings { it.copy(engine = VoiceEngineChoice.NEURAL, packId = pack.id, speakerId = 0) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -605,10 +610,25 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
                 Text(it.message, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             }
             Text("Speech rate: ${"%.1f".format(speechRate)}x", style = MaterialTheme.typography.bodyMedium)
-            Slider(value = speechRate, onValueChange = { voice.prefs.setSpeechRate(it) }, valueRange = 0.5f..2.0f)
+            Slider(value = speechRate, onValueChange = { voice.prefs.setSpeechRate(it); voice.output.updateSettings { s -> s.copy(speed = it) } }, valueRange = 0.5f..2.0f)
+            Text("Speaking with: $activeVoice", style = MaterialTheme.typography.bodyMedium)
+            neuralError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
-        SettingsSection("Engine") {
+        SettingsSection("Voice picker") {
             Text("Natural voices need a downloaded voice pack; otherwise the system voice is used.", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            if (installed.isEmpty()) {
+                val rec = VoicePacks.all.firstOrNull { it.recommended }
+                if (rec != null) {
+                    Text("Recommended: ${rec.displayName} (most natural, ~${rec.approxSizeMb} MB)", style = MaterialTheme.typography.bodyMedium)
+                    if (progress[rec.id] == null) {
+                        Button(onClick = { install(rec) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = AlalBlue)) {
+                            Text("Download ${rec.displayName} (~${rec.approxSizeMb} MB)")
+                        }
+                    } else {
+                        LinearProgressIndicator(progress = progress[rec.id]!!.progress, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = vs.engine == VoiceEngineChoice.NEURAL,
@@ -633,15 +653,22 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
                         )
                     }
                 }
-                if (chosen.speakers.size > 1) {
-                    Text("Speaker", style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        chosen.speakers.forEach { sp ->
-                            FilterChip(
-                                selected = vs.speakerId == sp.id,
-                                onClick = { voice.output.updateSettings { it.copy(packId = chosen.id, speakerId = sp.id) } },
-                                label = { Text(sp.name) }
-                            )
+                Text("Voices in ${chosen.displayName}", style = MaterialTheme.typography.bodyMedium)
+                val speakers = remember(chosen.id, refresh) { VoiceSpeakers.forPack(chosen, manager.packDir(chosen)) }
+                val speakingId by voice.output.speakingMessageId.collectAsState()
+                speakers.forEach { sp ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = vs.packId == chosen.id && vs.speakerId == sp.id,
+                            onClick = { voice.output.updateSettings { it.copy(engine = VoiceEngineChoice.NEURAL, packId = chosen.id, speakerId = sp.id) } }
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(sp.name, style = MaterialTheme.typography.bodyMedium)
+                            if (sp.tag.isNotEmpty()) Text(sp.tag, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                        }
+                        val playing = speakingId == "preview:${chosen.id}:${sp.id}"
+                        TextButton(onClick = { if (playing) voice.output.stop() else voice.output.preview(chosen, sp.id, sp.name) }) {
+                            Text(if (playing) "■ Stop" else "▶ Preview")
                         }
                     }
                 }

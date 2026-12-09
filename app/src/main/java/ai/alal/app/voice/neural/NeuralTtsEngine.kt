@@ -63,24 +63,17 @@ class NeuralTtsEngine {
 
     private fun buildConfig(pack: VoicePack, dir: File): OfflineTtsConfig {
         val threads = minOf(4, Runtime.getRuntime().availableProcessors()).coerceAtLeast(1)
-        val onnx = dir.listFiles { f -> f.isFile && f.name.endsWith(".onnx") }
-            ?.minByOrNull { it.name.length }
-            ?: throw IllegalStateException("Voice pack is missing its model file")
-        val tokens = File(dir, "tokens.txt").path
-        val espeak = File(dir, "espeak-ng-data").path
+        val f = NeuralPackFiles.discover(dir, pack.engine)
         val model = when (pack.engine) {
             NeuralEngineType.KOKORO -> {
-                val lexicons = dir.listFiles { f -> f.isFile && f.name.startsWith("lexicon") && f.name.endsWith(".txt") }
-                    ?.map { it.path }?.sorted()?.joinToString(",") ?: ""
-                val dict = File(dir, "dict")
                 OfflineTtsModelConfig(
                     kokoro = OfflineTtsKokoroModelConfig(
-                        model = onnx.path,
-                        voices = File(dir, "voices.bin").path,
-                        tokens = tokens,
-                        dataDir = espeak,
-                        lexicon = lexicons,
-                        dictDir = if (dict.isDirectory) dict.path else "",
+                        model = f.model,
+                        voices = f.voices.orEmpty(),
+                        tokens = f.tokens,
+                        dataDir = f.espeakData,
+                        lexicon = f.lexicons.joinToString(","),
+                        dictDir = f.dictDir.orEmpty(),
                     ),
                     numThreads = threads,
                     debug = false,
@@ -89,9 +82,9 @@ class NeuralTtsEngine {
             }
             NeuralEngineType.PIPER -> OfflineTtsModelConfig(
                 vits = OfflineTtsVitsModelConfig(
-                    model = onnx.path,
-                    tokens = tokens,
-                    dataDir = espeak,
+                    model = f.model,
+                    tokens = f.tokens,
+                    dataDir = f.espeakData,
                 ),
                 numThreads = threads,
                 debug = false,

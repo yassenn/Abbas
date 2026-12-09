@@ -7,7 +7,9 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import ai.alal.app.voice.neural.NeuralSentences
 import ai.alal.app.voice.neural.NeuralSpeaker
+import ai.alal.app.voice.neural.NeuralEngineType
 import ai.alal.app.voice.neural.NeuralTtsEngine
+import ai.alal.app.voice.neural.VoiceSpeakers
 import ai.alal.app.voice.neural.VoicePack
 import ai.alal.app.voice.neural.VoicePackManager
 import ai.alal.app.voice.neural.VoicePacks
@@ -41,12 +43,66 @@ class SpeechOutput(context: Context) {
     private val packManager = VoicePackManager(appContext)
     private val neuralEngine = NeuralTtsEngine()
     private val neuralSpeaker = NeuralSpeaker(neuralEngine)
-    private val _settings = MutableStateFlow(VoiceSettings())
+    private val voicePrefs = appContext.getSharedPreferences("voice_prefs", Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<VoiceSettings> = _settings
 
+    /** "Neural voice failed: …" while the last neural attempt failed; null otherwise. Never silent. */
+    private val _neuralError = MutableStateFlow<String?>(null)
+    val neuralError: StateFlow<String?> = _neuralError
+
+    /** "Speaking with: Kokoro · Bella" or "System voice". */
+    private val _activeVoice = MutableStateFlow("System voice")
+    val activeVoice: StateFlow<String> = _activeVoice
+
+    private fun loadSettings() = VoiceSettings(
+        engine = if (voicePrefs.getString("tts_engine", "NEURAL") == "SYSTEM") VoiceEngineChoice.SYSTEM else VoiceEngineChoice.NEURAL,
+        packId = voicePrefs.getString("tts_pack_id", null),
+        speakerId = voicePrefs.getInt("tts_speaker_id", 0),
+        speed = voicePrefs.getFloat("speech_rate", 1.0f).coerceIn(0.5f, 2.0f),
+    )
+
     fun updateSettings(transform: (VoiceSettings) -> VoiceSettings) {
-        _settings.value = transform(_settings.value)
+        val s = transform(_settings.value)
+        _settings.value = s
+        voicePrefs.edit()
+            .putString("tts_engine", s.engine.name)
+            .putString("tts_pack_id", s.packId)
+            .putInt("tts_speaker_id", s.speakerId)
+            .putFloat("speech_rate", s.speed.coerceIn(0.5f, 2.0f))
+            .apply()
         refreshAvailability()
+    }
+
+    private fun neuralFailed(message: String) {
+        _neuralError.value = "Neural voice failed: $message"
+    }
+
+    private fun updateActiveVoice() {
+        val pack = activeNeuralPack()
+        _activeVoice.value = if (pack == null) "System voice" else {
+            val speakers = VoiceSpeakers.forPack(pack, packManager.packDir(pack))
+            val name = speakers.firstOrNull { it.id == _settings.value.speakerId }?.name ?: "Voice ${_settings.value.speakerId}"
+            val engineName = if (pack.engine == NeuralEngineType.KOKORO) "Kokoro" else "Piper"
+            if (pack.speakers.size == 1 && pack.engine == NeuralEngineType.PIPER) "$engineName · ${pack.speakers[0].name}" else "$engineName · $name"
+        }
+    }
+
+    /** Speaks the sample sentence with an explicit pack/speaker (does not change the selection). */
+    fun preview(pack: VoicePack, speakerId: Int, name: String) {
+        if (disposed || !packManager.isInstalled(pack)) return
+        stop()
+        _neuralError.value = null
+        val gen = ++generation
+        _speakingMessageId.value = "preview:${pack.id}:$speakerId"
+        neuralSpeaker.speak(
+            pack = pack,
+            packDir = packManager.packDir(pack),
+            sentences = listOf(VoiceSpeakers.sample(name)),
+            speakerId = speakerId,
+            speed = _settings.value.speed,
+            onError = { neuralFailed(it) },
+        ) { if (gen == generation) _speakingMessageId.value = null }
     }
 
     /** The pack to speak with, or null when system TTS should be used (engine choice or nothing installed). */
@@ -60,6 +116,7 @@ class SpeechOutput(context: Context) {
     /** Call after installing/deleting a voice pack so availability reflects it. */
     fun refreshAvailability() {
         if (disposed) return
+        updateActiveVoice()
         if (activeNeuralPack() != null) _availability.value = TtsAvailability.Ready
         else if (tts == null) _availability.value = TtsAvailability.Initializing
     }
@@ -69,6 +126,11 @@ class SpeechOutput(context: Context) {
     }
 
     init {
+        // So neural-voice failures reach About → Diagnostics even if no model was loaded yet.
+        try {
+            ai.alal.app.inference.ModelLoadLog.attach(ai.alal.app.data.SecurityUtils.getEncryptedPrefs(appContext))
+        } catch (_: Exception) {
+        }
         tts = TextToSpeech(appContext) { status -> onInit(status) }
         refreshAvailability()
     }
@@ -161,12 +223,14 @@ class SpeechOutput(context: Context) {
             if (sentences.isEmpty()) return
             val gen = ++generation
             _speakingMessageId.value = messageId
+            _neuralError.value = null
             neuralSpeaker.speak(
                 pack = pack,
                 packDir = packManager.packDir(pack),
                 sentences = sentences,
                 speakerId = _settings.value.speakerId.coerceAtLeast(0),
                 speed = rate,
+                onError = { neuralFailed(it) },
             ) { if (gen == generation) _speakingMessageId.value = null }
             return
         }
