@@ -16,9 +16,9 @@ import java.io.File
     entities = [
         DocumentEntity::class, ChunkEntity::class, MessageEntity::class, ChatSessionEntity::class,
         IngestedItemEntity::class, DigestEntity::class, TodoEntity::class, LocationPointEntity::class,
-        SummaryLinkEntity::class, SummaryPromptEntity::class
+        SummaryLinkEntity::class, SummaryPromptEntity::class, PersonalIndexEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,6 +27,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
 
     abstract fun personalDao(): PersonalDao
+
+    abstract fun personalIndexDao(): PersonalIndexDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
@@ -109,6 +111,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v7 → v8: search index over collected items (additive; backfilled by the indexer). */
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `personal_index` (`itemId` INTEGER NOT NULL, " +
+                        "`source` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `text` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`itemId`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_personal_index_source` ON `personal_index` (`source`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_personal_index_timestamp` ON `personal_index` (`timestamp`)")
+            }
+        }
+
         /**
          * Ensures the on-disk DB is one SQLCipher can open with [passphrase].
          *
@@ -168,7 +183,7 @@ abstract class AppDatabase : RoomDatabase() {
                     DB_NAME
                 )
                     .openHelperFactory(factory)
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

@@ -8,6 +8,7 @@ class AlalApp : Application() {
     override fun onCreate() {
         super.onCreate()
         NetworkPrivacy.init(this)
+        ai.alal.app.personal.index.PersonalIndexWorker.start(this)
         ai.alal.app.inference.ModelCatalog.init(this)
         ai.alal.app.inference.CatalogWorker.schedule(this, ai.alal.app.inference.ModelCatalog.isAutoUpdate(this))
     }

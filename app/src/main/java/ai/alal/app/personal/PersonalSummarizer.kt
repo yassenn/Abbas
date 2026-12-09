@@ -65,6 +65,7 @@ object PersonalSummarizer {
             (if (recordLocation) safe("email") { EmailCollector.collect(context, settings) } else emptyList())
         if (items.isEmpty()) 0
         else AppDatabase.getInstance(context).personalDao().insertItems(items).count { it != -1L }
+            .also { ai.alal.app.personal.index.PersonalIndexWorker.enqueue(context.applicationContext) }
     }
 
     suspend fun run(
