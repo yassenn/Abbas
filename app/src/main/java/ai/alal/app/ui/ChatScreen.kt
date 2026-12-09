@@ -48,6 +48,20 @@ import ai.alal.app.ui.theme.AlalBlue
 import com.halilibo.richtext.markdown.Markdown
 import com.halilibo.richtext.ui.material3.Material3RichText
 import kotlinx.coroutines.launch
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
+import androidx.core.content.ContextCompat
+import ai.alal.app.voice.LocalVoice
+import ai.alal.app.voice.MicButton
+import ai.alal.app.voice.SpeakerButton
+import ai.alal.app.voice.SpeechInputState
+import ai.alal.app.voice.SpeechText
+import ai.alal.app.voice.TtsAvailability
+import ai.alal.app.voice.VoiceAutoRead
+import ai.alal.app.voice.VoiceController
+import ai.alal.app.voice.rememberVoice
 
 const val APP_VERSION = "v${BuildConfig.VERSION_NAME}"
 
@@ -80,6 +94,7 @@ fun ChatScreen(viewModel: ChatViewModel) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val voice = rememberVoice()
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -172,7 +187,8 @@ fun ChatScreen(viewModel: ChatViewModel) {
             onGenerationSettings = {
                 showSettings = false
                 showGenerationSettings = true
-            }
+            },
+            voice = voice
         )
     }
 
@@ -766,6 +782,8 @@ fun ChatScreen(viewModel: ChatViewModel) {
                             // top bar and composer along with it.
                             val messages by viewModel.messages.collectAsState()
                             val actionStates by viewModel.actionStates.collectAsState()
+                            CompositionLocalProvider(LocalVoice provides voice) {
+                            VoiceAutoRead(messages, voice)
                             MessageList(
                                 messages = messages,
                                 onRegenerate = { viewModel.regenerate() },
@@ -795,8 +813,10 @@ fun ChatScreen(viewModel: ChatViewModel) {
                                 isThinkingEnabled = generationSettings.enableThinking,
                                 onToggleThinking = { viewModel.toggleThinking() },
                                 attachedDocuments = attachedDocuments,
-                                onDetachDocument = viewModel::detachDocument
+                                onDetachDocument = viewModel::detachDocument,
+                                onVoiceMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                             )
+                            }
                         }
                     }
                 }
@@ -830,7 +850,8 @@ private fun SettingsSheet(
     currentTab: AppTab,
     onDismiss: () -> Unit,
     onSelectTab: (AppTab) -> Unit,
-    onGenerationSettings: () -> Unit
+    onGenerationSettings: () -> Unit,
+    voice: VoiceController
 ) {
     val itemColors = NavigationDrawerItemDefaults.colors(
         unselectedContainerColor = Color.Transparent,
@@ -886,6 +907,36 @@ private fun SettingsSheet(
                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
                 colors = itemColors
             )
+
+            Divider(modifier = Modifier.padding(vertical = 8.dp), color = Color.Gray.copy(alpha = 0.1f))
+            val voiceInputOn by voice.prefs.voiceInputEnabled.collectAsState()
+            val autoReadOn by voice.prefs.autoRead.collectAsState()
+            val speechRate by voice.prefs.speechRate.collectAsState()
+            val ttsAvailability by voice.output.availability.collectAsState()
+            Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
+                Text("Voice (on-device only)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Voice input", modifier = Modifier.weight(1f))
+                    Switch(checked = voiceInputOn, onCheckedChange = { voice.prefs.setVoiceInputEnabled(it) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Read replies aloud automatically", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = autoReadOn,
+                        onCheckedChange = { voice.prefs.setAutoRead(it) },
+                        enabled = ttsAvailability == TtsAvailability.Ready
+                    )
+                }
+                (ttsAvailability as? TtsAvailability.Unavailable)?.let {
+                    Text(it.message, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                }
+                Text("Speech rate: ${"%.1f".format(speechRate)}x", style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = speechRate,
+                    onValueChange = { voice.prefs.setSpeechRate(it) },
+                    valueRange = 0.5f..2.0f
+                )
+            }
 
             Text(
                 text = APP_VERSION,
@@ -1309,6 +1360,9 @@ fun MessageBubble(
                         ) {
                             Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(14.dp), tint = Color.Gray)
                         }
+                        if (!isUser && !message.isGenerating && displayText.isNotBlank()) {
+                            SpeakerButton(messageId = message.id, text = displayText)
+                        }
                         if (isLastMessage) {
                             Spacer(modifier = Modifier.width(8.dp))
                             IconButton(
@@ -1369,9 +1423,90 @@ fun MessageInput(
     isThinkingEnabled: Boolean,
     onToggleThinking: () -> Unit,
     attachedDocuments: List<IngestedDocument> = emptyList(),
-    onDetachDocument: (Long) -> Unit = {}
+    onDetachDocument: (Long) -> Unit = {},
+    onVoiceMessage: (String) -> Unit = {}
 ) {
     var textState by remember { mutableStateOf(TextFieldValue("")) }
+
+    val voice = LocalVoice.current
+    val context = LocalContext.current
+    val voiceInputEnabled = voice?.prefs?.voiceInputEnabled?.collectAsState()?.value == true
+    val inputState = voice?.input?.state?.collectAsState()?.value ?: SpeechInputState.Idle
+    val isListening = inputState is SpeechInputState.Listening || inputState is SpeechInputState.Partial
+    var dictationBase by remember { mutableStateOf("") }
+    var showMicRationale by remember { mutableStateOf(false) }
+
+    fun startDictation() {
+        val v = voice ?: return
+        v.stopSpeaking()
+        dictationBase = textState.text
+        v.input.start()
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startDictation()
+        else onVoiceMessage("Microphone permission denied. Voice input needs it to listen.")
+    }
+
+    val onMicClick: () -> Unit = {
+        val v = voice
+        if (v != null) {
+            if (isListening) {
+                v.input.stop()
+            } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                startDictation()
+            } else {
+                showMicRationale = true
+            }
+        }
+    }
+
+    // Partial text streams into the field; the final text stays there for the user to send.
+    LaunchedEffect(inputState) {
+        val v = voice ?: return@LaunchedEffect
+        when (val s = inputState) {
+            is SpeechInputState.Partial -> {
+                val t = SpeechText.joinDictation(dictationBase, s.text)
+                textState = TextFieldValue(t, TextRange(t.length))
+            }
+            is SpeechInputState.Final -> {
+                val t = SpeechText.joinDictation(dictationBase, s.text)
+                textState = TextFieldValue(t, TextRange(t.length))
+                v.input.reset()
+            }
+            is SpeechInputState.Error -> {
+                onVoiceMessage(s.message)
+                v.input.reset()
+            }
+            else -> Unit
+        }
+    }
+
+    if (showMicRationale) {
+        AlertDialog(
+            onDismissRequest = { showMicRationale = false },
+            title = { Text("Allow microphone?") },
+            text = {
+                Text(
+                    "Voice input turns your speech into text using on-device recognition. " +
+                        "Audio never leaves your phone and is not stored."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showMicRationale = false
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMicRationale = false }) { Text("Not now") }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -1489,6 +1624,11 @@ fun MessageInput(
                 
                 Spacer(modifier = Modifier.width(8.dp))
                 
+                if (voiceInputEnabled && !isGenerating) {
+                    MicButton(isListening = isListening, onClick = onMicClick)
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+
                 if (isGenerating) {
                     Box(
                         modifier = Modifier
@@ -1512,6 +1652,8 @@ fun MessageInput(
                             .clip(CircleShape)
                             .background(if (textState.text.isNotBlank()) AlalBlue else Color.LightGray)
                             .clickable(enabled = textState.text.isNotBlank()) {
+                                voice?.stopSpeaking()
+                                voice?.input?.cancel()
                                 onSendMessage(textState.text)
                                 textState = TextFieldValue("")
                             },
