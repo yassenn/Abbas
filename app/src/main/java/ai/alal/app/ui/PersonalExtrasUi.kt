@@ -101,6 +101,23 @@ internal fun EmailAndImportCard(viewModel: PersonalViewModel, sources: SourceSta
 
     OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
         ListItem(
+            headlineContent = { Text("Give chat my collected data automatically") },
+            supportingContent = {
+                Text("Adds a short, relevant summary of your data to each message", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            },
+            trailingContent = {
+                Switch(
+                    checked = sources.chatAutoContext,
+                    onCheckedChange = viewModel::setChatAutoContext,
+                    colors = SwitchDefaults.colors(checkedTrackColor = AlalBlue)
+                )
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+        ListItem(
             headlineContent = { Text("Let chat query phone data (on-device tools)") },
             supportingContent = {
                 Text("Read-only lookups, run locally", style = MaterialTheme.typography.bodySmall, color = Color.Gray)

@@ -81,6 +81,7 @@ data class SourceState(
     val summaryModels: List<Pair<String, String>> = emptyList(),
     val email: Boolean = false,
     val chatTools: Boolean = true,
+    val chatAutoContext: Boolean = true,
     val emailAccounts: List<EmailAccount> = emptyList(),
     val dmApps: Set<String> = emptySet(),
     val installedDmApps: List<DmApp> = emptyList()
@@ -138,6 +139,7 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
         summaryModels = ai.alal.app.personal.SummaryModels.downloaded(getApplication()).map { it.id to it.name },
         email = settings.emailEnabled,
         chatTools = settings.chatToolsEnabled,
+        chatAutoContext = settings.chatAutoContextEnabled,
         emailAccounts = EmailAccounts(getApplication()).all(),
         dmApps = settings.dmApps,
         installedDmApps = DmApps.installed(getApplication()),
@@ -168,6 +170,7 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setEmail(on: Boolean) { settings.emailEnabled = on; refresh() }
     fun setChatTools(on: Boolean) { settings.chatToolsEnabled = on; refresh() }
+    fun setChatAutoContext(on: Boolean) { settings.chatAutoContextEnabled = on; refresh() }
 
     /** Gmail (app password) or any other IMAP server. Tests the login before saving. */
     fun addPasswordAccount(label: String, email: String, password: String, host: String, port: Int) {

@@ -62,6 +62,11 @@ class PersonalSettings(private val context: Context) {
         get() = prefs.getBoolean(KEY_CHAT_TOOLS, true)
         set(v) = prefs.edit().putBoolean(KEY_CHAT_TOOLS, v).apply()
 
+    /** Inject inventory + relevant/recent collected items into every chat message. Default ON. */
+    var chatAutoContextEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CHAT_AUTO_CONTEXT, true)
+        set(v) = prefs.edit().putBoolean(KEY_CHAT_AUTO_CONTEXT, v).apply()
+
     var emailEnabled: Boolean
         get() = prefs.getBoolean(KEY_EMAIL, false)
         set(v) = prefs.edit().putBoolean(KEY_EMAIL, v).apply()
@@ -212,6 +217,7 @@ class PersonalSettings(private val context: Context) {
         private const val KEY_SUMMARY_OPTIONS = "personal_summary_options"
         private const val KEY_EMAIL = "personal_email"
         private const val KEY_CHAT_TOOLS = "personal_chat_tools"
+        private const val KEY_CHAT_AUTO_CONTEXT = "personal_chat_auto_context"
         private const val KEY_DM_APPS = "personal_dm_apps"
         private const val KEY_ALL_FILES = "personal_all_files"
         private const val KEY_ALL_FILES_CURSOR = "personal_all_files_cursor"
