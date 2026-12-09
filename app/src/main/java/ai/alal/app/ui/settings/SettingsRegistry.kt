@@ -51,7 +51,12 @@ object SettingsRegistry {
         // Summaries
         SettingEntry("summaries.background", SettingsSystem.SUMMARIES, "Background summaries", "Summarize automatically while charging", listOf("schedule", "automatic", "worker")),
         SettingEntry("summaries.options", SettingsSystem.SUMMARIES, "Summary options", "Length, language and instructions", listOf("instructions", "length", "language")),
-        SettingEntry("summaries.presets", SettingsSystem.SUMMARIES, "Saved summary prompts", "Rename or delete saved prompts", listOf("preset", "prompt")),
+        SettingEntry("summaries.presets", SettingsSystem.SUMMARIES, "Saved summary prompts", "Add, rename or delete saved prompts", listOf("preset", "prompt", "add")),
+        SettingEntry("summaries.schedule", SettingsSystem.SUMMARIES, "Summary schedule", "How often background summaries run and the next run", listOf("interval", "hours", "charging", "next run", "digest")),
+        SettingEntry("summaries.sources", SettingsSystem.SUMMARIES, "Summary sources", "Which sources feed summaries and the time range covered", listOf("exclude", "scope", "include", "24 hours", "week")),
+        SettingEntry("summaries.style", SettingsSystem.SUMMARIES, "Summary style", "Model, length, grouping and tone with a live example", listOf("model", "length", "brief", "detailed", "grouping", "tone", "casual", "professional")),
+        SettingEntry("summaries.runNow", SettingsSystem.SUMMARIES, "Run summary now", "Start a summary immediately", listOf("summarize", "generate", "digest")),
+        SettingEntry("summaries.reset", SettingsSystem.SUMMARIES, "Reset summary options", "Restore summary options to defaults", listOf("defaults", "restore", "reset")),
         SettingEntry("summaries.erase", SettingsSystem.SUMMARIES, "Erase collected data", "Delete everything collected, summaries and to-dos", listOf("delete", "wipe", "privacy")),
         // Privacy & network
         SettingEntry("privacy.network", SettingsSystem.PRIVACY, "Network privacy", "Tor, proxy and HTTPS-only for downloads", listOf("tor", "proxy", "socks", "https", "onion", "vpn")),

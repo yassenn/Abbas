@@ -14,7 +14,10 @@ import ai.alal.app.ui.GenerationSettingsDialog
 import ai.alal.app.ui.ModelUpdatesRow
 import ai.alal.app.ui.NetworkPrivacyCard
 import ai.alal.app.ui.SourcesCard
-import ai.alal.app.ui.SummarySettingsScreen
+import ai.alal.app.ui.promptbuilder.PromptBuilder
+import ai.alal.app.ui.promptbuilder.PromptPreset
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import ai.alal.app.ui.SystemPromptScreen
 import ai.alal.app.ui.WriteAccessSection
 import ai.alal.app.ui.theme.AlalBlue
@@ -132,9 +135,10 @@ fun SettingsHubScreen(
     onClose: () -> Unit,
     onOpenDocuments: () -> Unit,
     onOpenModels: () -> Unit,
-    onClearChats: () -> Unit
+    onClearChats: () -> Unit,
+    initialPage: String? = null
 ) {
-    var pageName by rememberSaveable { mutableStateOf<String?>(null) }
+    var pageName by rememberSaveable { mutableStateOf<String?>(initialPage) }
     val page = pageName?.let { n -> SettingsSystem.values().firstOrNull { it.name == n } }
 
     // Permissions and system toggles are granted in other screens; re-read on return.
@@ -383,7 +387,7 @@ private fun SystemPageHost(
         SettingsSystem.CHAT -> ChatPage(chatViewModel, onBack, onOpenDocuments)
         SettingsSystem.VOICE -> VoicePage(voice, onBack)
         SettingsSystem.PHONE -> PhonePage(personalViewModel, onBack)
-        SettingsSystem.SUMMARIES -> SummariesPage(personalViewModel, onBack)
+        SettingsSystem.SUMMARIES -> SummariesSettingsPage(personalViewModel, onBack)
         SettingsSystem.PRIVACY -> SettingsSystemPage("Privacy & network", onBack) {
             SettingsSection("Network") { NetworkPrivacyCard() }
             SettingsSection("On-device processing") {
@@ -439,7 +443,7 @@ private fun ChatPage(chatViewModel: ChatViewModel, onBack: () -> Unit, onOpenDoc
     val saved by chatViewModel.systemPromptSettings.collectAsState()
     SettingsSystemPage("Chat & prompts", onBack, scroll = false) {
         SettingsActionRow("Documents", "Files attached to your chats", "Open", onClick = onOpenDocuments)
-        SettingsInfoRow("Prompt builder presets", "Saved from the prompt builder button in the chat composer.")
+        SettingsSection("Prompt builder presets") { PromptBuilderPresets() }
         SettingsSection("System prompt") {}
         Box(Modifier.weight(1f).fillMaxWidth()) {
             SystemPromptScreen(
@@ -615,12 +619,54 @@ private fun PhonePage(vm: PersonalViewModel, onBack: () -> Unit) {
     }
 }
 
+/** Presets saved from the prompt builder (prompt_builder prefs, key "presets"): rename or delete. */
 @Composable
-private fun SummariesPage(vm: PersonalViewModel, onBack: () -> Unit) {
-    val sources by vm.sources.collectAsState()
-    // Placeholder entry: part 2 redesigns Summaries; for now it hosts the existing settings screen as-is.
-    SettingsSystemPage("Summaries", onBack, scroll = false) {
-        Box(Modifier.weight(1f).fillMaxWidth()) { SummarySettingsScreen(vm, sources) }
+private fun PromptBuilderPresets() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("prompt_builder", android.content.Context.MODE_PRIVATE) }
+    var presets by remember { mutableStateOf(PromptBuilder.decodePresets(prefs.getString("presets", null))) }
+    var renaming by remember { mutableStateOf<PromptPreset?>(null) }
+    var deleting by remember { mutableStateOf<PromptPreset?>(null) }
+    fun save(list: List<PromptPreset>) {
+        prefs.edit().putString("presets", PromptBuilder.encodePresets(list)).apply()
+        presets = list
+    }
+    if (presets.isEmpty()) {
+        SettingsInfoRow("Prompt builder presets", "None yet. Save one from the prompt builder button in the chat composer.")
+    }
+    presets.forEach { p ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(p.name, style = MaterialTheme.typography.bodyMedium)
+                Text("${p.blockIds.size} blocks", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            }
+            IconButton(onClick = { renaming = p }) { Icon(Icons.Outlined.Edit, contentDescription = "Rename preset ${p.name}") }
+            IconButton(onClick = { deleting = p }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete preset ${p.name}") }
+        }
+    }
+    renaming?.let { target ->
+        var name by remember(target) { mutableStateOf(target.name) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Rename preset") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, singleLine = true, label = { Text("Name") }) },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = {
+                    save(presets.map { if (it == target) it.copy(name = name.trim()) else it })
+                    renaming = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } }
+        )
+    }
+    deleting?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete preset?") },
+            text = { Text("\"${target.name}\" will be removed from the prompt builder.") },
+            confirmButton = { TextButton(onClick = { save(presets.filter { it != target }); deleting = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
+        )
     }
 }
 

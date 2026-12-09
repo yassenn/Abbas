@@ -40,7 +40,8 @@ import ai.alal.app.viewmodel.ModelDownloadState
 @Composable
 fun AiHubScreen(
     viewModel: ChatViewModel,
-    onOpenChat: () -> Unit
+    onOpenChat: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val models by viewModel.allModels.collectAsState()
     var strengthFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("ALL") }
@@ -132,7 +133,7 @@ fun AiHubScreen(
                 item { LegacyOutdatedCard() }
             }
 
-            item(key = "model-updates") { ModelUpdatesRow(viewModel) }
+            item(key = "model-updates") { OpenInSettingsLink("Models & catalogue", onOpenSettings) }
             item(key = "strength-filter") {
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),

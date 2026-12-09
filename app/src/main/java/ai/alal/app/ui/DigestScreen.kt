@@ -68,7 +68,7 @@ import java.util.Locale
 
 /** Summaries & To-dos tab: digests and tasks drafted from the user's phone activity. */
 @Composable
-fun DigestScreen(viewModel: PersonalViewModel, showSettings: Boolean, onOpenSettings: () -> Unit) {
+fun DigestScreen(viewModel: PersonalViewModel, onOpenSettings: () -> Unit) {
     val sources by viewModel.sources.collectAsState()
     val message by viewModel.message.collectAsState()
 
@@ -93,8 +93,7 @@ fun DigestScreen(viewModel: PersonalViewModel, showSettings: Boolean, onOpenSett
     val open = trail.split(',').mapNotNull { it.toLongOrNull() }
 
     Box(Modifier.fillMaxSize()) {
-        if (showSettings) SummarySettingsScreen(viewModel, sources)
-        else {
+        run {
             SummariesPage(
                 viewModel, sources, onOpenSettings = onOpenSettings,
                 onOpen = { id -> trail = (open + id).joinToString(",") }
@@ -219,6 +218,7 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
             }
         }
 
+        item { OpenInSettingsLink("Summaries", onOpenSettings) }
         item { RoutineCard(routine?.describe()) }
 
         item {
@@ -424,11 +424,14 @@ private fun RoutineCard(text: String?) {
     }
 }
 
-internal fun LazyListScope.dataAccessItems(viewModel: PersonalViewModel, sources: SourceState, counts: Map<String, Int>) {
-    item { SourcesCard(sources, counts, viewModel) }
-    item { CollectedDataEntryCard() }
-    item { EmailAndImportCard(viewModel, sources) }
-    item { NetworkPrivacyCard() }
+/** The single pointer from a feature screen to its home in the Settings hub. */
+@Composable
+internal fun OpenInSettingsLink(system: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Open in Settings → $system")
+    }
 }
 
 @Composable

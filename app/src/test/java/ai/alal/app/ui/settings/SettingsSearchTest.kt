@@ -9,6 +9,14 @@ class SettingsSearchTest {
         SettingEntry(id, system, label, desc, kw)
 
     @Test
+    fun summaryControlsAreSearchable() {
+        for (q in listOf("tone", "schedule", "run summary now", "reset summary", "exclude")) {
+            val hits = SettingsSearch.search(q).filter { it.system == SettingsSystem.SUMMARIES }
+            org.junit.Assert.assertTrue("no summaries hit for '$q'", hits.isNotEmpty())
+        }
+    }
+
+    @org.junit.Test
     fun blankQueryReturnsNothing() {
         assertTrue(SettingsSearch.search("").isEmpty())
         assertTrue(SettingsSearch.search("   ").isEmpty())
