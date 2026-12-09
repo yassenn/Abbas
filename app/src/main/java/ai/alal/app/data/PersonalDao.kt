@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.Flow
 
 data class SourceCount(val source: String, val count: Int)
 
+data class SourceStat(val source: String, val count: Int, val oldest: Long, val newest: Long)
+
 @Dao
 interface PersonalDao {
 
@@ -145,4 +147,31 @@ interface PersonalDao {
 
     @Query("DELETE FROM location_points")
     suspend fun deleteAllPoints()
+
+    // ── Read-only queries for the on-device MCP tool server ───────
+
+    @Query(
+        "SELECT source, COUNT(*) AS count, MIN(timestamp) AS oldest, MAX(timestamp) AS newest " +
+            "FROM ingested_items GROUP BY source"
+    )
+    suspend fun sourceStats(): List<SourceStat>
+
+    /** [pattern] is a LIKE pattern (already escaped with '\') or '%' for everything; [source] null = any. */
+    @Query(
+        "SELECT * FROM ingested_items WHERE (:source IS NULL OR source = :source) " +
+            "AND timestamp >= :since AND timestamp <= :until " +
+            "AND (body LIKE :pattern ESCAPE '\\' OR sender LIKE :pattern ESCAPE '\\' " +
+            "OR title LIKE :pattern ESCAPE '\\') " +
+            "ORDER BY timestamp DESC LIMIT :limit"
+    )
+    suspend fun queryItems(pattern: String, source: String?, since: Long, until: Long, limit: Int): List<IngestedItemEntity>
+
+    @Query("SELECT * FROM ingested_items WHERE id = :id")
+    suspend fun itemById(id: Long): IngestedItemEntity?
+
+    @Query("SELECT * FROM todos WHERE (:includeDone = 1 OR done = 0) ORDER BY done ASC, createdAt DESC LIMIT :limit")
+    suspend fun todosForTools(includeDone: Boolean, limit: Int): List<TodoEntity>
+
+    @Query("SELECT * FROM location_points WHERE time >= :since AND time <= :until ORDER BY time DESC LIMIT :limit")
+    suspend fun pointsBetween(since: Long, until: Long, limit: Int): List<LocationPointEntity>
 }
