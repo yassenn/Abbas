@@ -22,8 +22,8 @@ voice-hashes:
 SHERPA_VERSION ?= 1.12.21
 SHERPA_AAR ?= app/libs/sherpa-onnx-static-link-onnxruntime-$(SHERPA_VERSION).aar
 SHERPA_URL ?= https://huggingface.co/csukuangfj/sherpa-onnx-libs/resolve/main/android/aar/$(SHERPA_VERSION)/sherpa-onnx-static-link-onnxruntime-$(SHERPA_VERSION).aar
-# Empty = download and print the hash only; set to pin and verify.
-SHERPA_SHA256 ?=
+# Pinned (28713506 bytes). Set empty (SHERPA_SHA256=) to download and print the hash only.
+SHERPA_SHA256 ?= 6d1bf9a2ede218d9f33115f494058b83ae5c2af8a8275e64353c3de8c83a2603
 
 vendor-sherpa:
 	python3 scripts/fetch-verified.py $(SHERPA_URL) $(SHERPA_AAR) $(SHERPA_SHA256)

@@ -97,7 +97,7 @@ object ContextPolicy {
     fun budgetChars(nCtx: Int, percent: Int = DEFAULT_BUDGET_PERCENT): Int {
         if (nCtx < MIN_NCTX_FOR_DATA) return 0
         val pct = percent.coerceIn(MIN_BUDGET_PERCENT, MAX_BUDGET_PERCENT)
-        val chars = nCtx.toLong() * pct / 100 * CHARS_PER_TOKEN
+        val chars = nCtx.toLong() * pct * CHARS_PER_TOKEN / 100
         return chars.coerceIn(0L, MAX_BUDGET_CHARS.toLong()).toInt()
     }
 
