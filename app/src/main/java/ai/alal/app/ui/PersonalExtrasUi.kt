@@ -144,8 +144,8 @@ internal fun EmailAndImportCard(viewModel: PersonalViewModel, sources: SourceSta
                 value = budget,
                 onValueChange = { budget = it },
                 onValueChangeFinished = { viewModel.setDataBudgetPercent(budget.toInt()) },
-                valueRange = 5f..30f,
-                steps = 24
+                valueRange = 5f..50f,
+                steps = 44
             )
         }
     }

@@ -248,28 +248,24 @@ private fun HubHome(
                     OutlinedCard(
                         modifier = Modifier.fillMaxWidth().height(cardHeight).clip(RoundedCornerShape(16.dp)).clickable { onOpen(system) },
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))
                     ) {
                         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(system.icon(), contentDescription = null, tint = AlalBlue, modifier = Modifier.size(24.dp))
                                 Spacer(Modifier.weight(1f))
-                                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant) {
-                                    Text(
-                                        "${SettingsRegistry.countFor(system)}",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                                Text(
+                                    "${SettingsRegistry.countFor(system)}",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontSize = 13.sp,
+                                    color = Color.Gray
+                                )
                             }
                             Text(
                                 system.title,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -295,18 +291,17 @@ private fun HubHome(
                         OutlinedCard(
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onOpen(entry.system) },
                             shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))
                         ) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(entry.system.icon(), contentDescription = null, tint = AlalBlue)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(entry.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(entry.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                     Text(
                                         "${entry.system.title} · ${entry.description}",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = Color.Gray
                                     )
                                 }
                             }
@@ -456,6 +451,44 @@ private fun ModelPage(chatViewModel: ChatViewModel, onBack: () -> Unit, onOpenMo
             SettingsInfoRow("Max tokens", "${gen.maxTokens}")
             SettingsInfoRow("Thinking mode", if (gen.enableThinking) "On — reasoning models think first" else "Off")
             OutlinedButton(onClick = { editing = true }) { Text("Edit generation parameters") }
+        }
+        SettingsSection("Context window") {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val modelDefault = currentModel?.contextSize ?: 4096
+            val trained = currentModel?.trainedContext ?: 0
+            val options = ai.alal.app.data.ContextWindow.options(trained)
+            val effective = ai.alal.app.data.ContextWindow.effective(gen.contextWindow, modelDefault, trained)
+            var idx by remember(effective, options) {
+                mutableStateOf(options.indexOf(ai.alal.app.data.ContextWindow.snap(effective, options)).coerceAtLeast(0).toFloat())
+            }
+            val chosen = options[idx.toInt().coerceIn(0, options.lastIndex)]
+            val totalRam = remember {
+                val mi = android.app.ActivityManager.MemoryInfo()
+                (ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mi)
+                mi.totalMem
+            }
+            Text("Context window: $chosen tokens", style = MaterialTheme.typography.bodyMedium)
+            androidx.compose.material3.Slider(
+                value = idx,
+                onValueChange = { idx = it.toInt().toFloat() },
+                onValueChangeFinished = {
+                    val v = options[idx.toInt().coerceIn(0, options.lastIndex)]
+                    chatViewModel.updateGenerationSettings(gen.copy(contextWindow = v))
+                },
+                valueRange = 0f..options.lastIndex.toFloat(),
+                steps = (options.size - 2).coerceAtLeast(0)
+            )
+            if (trained > 0) {
+                Text("Model trained up to $trained tokens.", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+            }
+            if (ai.alal.app.data.ContextWindow.kvExceedsRamShare(chosen, totalRam)) {
+                Text(
+                    "Warning: the KV cache (~${ai.alal.app.data.ContextWindow.kvBytes(chosen) / (1024 * 1024)} MB) is over 25% of this device's RAM. The model may fail to load.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            Text("Model reloads to apply.", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
         }
     }
 }

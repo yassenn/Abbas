@@ -115,9 +115,18 @@ class ChatViewModel(
     private val _generationSettings = MutableStateFlow(loadGenerationSettings())
     val generationSettings: StateFlow<GenerationSettings> = _generationSettings.asStateFlow()
 
+    init { llmEngineManager.contextOverride = _generationSettings.value.contextWindow }
+
     fun updateGenerationSettings(settings: GenerationSettings) {
+        val ctxChanged = settings.contextWindow != _generationSettings.value.contextWindow
         _generationSettings.value = settings
+        if (ctxChanged) {
+            llmEngineManager.contextOverride = settings.contextWindow
+            // n_ctx is fixed at context creation, so reload the loaded model to apply it.
+            llmEngineManager.currentModel.value?.let { initializeEngine(it) }
+        }
         prefs.edit()
+            .putInt("gen_context_window", settings.contextWindow)
             .putFloat("gen_temperature", settings.temperature)
             .putFloat("gen_top_p", settings.topP)
             .putFloat("gen_frequency_penalty", settings.frequencyPenalty)
@@ -136,7 +145,8 @@ class ChatViewModel(
             presencePenalty = prefs.getFloat("gen_presence_penalty", 0.0f),
             maxTokens = prefs.getInt("gen_max_tokens", 2048),
             seed = prefs.getInt("gen_seed", -1).takeIf { it >= 0 },
-            enableThinking = prefs.getBoolean("gen_enable_thinking", true)
+            enableThinking = prefs.getBoolean("gen_enable_thinking", true),
+            contextWindow = prefs.getInt("gen_context_window", 0)
         )
     }
 
@@ -975,7 +985,7 @@ class ChatViewModel(
                 }
             }
 
-            val ctxSize = llmEngineManager.currentModel.value?.contextSize ?: 4096
+            val ctxSize = llmEngineManager.activeContext()
             val contextChunks = knowledgeRepository.search(
                 searchQuery, topK = if (ctxSize >= 8192) 6 else 4, sessionId = sessionId
             )
@@ -1208,7 +1218,7 @@ class ChatViewModel(
         if (!personalSettings.anySourceEnabled && !personalSettings.contactsEnabled && todos.isEmpty()) return ""
 
         PersonalSummarizer.collect(context, recordLocation = false)
-        val contextSize = llmEngineManager.currentModel.value?.contextSize ?: 4096
+        val contextSize = llmEngineManager.activeContext()
         // When the automatic data block is present, recent items are already in it; keep room for the extras only.
         val budget = if (skipRecent) 1_200 else (contextSize * 6 / 5).coerceIn(1_200, 10_000)
         val since = System.currentTimeMillis() - 48L * 60 * 60 * 1000
@@ -1360,7 +1370,7 @@ class ChatViewModel(
                 // is read in the voice the user asked for.
                 val toolServer = if (personalSettings.chatToolsEnabled) phoneToolServer else null
                 val manifest = if (toolServer != null &&
-                    ContextPolicy.toolsAllowed(lastGateFired, llmEngineManager.currentModel.value?.contextSize ?: 4096)
+                    ContextPolicy.toolsAllowed(lastGateFired, llmEngineManager.activeContext())
                 ) {
                     try {
                         withContext(Dispatchers.IO) { ChatToolLoop.manifest(toolServer) }

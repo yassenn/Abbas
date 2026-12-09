@@ -24,5 +24,7 @@ data class GenerationSettings(
     val presencePenalty: Float = 0.0f,
     val maxTokens: Int = 2048,
     val seed: Int? = null,
-    val enableThinking: Boolean = true
+    val enableThinking: Boolean = true,
+    /** n_ctx chosen by the user; 0 = the model's default context size. */
+    val contextWindow: Int = 0
 )

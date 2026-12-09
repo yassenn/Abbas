@@ -51,9 +51,11 @@ class ContextPolicyTest {
         assertEquals(0, ContextPolicy.budgetChars(2047))
         assertEquals(1228, ContextPolicy.budgetChars(2048, 15))
         assertEquals(2457, ContextPolicy.budgetChars(4096, 15))
-        assertEquals(2500, ContextPolicy.budgetChars(32768, 15))
-        assertEquals(2500, ContextPolicy.budgetChars(32768, 99))
-        assertTrue(ContextPolicy.budgetChars(4096, 5) < ContextPolicy.budgetChars(4096, 30))
+        assertEquals(6553, ContextPolicy.budgetChars(8192, 20))
+        assertEquals(16000, ContextPolicy.budgetChars(32768, 15))
+        assertEquals(16000, ContextPolicy.budgetChars(32768, 99))
+        assertEquals(8192 * 50 * 4 / 100, ContextPolicy.budgetChars(8192, 50))
+        assertTrue(ContextPolicy.budgetChars(4096, 5) < ContextPolicy.budgetChars(4096, 50))
     }
 
     @Test fun toolsNeedGateAndRoom() {

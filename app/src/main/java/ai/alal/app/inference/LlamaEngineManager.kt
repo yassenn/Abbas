@@ -245,6 +245,15 @@ class LlamaEngineManager(private val context: Context) {
 
     // ── Engine initialization ──────────────────────────────────────
 
+    /** User-chosen n_ctx (0 = model default); set by ChatViewModel from generation settings. */
+    @Volatile var contextOverride: Int = 0
+
+    private fun effectiveContext(model: ModelConfig): Int =
+        ai.alal.app.data.ContextWindow.effective(contextOverride, model.contextSize, model.trainedContext)
+
+    /** n_ctx of the loaded model, or 4096 when none is loaded. */
+    fun activeContext(): Int = _currentModel.value?.let { effectiveContext(it) } ?: 4096
+
     suspend fun initializeEngine(
         model: ModelConfig,
         token: String? = null,
@@ -299,7 +308,7 @@ class LlamaEngineManager(private val context: Context) {
             try {
                 llamaEngine?.loadModel(ggufFile.absolutePath)
                 llamaEngine?.createContext(
-                    nCtx = model.contextSize,
+                    nCtx = effectiveContext(model),
                     nThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(2),
                     nBatch = 512
                 )

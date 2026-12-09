@@ -1,3 +1,7 @@
+# JNI-bound classes: R8 renaming breaks native registration (llama.cpp engine, sherpa-onnx TTS).
+-keep class ai.alal.llama.** { *; }
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+
 # Room rules
 -keepclassmembers class * extends androidx.room.RoomDatabase {
     <init>(...);

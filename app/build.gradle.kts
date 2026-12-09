@@ -13,8 +13,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 208
-        versionName = "1.6.47-cpu"
+        versionCode = 209
+        versionName = "1.6.48-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
 
         // -PlegacyBridge=true builds a one-time update for the old "Abbas" install
@@ -23,8 +23,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 208
-            versionName = "1.6.47-cpu-bridge"
+            versionCode = 209
+            versionName = "1.6.48-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
@@ -72,6 +72,12 @@ android {
     }
 
     packaging {
+        // The vendored sherpa-onnx AAR ships its own (older-NDK) libc++_shared.so / libomp.so. They collide
+        // with the llama module's NDK 27 builds; without an explicit rule the merge may package the AAR's
+        // copy, which breaks System.loadLibrary("alal-llama") / backend loading. Module libs win the merge.
+        jniLibs {
+            pickFirsts += listOf("**/libc++_shared.so", "**/libomp.so")
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             // JavaMail ships duplicate license/notice files.

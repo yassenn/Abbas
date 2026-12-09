@@ -72,10 +72,10 @@ class PersonalSettings(private val context: Context) {
         get() = prefs.getString(KEY_CONTEXT_MODE, "SMART") ?: "SMART"
         set(v) = prefs.edit().putString(KEY_CONTEXT_MODE, v).apply()
 
-    /** Share of the model context given to the data block, 5..30 (default 15). */
+    /** Share of the model context given to the data block, 5..50 (default 20). */
     var dataBudgetPercent: Int
-        get() = prefs.getInt(KEY_DATA_BUDGET_PERCENT, 15).coerceIn(5, 30)
-        set(v) = prefs.edit().putInt(KEY_DATA_BUDGET_PERCENT, v.coerceIn(5, 30)).apply()
+        get() = prefs.getInt(KEY_DATA_BUDGET_PERCENT, 20).coerceIn(5, 50)
+        set(v) = prefs.edit().putInt(KEY_DATA_BUDGET_PERCENT, v.coerceIn(5, 50)).apply()
 
     var emailEnabled: Boolean
         get() = prefs.getBoolean(KEY_EMAIL, false)

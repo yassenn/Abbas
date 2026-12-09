@@ -19,6 +19,8 @@ data class ModelConfig(
     val baseUrl: String,
     val estimatedRamBytes: Long,
     val contextSize: Int = 4096,
+    /** Context length the model was trained for, if known (0 = unknown, no cap on the slider). */
+    val trainedContext: Int = 0,
     val isCustom: Boolean = false,
     /** Weights came from a local file the user picked; there is nothing to download. */
     val isImported: Boolean = false,

@@ -83,7 +83,7 @@ data class SourceState(
     val chatTools: Boolean = true,
     val chatAutoContext: Boolean = true,
     val contextMode: String = "SMART",
-    val dataBudgetPercent: Int = 15,
+    val dataBudgetPercent: Int = 20,
     val emailAccounts: List<EmailAccount> = emptyList(),
     val dmApps: Set<String> = emptySet(),
     val installedDmApps: List<DmApp> = emptyList()

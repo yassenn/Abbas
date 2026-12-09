@@ -21,10 +21,10 @@ object ContextPolicy {
     const val BM25_THRESHOLD = 4.0
     const val MIN_NCTX_FOR_DATA = 2048
     const val MIN_NCTX_FOR_TOOLS = 4096
-    const val MAX_BUDGET_CHARS = 2500
-    const val DEFAULT_BUDGET_PERCENT = 15
+    const val MAX_BUDGET_CHARS = 16000
+    const val DEFAULT_BUDGET_PERCENT = 20
     const val MIN_BUDGET_PERCENT = 5
-    const val MAX_BUDGET_PERCENT = 30
+    const val MAX_BUDGET_PERCENT = 50
     const val CHARS_PER_TOKEN = 4
     const val ALREADY_PROVIDED_NOTE = "(already provided above)"
 

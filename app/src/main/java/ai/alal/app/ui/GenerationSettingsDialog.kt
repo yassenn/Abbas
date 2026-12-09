@@ -176,7 +176,7 @@ fun GenerationSettingsDialog(
             Button(
                 onClick = {
                     onSave(
-                        GenerationSettings(
+                        settings.copy(
                             temperature = temperature,
                             topP = topP,
                             frequencyPenalty = frequencyPenalty,

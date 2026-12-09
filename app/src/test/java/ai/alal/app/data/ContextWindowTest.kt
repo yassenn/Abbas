@@ -1,0 +1,29 @@
+package ai.alal.app.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ContextWindowTest {
+    @Test fun optionsCappedByTrainedContext() {
+        assertEquals(ContextWindow.STEPS, ContextWindow.options(0))
+        assertEquals(listOf(2048, 4096, 8192), ContextWindow.options(8192))
+        assertEquals(listOf(2048), ContextWindow.options(1000))
+    }
+
+    @Test fun snapAndEffective() {
+        assertEquals(8192, ContextWindow.snap(9000))
+        assertEquals(8192, ContextWindow.effective(0, 8192, 0))
+        assertEquals(4096, ContextWindow.effective(0, 4096, 0))
+        assertEquals(16384, ContextWindow.effective(16384, 8192, 0))
+        assertEquals(8192, ContextWindow.effective(32768, 4096, 8192))
+    }
+
+    @Test fun kvWarningUsesQuarterOfRam() {
+        val ram = 8L * 1024 * 1024 * 1024
+        assertFalse(ContextWindow.kvExceedsRamShare(8192, ram))
+        assertTrue(ContextWindow.kvExceedsRamShare(32768, 2L * 1024 * 1024 * 1024))
+        assertFalse(ContextWindow.kvExceedsRamShare(32768, 0))
+    }
+}
