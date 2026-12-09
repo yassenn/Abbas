@@ -57,6 +57,11 @@ class PersonalSettings(private val context: Context) {
         }.getOrNull() ?: ai.alal.app.data.SummaryOptions()
         set(v) = prefs.edit().putString(KEY_SUMMARY_OPTIONS, com.google.gson.Gson().toJson(v)).apply()
 
+    /** Let the chat model query phone data through on-device MCP tools. Default ON. */
+    var chatToolsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CHAT_TOOLS, true)
+        set(v) = prefs.edit().putBoolean(KEY_CHAT_TOOLS, v).apply()
+
     var emailEnabled: Boolean
         get() = prefs.getBoolean(KEY_EMAIL, false)
         set(v) = prefs.edit().putBoolean(KEY_EMAIL, v).apply()
@@ -206,6 +211,7 @@ class PersonalSettings(private val context: Context) {
         private const val KEY_SUMMARY_PROMPT = "personal_summary_prompt"
         private const val KEY_SUMMARY_OPTIONS = "personal_summary_options"
         private const val KEY_EMAIL = "personal_email"
+        private const val KEY_CHAT_TOOLS = "personal_chat_tools"
         private const val KEY_DM_APPS = "personal_dm_apps"
         private const val KEY_ALL_FILES = "personal_all_files"
         private const val KEY_ALL_FILES_CURSOR = "personal_all_files_cursor"

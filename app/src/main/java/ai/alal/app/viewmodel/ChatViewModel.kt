@@ -29,6 +29,11 @@ import ai.alal.app.repository.IngestedDocument
 import ai.alal.app.repository.KnowledgeRepository
 import ai.alal.app.repository.WebSearchRepository
 import kotlinx.coroutines.Job
+import ai.alal.app.mcp.ChatToolLoop
+import ai.alal.app.mcp.PersonalMcp
+import ai.alal.app.mcp.ToolCallParser
+import ai.alal.app.mcp.ToolDecision
+import ai.alal.app.mcp.ToolLoopPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -981,7 +986,7 @@ class ChatViewModel(
                 .format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy"))
 
             val phoneContext = try {
-                buildPhoneContext(text)
+                buildPhoneContext(text, compact = personalSettings.chatToolsEnabled)
             } catch (e: Exception) {
                 if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Phone context failed", e)
                 ""
@@ -1080,6 +1085,7 @@ class ChatViewModel(
 
     private val personalSettings = PersonalSettings(context)
     private val personalDao = ai.alal.app.data.AppDatabase.getInstance(context).personalDao()
+    private val phoneToolServer by lazy { PersonalMcp.create(personalDao) }
 
     private val phoneWords = Regex(
         "\\b(messages?|texts|sms|whatsapp|telegram|signal|calls?|called|missed|voicemail|notifications?|" +
@@ -1093,7 +1099,7 @@ class ChatViewModel(
      * Recent phone activity + open to-dos for questions like "summarize my messages
      * from today". Empty unless the question mentions phone data and a source is on.
      */
-    private suspend fun buildPhoneContext(query: String): String {
+    private suspend fun buildPhoneContext(query: String, compact: Boolean = false): String {
         if (!phoneWords.containsMatchIn(query) && !routineWords.containsMatchIn(query) &&
             !PhoneActionParser.looksLikeActionRequest(query)
         ) return ""
@@ -1102,7 +1108,8 @@ class ChatViewModel(
 
         PersonalSummarizer.collect(context, recordLocation = false)
         val contextSize = llmEngineManager.currentModel.value?.contextSize ?: 4096
-        val budget = (contextSize * 6 / 5).coerceIn(1_200, 10_000)
+        // With on-device tools the model can look things up itself: keep only a short recent summary.
+        val budget = if (compact) 700 else (contextSize * 6 / 5).coerceIn(1_200, 10_000)
         val since = System.currentTimeMillis() - 48L * 60 * 60 * 1000
         val lines = ArrayList<String>()
         var used = 0
@@ -1250,10 +1257,24 @@ class ChatViewModel(
                 // old wrapper bled scaffolding into replies and confused small models.
                 // The user's persona / tone rules come first so the retrieved context
                 // is read in the voice the user asked for.
+                val toolServer = if (personalSettings.chatToolsEnabled) phoneToolServer else null
+                val manifest = if (toolServer != null) {
+                    try {
+                        withContext(Dispatchers.IO) { ChatToolLoop.manifest(toolServer) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        ""
+                    }
+                } else ""
                 val systemContext = buildString {
                     val persona = _systemPromptSettings.value.buildPrompt()
                     if (persona.isNotBlank()) {
                         appendLine(persona)
+                        appendLine()
+                    }
+                    if (manifest.isNotBlank()) {
+                        appendLine(manifest)
                         appendLine()
                     }
                     append(context.trim())
@@ -1281,25 +1302,74 @@ class ChatViewModel(
                     enableThinking = thinking,
                     maxTokens = if (thinking) maxOf(requested.maxTokens, 3072) else requested.maxTokens
                 )
-                llmEngineManager.generateResponse(query, historySnapshot, effective, systemContext).collect { chunk ->
-                    fullContent += chunk
-                    tokenCount += 1
+                // On-device tool loop: only the model's own output of the current round is
+                // ever parsed for tool calls. Raw <tool_call> text is never shown.
+                val toolsActive = toolServer != null && manifest.isNotBlank()
+                val policy = ToolLoopPolicy()
+                var usedTools = false
+                var turnPrompt = query
+                var turnHistory = historySnapshot
+                fun toUi(raw: String): String = if (toolsActive) ToolCallParser.displayText(raw) else raw
+                fun statusOr(shown: String, raw: String): String =
+                    if (toolsActive && shown.isBlank() && raw.contains("<tool_call")) ChatToolLoop.STATUS else shown
 
-                    val currentTime = System.currentTimeMillis()
-                    // Throttle UI updates to every 100ms to prevent UI thread saturation
-                    if (currentTime - lastUiUpdateTime > 100) {
-                        val split = splitThinking(fullContent)
-                        if (thoughtEndTimeMs == null && split.closed && split.thought != null) thoughtEndTimeMs = currentTime
+                while (true) {
+                    fullContent = ""
+                    lastUiUpdateTime = 0L
+                    llmEngineManager.generateResponse(turnPrompt, turnHistory, effective, systemContext).collect { chunk ->
+                        fullContent += chunk
+                        tokenCount += 1
 
-                        _generatingMessage.update { message ->
-                            message?.copy(
-                                // trimStart drops leading newlines/space from the stream so the
-                                // first token doesn't render under a blank gap in the bubble.
-                                text = split.text.trimStart(),
-                                thought = split.thought
-                            )
+                        val currentTime = System.currentTimeMillis()
+                        // Throttle UI updates to every 100ms to prevent UI thread saturation
+                        if (currentTime - lastUiUpdateTime > 100) {
+                            val split = splitThinking(toUi(fullContent))
+                            if (thoughtEndTimeMs == null && split.closed && split.thought != null) thoughtEndTimeMs = currentTime
+
+                            _generatingMessage.update { message ->
+                                message?.copy(
+                                    // trimStart drops leading newlines/space from the stream so the
+                                    // first token doesn't render under a blank gap in the bubble.
+                                    text = statusOr(split.text.trimStart(), fullContent),
+                                    thought = split.thought
+                                )
+                            }
+                            lastUiUpdateTime = currentTime
                         }
-                        lastUiUpdateTime = currentTime
+                    }
+                    if (!toolsActive || _generatingMessage.value == null) break
+
+                    val decision = policy.decide(fullContent)
+                    if (decision is ToolDecision.Answer) {
+                        fullContent = decision.text.ifBlank { "I couldn't complete that phone-data lookup." }
+                        break
+                    }
+                    val calledText = fullContent.trim().take(2_000)
+                    when (decision) {
+                        is ToolDecision.RunTool -> {
+                            usedTools = true
+                            _generatingMessage.update { it?.copy(text = ChatToolLoop.STATUS) }
+                            val result = try {
+                                withContext(Dispatchers.IO) { ChatToolLoop.run(toolServer!!, decision.call) }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                "error: lookup failed"
+                            }
+                            turnHistory = turnHistory + LlamaEngineManager.ChatMessage(role = "user", content = turnPrompt) +
+                                LlamaEngineManager.ChatMessage(role = "assistant", content = calledText)
+                            turnPrompt = ChatToolLoop.wrapResult(result)
+                        }
+                        is ToolDecision.FeedError -> {
+                            turnHistory = turnHistory + LlamaEngineManager.ChatMessage(role = "user", content = turnPrompt) +
+                                LlamaEngineManager.ChatMessage(role = "assistant", content = calledText)
+                            turnPrompt = decision.message
+                        }
+                        else -> {
+                            turnHistory = turnHistory + LlamaEngineManager.ChatMessage(role = "user", content = turnPrompt) +
+                                LlamaEngineManager.ChatMessage(role = "assistant", content = calledText)
+                            turnPrompt = ChatToolLoop.FORCE_FINAL
+                        }
                     }
                 }
 
@@ -1330,7 +1400,8 @@ class ChatViewModel(
                         // Action cards only when the user asked for an action: text from
                         // messages, mail, web pages or documents can't trigger one.
                         text = finalGeneratingMsg.text.trim().let {
-                            if (PhoneActionParser.looksLikeActionRequest(query)) it else PhoneActionParser.strip(it)
+                            // Never after a tool round: tool output can't produce action cards.
+                            if (!usedTools && PhoneActionParser.looksLikeActionRequest(query)) it else PhoneActionParser.strip(it)
                         }
                     )
 

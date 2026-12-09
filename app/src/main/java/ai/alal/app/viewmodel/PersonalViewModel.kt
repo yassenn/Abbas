@@ -80,6 +80,7 @@ data class SourceState(
     /** Downloaded models usable for summaries (id to name), best first. */
     val summaryModels: List<Pair<String, String>> = emptyList(),
     val email: Boolean = false,
+    val chatTools: Boolean = true,
     val emailAccounts: List<EmailAccount> = emptyList(),
     val dmApps: Set<String> = emptySet(),
     val installedDmApps: List<DmApp> = emptyList()
@@ -136,6 +137,7 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
         summaryOptions = settings.summaryOptions,
         summaryModels = ai.alal.app.personal.SummaryModels.downloaded(getApplication()).map { it.id to it.name },
         email = settings.emailEnabled,
+        chatTools = settings.chatToolsEnabled,
         emailAccounts = EmailAccounts(getApplication()).all(),
         dmApps = settings.dmApps,
         installedDmApps = DmApps.installed(getApplication()),
@@ -165,6 +167,7 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
     val outlook: StateFlow<OutlookSignIn> = _outlook.asStateFlow()
 
     fun setEmail(on: Boolean) { settings.emailEnabled = on; refresh() }
+    fun setChatTools(on: Boolean) { settings.chatToolsEnabled = on; refresh() }
 
     /** Gmail (app password) or any other IMAP server. Tests the login before saving. */
     fun addPasswordAccount(label: String, email: String, password: String, host: String, port: Int) {
