@@ -426,6 +426,7 @@ private fun RoutineCard(text: String?) {
 
 internal fun LazyListScope.dataAccessItems(viewModel: PersonalViewModel, sources: SourceState, counts: Map<String, Int>) {
     item { SourcesCard(sources, counts, viewModel) }
+    item { CollectedDataEntryCard() }
     item { EmailAndImportCard(viewModel, sources) }
     item { NetworkPrivacyCard() }
 }

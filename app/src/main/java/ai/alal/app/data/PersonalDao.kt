@@ -10,6 +10,8 @@ data class SourceCount(val source: String, val count: Int)
 
 data class SourceStat(val source: String, val count: Int, val oldest: Long, val newest: Long)
 
+data class RangeStat(val count: Int, val oldest: Long?, val newest: Long?)
+
 @Dao
 interface PersonalDao {
 
@@ -174,4 +176,30 @@ interface PersonalDao {
 
     @Query("SELECT * FROM location_points WHERE time >= :since AND time <= :until ORDER BY time DESC LIMIT :limit")
     suspend fun pointsBetween(since: Long, until: Long, limit: Int): List<LocationPointEntity>
+
+    // ── Read-only paged queries for the "Collected data" browser ──
+
+    /** [pattern] is a LIKE pattern already escaped with '\' (or '%' for everything). */
+    @Query(
+        "SELECT * FROM ingested_items WHERE source = :source " +
+            "AND (body LIKE :pattern ESCAPE '\\' OR sender LIKE :pattern ESCAPE '\\' " +
+            "OR title LIKE :pattern ESCAPE '\\') " +
+            "ORDER BY timestamp DESC, id DESC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun itemsPage(source: String, pattern: String, limit: Int, offset: Int): List<IngestedItemEntity>
+
+    @Query(
+        "SELECT * FROM todos WHERE text LIKE :pattern ESCAPE '\\' " +
+            "ORDER BY createdAt DESC, id DESC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun todosPage(pattern: String, limit: Int, offset: Int): List<TodoEntity>
+
+    @Query("SELECT * FROM location_points ORDER BY time DESC LIMIT :limit OFFSET :offset")
+    suspend fun pointsPage(limit: Int, offset: Int): List<LocationPointEntity>
+
+    @Query("SELECT COUNT(*) AS count, MIN(createdAt) AS oldest, MAX(createdAt) AS newest FROM todos")
+    suspend fun todoStat(): RangeStat
+
+    @Query("SELECT COUNT(*) AS count, MIN(time) AS oldest, MAX(time) AS newest FROM location_points")
+    suspend fun pointStat(): RangeStat
 }

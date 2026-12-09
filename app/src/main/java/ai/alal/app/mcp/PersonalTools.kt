@@ -52,6 +52,7 @@ object PersonalTools {
         PersonalSourcesTool(data, zone),
         PersonalSearchTool(data, zone),
         PersonalRecentTool(data),
+        PersonalTableTool(data, zone),
         PersonalGetTool(data, zone),
         TodosListTool(data, zone),
         LocationHistoryTool(data, zone)
@@ -165,6 +166,44 @@ class PersonalRecentTool(private val data: PersonalDataSource) : McpTool {
         val limit = McpArgs.optLimit(args, McpLimits.DEFAULT_LIMIT, McpLimits.ITEM_CAP)
         return itemList(data.items(null, source, 0L, Long.MAX_VALUE, limit))
     }
+}
+
+class PersonalTableTool(private val data: PersonalDataSource, private val zone: ZoneId) : McpTool {
+    override val name = "personal_table"
+    override val description =
+        "Markdown table (date | from/title | preview) of collected items of one source, newest first, optionally within a date range."
+    override val inputSchema: JSONObject = objectSchema(
+        JSONObject()
+            .put("source", sourceProp().put("description", "Source to tabulate."))
+            .put("since", timeProp("Earliest time"))
+            .put("until", timeProp("Latest time"))
+            .put("limit", limitProp(20, McpLimits.ITEM_CAP)),
+        listOf("source")
+    )
+
+    override suspend fun call(args: JSONObject): String {
+        McpArgs.rejectUnknown(args, setOf("source", "since", "until", "limit"))
+        McpArgs.requireString(args, "source")
+        val source = optSource(args)
+        val (since, until) = timeRange(args, zone)
+        val limit = McpArgs.optLimit(args, 20, McpLimits.ITEM_CAP)
+        val items = data.items(null, source, since, until, limit)
+        if (items.isEmpty()) return "No matching items."
+        val sb = StringBuilder("| date | from/title | preview |\n|---|---|---|\n")
+        var shown = 0
+        for (it in items) {
+            val who = cell(it.sender ?: it.title ?: it.app ?: "", 40)
+            val row = "| ${formatTime(it.timestamp, zone)} | $who | ${cell(it.body, 100)} |\n"
+            if (sb.length + row.length > McpLimits.MAX_OUTPUT_CHARS - 80) break
+            sb.append(row)
+            shown++
+        }
+        sb.append("($shown of ${items.size} row(s) shown)")
+        return sb.toString()
+    }
+
+    private fun cell(text: String, max: Int): String =
+        clip(text.replace('\n', ' ').replace('\r', ' ').replace("|", "/").trim(), max)
 }
 
 class PersonalGetTool(private val data: PersonalDataSource, private val zone: ZoneId) : McpTool {

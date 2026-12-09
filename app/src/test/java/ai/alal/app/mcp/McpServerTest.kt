@@ -75,7 +75,7 @@ class McpServerTest {
         val tools = rpc("tools/list").getJSONObject("result").getJSONArray("tools")
         val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
         assertEquals(
-            listOf("personal_sources", "personal_search", "personal_recent", "personal_get", "todos_list", "location_history"),
+            listOf("personal_sources", "personal_search", "personal_recent", "personal_table", "personal_get", "todos_list", "location_history"),
             names
         )
         for (i in 0 until tools.length()) {
@@ -89,6 +89,21 @@ class McpServerTest {
         val required = search.getJSONObject("inputSchema").getJSONArray("required")
         assertEquals("query", required.getString(0))
         assertEquals(50, search.getJSONObject("inputSchema").getJSONObject("properties").getJSONObject("limit").getInt("maximum"))
+    }
+
+    @Test
+    fun personalTableRendersMarkdownAndCapsLimit() {
+        data.items = (1L..60L).map { item(it, body = "line one\nwith | pipe") }
+        val out = text(call("personal_table", JSONObject().put("source", "SMS").put("limit", 3)))
+        assertTrue(out.startsWith("| date | from/title | preview |"))
+        assertTrue(out.contains("Alice"))
+        assertTrue(out.contains("line one with / pipe"))
+        assertEquals(3, data.lastLimit)
+        assertEquals("SMS", data.lastSource)
+        text(call("personal_table", JSONObject().put("source", "SMS")))
+        assertEquals(20, data.lastLimit)
+        assertEquals(McpServer.INVALID_PARAMS, errorCode(call("personal_table")))
+        assertEquals(McpServer.INVALID_PARAMS, errorCode(call("personal_table", JSONObject().put("source", "NOPE"))))
     }
 
     @Test
