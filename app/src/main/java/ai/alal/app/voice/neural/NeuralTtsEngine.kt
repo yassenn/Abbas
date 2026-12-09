@@ -6,14 +6,27 @@ import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Wraps sherpa-onnx OfflineTts. Loaded lazily on a background thread; all synthesis is on-device. */
+private const val IDLE_RELEASE_MS = 60_000L
+
+/**
+ * Wraps sherpa-onnx OfflineTts. Loaded lazily on first speak (never at app start) on a background thread,
+ * and released after [IDLE_RELEASE_MS] idle so the voice model does not hold RAM the LLM needs.
+ */
 class NeuralTtsEngine {
     private val mutex = Mutex()
+    private val idleScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+    @Volatile private var idleJob: kotlinx.coroutines.Job? = null
+
+    private fun touch() {
+        idleJob?.cancel()
+        idleJob = idleScope.launch(Dispatchers.Default) { kotlinx.coroutines.delay(IDLE_RELEASE_MS); release() }
+    }
     private var tts: OfflineTts? = null
     private var loadedId: String? = null
 
@@ -28,6 +41,7 @@ class NeuralTtsEngine {
             tts = OfflineTts(config = buildConfig(pack, dir))
             loadedId = pack.id
         }
+        touch()
     }
 
     /** Returns mono float PCM in [-1,1] at [sampleRate], or null if nothing is loaded. */
@@ -36,7 +50,7 @@ class NeuralTtsEngine {
             mutex.withLock {
                 val engine = tts ?: return@withLock null
                 engine.generate(text = text, sid = speakerId, speed = speed.coerceIn(0.5f, 2.0f)).samples
-            }
+            }.also { touch() }
         }
 
     suspend fun release() = withContext(Dispatchers.IO) {

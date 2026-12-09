@@ -20,6 +20,13 @@ class ContextWindowTest {
         assertEquals(8192, ContextWindow.effective(32768, 4096, 8192))
     }
 
+    @Test fun effectiveIsAlwaysSane() {
+        assertEquals(4096, ContextWindow.effective(0, 0, 0))
+        assertEquals(4096, ContextWindow.effective(-5, -1, 0))
+        assertEquals(8192, ContextWindow.effective(0, 16384, 8192))
+        assertEquals(512, ContextWindow.effective(0, 100, 0))
+    }
+
     @Test fun kvWarningUsesQuarterOfRam() {
         val ram = 8L * 1024 * 1024 * 1024
         assertFalse(ContextWindow.kvExceedsRamShare(8192, ram))

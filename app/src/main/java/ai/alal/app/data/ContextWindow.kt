@@ -21,10 +21,15 @@ object ContextWindow {
 
     /** [stored] == 0 means "use the model's default". Result is always one of [options] unless default is off-grid. */
     fun effective(stored: Int, modelDefault: Int, trainedContext: Int): Int {
-        if (stored <= 0) return modelDefault
         val opts = options(trainedContext)
-        return snap(stored.coerceAtMost(opts.last()), opts)
+        val base = if (stored > 0) snap(stored.coerceAtMost(opts.last()), opts) else modelDefault
+        val safe = if (base <= 0) 4096 else base
+        val capped = if (trainedContext > 0) minOf(safe, trainedContext) else safe
+        return maxOf(capped, MIN_NCTX)
     }
+
+    /** Never hand llama.cpp a zero/negative or tiny context. */
+    const val MIN_NCTX = 512
 
     fun kvBytes(nCtx: Int): Long = nCtx.toLong() * KV_BYTES_PER_TOKEN
 

@@ -420,6 +420,27 @@ private fun SystemPageHost(
         SettingsSystem.STORAGE -> StoragePage(personalViewModel, onBack, onClearChats)
         SettingsSystem.ABOUT -> SettingsSystemPage("About", onBack) {
             SettingsSection("App") { SettingsInfoRow("Version", APP_VERSION) }
+            SettingsSection("Diagnostics") {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                val events = remember {
+                    ai.alal.app.inference.ModelLoadLog.attach(ai.alal.app.data.SecurityUtils.getEncryptedPrefs(ctx))
+                    ai.alal.app.inference.ModelLoadLog.snapshot().asReversed()
+                }
+                Text("Last ${ai.alal.app.inference.ModelLoadLog.MAX} model-load events (no chat or personal data).", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+                if (events.isEmpty()) Text("No model loads recorded yet.", style = MaterialTheme.typography.bodyMedium)
+                events.forEach {
+                    Text(
+                        ai.alal.app.inference.ModelLoadLog.line(it),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (it.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+                    )
+                }
+                OutlinedButton(onClick = {
+                    val header = "Alal $APP_VERSION | Android SDK ${android.os.Build.VERSION.SDK_INT} | ABI ${android.os.Build.SUPPORTED_ABIS.firstOrNull()}"
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(ai.alal.app.inference.ModelLoadLog.report(header)))
+                }) { Text("Copy diagnostics") }
+            }
             SettingsSection("Open-source licences") {
                 SettingsInfoRow("sherpa-onnx", "Apache-2.0 — on-device neural speech engine")
                 SettingsInfoRow("Kokoro", "Apache-2.0 — natural voice model")

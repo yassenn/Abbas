@@ -79,8 +79,10 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                // Synthesis/playback failure: fall through and report finished.
+            } catch (t: Throwable) {
+                // Synthesis/playback failure, including UnsatisfiedLinkError from the sherpa JNI lib
+                // (an Error, which would otherwise crash the app): record it and report finished.
+                ai.alal.app.inference.ModelLoadLog.record("TTS (sherpa-onnx)", 0, false, "${t.javaClass.name}: ${t.message}")
             } finally {
                 if (completed || isActive) onFinished()
             }

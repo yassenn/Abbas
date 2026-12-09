@@ -262,9 +262,45 @@ class LlamaEngineManager(private val context: Context) {
         inferenceLock.withLock { initializeEngineLocked(model, onProgress) }
     }
 
+    /** File + memory facts shown with every load result: exists/readable/size and free RAM vs model size. */
+    private fun preflight(model: ModelConfig, nCtx: Int): String = try {
+        val f = File(File(context.getExternalFilesDir(null), "model/${model.id}"), model.ggufFile)
+        val mi = android.app.ActivityManager.MemoryInfo()
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mi)
+        val mb = 1024L * 1024
+        "file=${f.absolutePath} exists=${f.exists()} readable=${f.canRead()} sizeMB=${f.length() / mb}; " +
+            "freeRamMB=${mi.availMem / mb} totalRamMB=${mi.totalMem / mb} lowMem=${mi.lowMemory} " +
+            "modelEstRamMB=${model.estimatedRamBytes / mb} nCtx=$nCtx"
+    } catch (t: Throwable) {
+        "preflight failed: ${t.javaClass.name}: ${t.message}"
+    }
+
     private suspend fun initializeEngineLocked(
         model: ModelConfig,
         onProgress: suspend (Float, String) -> Unit
+    ): kotlin.Result<Unit> {
+        ModelLoadLog.attach(ai.alal.app.data.SecurityUtils.getEncryptedPrefs(context))
+        val nCtx = effectiveContext(model)
+        val pre = preflight(model, nCtx)
+        val result = try {
+            initializeEngineCore(model, onProgress, nCtx, pre)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            kotlin.Result.failure(t)
+        }
+        val err = result.exceptionOrNull()
+        ModelLoadLog.record(
+            model.name, nCtx, result.isSuccess,
+            if (err == null) pre else "${err.javaClass.name}: ${err.message} | $pre"
+        )
+        return result
+    }
+
+    private suspend fun initializeEngineCore(
+        model: ModelConfig,
+        onProgress: suspend (Float, String) -> Unit,
+        nCtx: Int,
+        pre: String
     ): kotlin.Result<Unit> {
         return try {
             val outDir = File(context.getExternalFilesDir(null), "model/${model.id}")
@@ -297,8 +333,16 @@ class LlamaEngineManager(private val context: Context) {
             // Initialize engine + load model
             onProgress(1f, "Initializing llama.cpp engine...")
             if (llamaEngine == null) {
-                llamaEngine = LlamaEngine(context)
-                llamaEngine?.init()
+                try {
+                    val e = LlamaEngine(context)
+                    e.init()
+                    llamaEngine = e
+                } catch (t: Throwable) {
+                    // UnsatisfiedLinkError etc. are Errors, not Exceptions: surface them instead of crashing/hiding.
+                    llamaEngine = null
+                    engineReady = false
+                    throw IllegalStateException("Native library alal-llama failed to load: ${t.javaClass.name}: ${t.message} | $pre", t)
+                }
             } else {
                 // Unload previous model
                 llamaEngine?.unload()
@@ -308,7 +352,7 @@ class LlamaEngineManager(private val context: Context) {
             try {
                 llamaEngine?.loadModel(ggufFile.absolutePath)
                 llamaEngine?.createContext(
-                    nCtx = effectiveContext(model),
+                    nCtx = nCtx,
                     nThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(2),
                     nBatch = 512
                 )
@@ -325,9 +369,9 @@ class LlamaEngineManager(private val context: Context) {
                 llamaEngine = null
                 engineReady = false
                 if (t is OutOfMemoryError) {
-                    throw CorruptedModelException("Out of memory: this model is too large for this device. Try a smaller model.")
+                    throw IllegalStateException("Out of memory loading ${model.name} (try a smaller model or lower context window): $pre", t)
                 }
-                throw CorruptedModelException("Native engine failed to load model. This often happens if the file is incompatible or corrupted.")
+                throw IllegalStateException("Native engine failed to load ${model.name}: ${t.javaClass.name}: ${t.message} | $pre", t)
             }
 
             kotlin.Result.success(Unit)
@@ -338,7 +382,7 @@ class LlamaEngineManager(private val context: Context) {
             kotlin.Result.failure(e)
         } catch (e: Exception) {
             android.util.Log.e("Llama", "Error initializing engine", e)
-            kotlin.Result.failure(Exception("Engine Error: ${e.localizedMessage ?: "Unknown initialization failure"}"))
+            kotlin.Result.failure(Exception("Engine Error (${e.javaClass.name}): ${e.localizedMessage ?: "Unknown initialization failure"}"))
         }
     }
 
