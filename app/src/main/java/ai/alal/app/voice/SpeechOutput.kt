@@ -5,6 +5,14 @@ import android.media.AudioAttributes
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import ai.alal.app.voice.neural.NeuralSentences
+import ai.alal.app.voice.neural.NeuralSpeaker
+import ai.alal.app.voice.neural.NeuralTtsEngine
+import ai.alal.app.voice.neural.VoicePack
+import ai.alal.app.voice.neural.VoicePackManager
+import ai.alal.app.voice.neural.VoicePacks
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
@@ -30,8 +38,39 @@ class SpeechOutput(context: Context) {
     @Volatile private var generation = 0
     @Volatile private var disposed = false
 
+    private val packManager = VoicePackManager(appContext)
+    private val neuralEngine = NeuralTtsEngine()
+    private val neuralSpeaker = NeuralSpeaker(neuralEngine)
+    private val _settings = MutableStateFlow(VoiceSettings())
+    val settings: StateFlow<VoiceSettings> = _settings
+
+    fun updateSettings(transform: (VoiceSettings) -> VoiceSettings) {
+        _settings.value = transform(_settings.value)
+        refreshAvailability()
+    }
+
+    /** The pack to speak with, or null when system TTS should be used (engine choice or nothing installed). */
+    private fun activeNeuralPack(): VoicePack? {
+        val s = _settings.value
+        if (s.engine != VoiceEngineChoice.NEURAL) return null
+        val chosen = VoicePacks.byId(s.packId)?.takeIf { packManager.isInstalled(it) }
+        return chosen ?: packManager.installed().firstOrNull()
+    }
+
+    /** Call after installing/deleting a voice pack so availability reflects it. */
+    fun refreshAvailability() {
+        if (disposed) return
+        if (activeNeuralPack() != null) _availability.value = TtsAvailability.Ready
+        else if (tts == null) _availability.value = TtsAvailability.Initializing
+    }
+
+    private fun setUnavailable(message: String) {
+        _availability.value = if (activeNeuralPack() != null) TtsAvailability.Ready else TtsAvailability.Unavailable(message)
+    }
+
     init {
         tts = TextToSpeech(appContext) { status -> onInit(status) }
+        refreshAvailability()
     }
 
     private fun onInit(status: Int) {
@@ -41,13 +80,13 @@ class SpeechOutput(context: Context) {
             return
         }
         if (status != TextToSpeech.SUCCESS) {
-            _availability.value = TtsAvailability.Unavailable("Text-to-speech is not available on this device.")
+            setUnavailable("Text-to-speech is not available on this device.")
             return
         }
         val locale = appContext.resources.configuration.locales[0] ?: Locale.getDefault()
         val voice = pickOfflineVoice(engine, locale)
         if (voice == null || engine.setVoice(voice) != TextToSpeech.SUCCESS) {
-            _availability.value = TtsAvailability.Unavailable(
+            setUnavailable(
                 "No offline voice installed for ${locale.displayLanguage}. Read-aloud is disabled. " +
                     "Install an offline voice in your phone's text-to-speech settings."
             )
@@ -114,8 +153,25 @@ class SpeechOutput(context: Context) {
     }
 
     fun speak(messageId: String, text: String, rate: Float) {
+        if (disposed) return
+        val pack = activeNeuralPack()
+        if (pack != null) {
+            stop()
+            val sentences = NeuralSentences.split(text)
+            if (sentences.isEmpty()) return
+            val gen = ++generation
+            _speakingMessageId.value = messageId
+            neuralSpeaker.speak(
+                pack = pack,
+                packDir = packManager.packDir(pack),
+                sentences = sentences,
+                speakerId = _settings.value.speakerId.coerceAtLeast(0),
+                speed = rate,
+            ) { if (gen == generation) _speakingMessageId.value = null }
+            return
+        }
         val engine = tts ?: return
-        if (disposed || _availability.value != TtsAvailability.Ready) return
+        if (_availability.value != TtsAvailability.Ready) return
         stop()
         val maxChunk = (TextToSpeech.getMaxSpeechInputLength() - 1).coerceIn(1, 1500)
         val chunks = SpeechText.prepare(text, maxChunk)
@@ -134,6 +190,7 @@ class SpeechOutput(context: Context) {
 
     fun stop() {
         generation++
+        neuralSpeaker.stop()
         try {
             tts?.stop()
         } catch (_: Exception) {
@@ -141,9 +198,12 @@ class SpeechOutput(context: Context) {
         _speakingMessageId.value = null
     }
 
+    @OptIn(DelicateCoroutinesApi::class)
     fun dispose() {
         disposed = true
         generation++
+        neuralSpeaker.dispose()
+        kotlinx.coroutines.GlobalScope.launch { neuralEngine.release() }
         try {
             tts?.stop()
             tts?.shutdown()

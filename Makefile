@@ -1,5 +1,5 @@
 # Reusable entry points (also what the remote assistant runs through Claude Connect).
-.PHONY: build audit verify-models verify-candidates device-audit catalog-key catalog catalog-verify
+.PHONY: build audit verify-models verify-candidates device-audit catalog-key catalog catalog-verify voice-hashes
 
 build:
 	./scripts/build-apk.sh
@@ -15,6 +15,9 @@ verify-candidates:
 
 device-audit:
 	./tools/security/android_device_audit.sh ai.alal.app dist/device-audit.md
+
+voice-hashes:
+	grep -o 'https://[^"]*\.tar\.bz2' app/src/main/java/ai/alal/app/voice/neural/VoicePack.kt | sort -u | xargs python3 scripts/remote-sha256.py
 
 catalog-key:
 	./tools/catalog/catalog.sh keygen
