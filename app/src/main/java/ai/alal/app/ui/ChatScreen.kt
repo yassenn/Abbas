@@ -178,18 +178,20 @@ fun ChatScreen(viewModel: ChatViewModel) {
     }
 
     if (showSettings) {
-        SettingsSheet(
-            currentTab = currentTab,
-            onDismiss = { showSettings = false },
-            onSelectTab = { tab ->
-                currentTab = tab
+        ai.alal.app.ui.settings.SettingsHubScreen(
+            chatViewModel = viewModel,
+            personalViewModel = androidx.lifecycle.viewmodel.compose.viewModel<PersonalViewModel>(),
+            voice = voice,
+            onClose = { showSettings = false },
+            onOpenDocuments = {
+                currentTab = AppTab.DOCS
                 showSettings = false
             },
-            onGenerationSettings = {
+            onOpenModels = {
+                currentTab = AppTab.HUB
                 showSettings = false
-                showGenerationSettings = true
             },
-            voice = voice
+            onClearChats = { showClearChats = true }
         )
     }
 
@@ -837,128 +839,6 @@ private fun DownloadBadge(viewModel: ChatViewModel) {
     val downloadStates by viewModel.downloadStates.collectAsState()
     if (downloadStates.isNotEmpty()) {
         Badge { Text("${downloadStates.size}") }
-    }
-}
-
-/**
- * Everything that used to live in the navigation drawer apart from the chat
- * list: screen navigation, generation settings, chat cleanup and donations.
- * Keeping it here leaves the drawer's full height to chat history.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SettingsSheet(
-    currentTab: AppTab,
-    onDismiss: () -> Unit,
-    onSelectTab: (AppTab) -> Unit,
-    onGenerationSettings: () -> Unit,
-    voice: VoiceController
-) {
-    val itemColors = NavigationDrawerItemDefaults.colors(
-        unselectedContainerColor = Color.Transparent,
-        selectedContainerColor = AlalBlue.copy(alpha = 0.1f),
-        selectedTextColor = AlalBlue,
-        selectedIconColor = AlalBlue
-    )
-
-    @Composable
-    fun TabItem(tab: AppTab, label: String, filled: androidx.compose.ui.graphics.vector.ImageVector, outlined: androidx.compose.ui.graphics.vector.ImageVector, badge: @Composable () -> Unit = {}) {
-        val selected = currentTab == tab
-        NavigationDrawerItem(
-            label = { Text(label) },
-            selected = selected,
-            onClick = { onSelectTab(tab) },
-            icon = { BadgedBox(badge = { badge() }) { Icon(if (selected) filled else outlined, contentDescription = null) } },
-            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-            colors = itemColors
-        )
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(bottom = 8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.Settings, contentDescription = null, tint = AlalBlue)
-                Spacer(Modifier.width(12.dp))
-                Text("Settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-            Divider(modifier = Modifier.padding(vertical = 8.dp), color = Color.Gray.copy(alpha = 0.1f))
-
-            TabItem(AppTab.DOCS, "Documents", Icons.Filled.Description, Icons.Outlined.Description)
-            TabItem(AppTab.PROMPTS, "System Prompts", Icons.Filled.Psychology, Icons.Outlined.Psychology)
-
-            Divider(modifier = Modifier.padding(vertical = 8.dp), color = Color.Gray.copy(alpha = 0.1f))
-
-            NavigationDrawerItem(
-                label = { Text("Generation Settings") },
-                selected = false,
-                onClick = onGenerationSettings,
-                icon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
-                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-                colors = itemColors
-            )
-
-            Divider(modifier = Modifier.padding(vertical = 8.dp), color = Color.Gray.copy(alpha = 0.1f))
-            val voiceInputOn by voice.prefs.voiceInputEnabled.collectAsState()
-            val autoReadOn by voice.prefs.autoRead.collectAsState()
-            val speechRate by voice.prefs.speechRate.collectAsState()
-            val ttsAvailability by voice.output.availability.collectAsState()
-            Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-                Text("Voice (on-device only)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Voice input", modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = voiceInputOn && SpeechInput.isSupported,
-                        onCheckedChange = { voice.prefs.setVoiceInputEnabled(it) },
-                        enabled = SpeechInput.isSupported
-                    )
-                }
-                if (!SpeechInput.isSupported) {
-                    Text(
-                        SpeechInput.UNSUPPORTED_MESSAGE,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.Gray
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Read replies aloud automatically", modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = autoReadOn,
-                        onCheckedChange = { voice.prefs.setAutoRead(it) },
-                        enabled = ttsAvailability == TtsAvailability.Ready
-                    )
-                }
-                (ttsAvailability as? TtsAvailability.Unavailable)?.let {
-                    Text(it.message, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-                }
-                Text("Speech rate: ${"%.1f".format(speechRate)}x", style = MaterialTheme.typography.bodyMedium)
-                Slider(
-                    value = speechRate,
-                    onValueChange = { voice.prefs.setSpeechRate(it) },
-                    valueRange = 0.5f..2.0f
-                )
-            }
-
-            Text(
-                text = APP_VERSION,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = Color.Gray.copy(alpha = 0.5f),
-                    fontSize = 10.sp
-                ),
-                modifier = Modifier.padding(horizontal = 28.dp, vertical = 10.dp)
-            )
-        }
     }
 }
 

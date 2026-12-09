@@ -530,7 +530,7 @@ internal val STRENGTH_FILTERS = listOf(
 
 /** Signed model-list updates: weekly automatic check (Wi-Fi) plus a manual button. */
 @Composable
-private fun ModelUpdatesRow(viewModel: ai.alal.app.viewmodel.ChatViewModel) {
+internal fun ModelUpdatesRow(viewModel: ai.alal.app.viewmodel.ChatViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var auto by remember { mutableStateOf(ai.alal.app.inference.ModelCatalog.isAutoUpdate(context)) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

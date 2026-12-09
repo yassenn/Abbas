@@ -468,7 +468,7 @@ private fun ControlCard(
 }
 
 @Composable
-private fun SourcesCard(sources: SourceState, counts: Map<String, Int>, viewModel: PersonalViewModel) {
+internal fun SourcesCard(sources: SourceState, counts: Map<String, Int>, viewModel: PersonalViewModel) {
     val context = LocalContext.current
     fun open(action: String, withPackage: Boolean = false) {
         val intent = Intent(action)

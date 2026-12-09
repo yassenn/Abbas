@@ -13,8 +13,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 205
-        versionName = "1.6.44-cpu"
+        versionCode = 206
+        versionName = "1.6.45-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
 
         // -PlegacyBridge=true builds a one-time update for the old "Abbas" install
@@ -23,8 +23,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 205
-            versionName = "1.6.44-cpu-bridge"
+            versionCode = 206
+            versionName = "1.6.45-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
