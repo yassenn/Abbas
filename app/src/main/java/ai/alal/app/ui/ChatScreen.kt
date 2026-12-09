@@ -56,6 +56,7 @@ import androidx.core.content.ContextCompat
 import ai.alal.app.voice.LocalVoice
 import ai.alal.app.voice.MicButton
 import ai.alal.app.voice.SpeakerButton
+import ai.alal.app.voice.SpeechInput
 import ai.alal.app.voice.SpeechInputState
 import ai.alal.app.voice.SpeechText
 import ai.alal.app.voice.TtsAvailability
@@ -917,7 +918,18 @@ private fun SettingsSheet(
                 Text("Voice (on-device only)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Voice input", modifier = Modifier.weight(1f))
-                    Switch(checked = voiceInputOn, onCheckedChange = { voice.prefs.setVoiceInputEnabled(it) })
+                    Switch(
+                        checked = voiceInputOn && SpeechInput.isSupported,
+                        onCheckedChange = { voice.prefs.setVoiceInputEnabled(it) },
+                        enabled = SpeechInput.isSupported
+                    )
+                }
+                if (!SpeechInput.isSupported) {
+                    Text(
+                        SpeechInput.UNSUPPORTED_MESSAGE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.Gray
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Read replies aloud automatically", modifier = Modifier.weight(1f))
@@ -1430,7 +1442,8 @@ fun MessageInput(
 
     val voice = LocalVoice.current
     val context = LocalContext.current
-    val voiceInputEnabled = voice?.prefs?.voiceInputEnabled?.collectAsState()?.value == true
+    val voiceInputEnabled = SpeechInput.isSupported &&
+        voice?.prefs?.voiceInputEnabled?.collectAsState()?.value == true
     val inputState = voice?.input?.state?.collectAsState()?.value ?: SpeechInputState.Idle
     val isListening = inputState is SpeechInputState.Listening || inputState is SpeechInputState.Partial
     var dictationBase by remember { mutableStateOf("") }

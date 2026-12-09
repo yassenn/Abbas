@@ -25,9 +25,8 @@ sealed interface SpeechInputState {
  *
  * API 31+: only SpeechRecognizer.createOnDeviceSpeechRecognizer is used; if no on-device
  * recognizer exists we report [OFFLINE_MISSING] instead of falling back to a cloud one.
- * API 26-30: no on-device-only API exists, so the default recognizer is used with
- * EXTRA_PREFER_OFFLINE=true, and network/language errors are surfaced as [OFFLINE_MISSING].
- * Transcripts are never logged.
+ * API 26-30: voice input is unavailable (no on-device-only API; EXTRA_PREFER_OFFLINE is
+ * only a hint, so the default recognizer is never used). Transcripts are never logged.
  */
 class SpeechInput(context: Context) {
     private val appContext = context.applicationContext
@@ -103,19 +102,15 @@ class SpeechInput(context: Context) {
 
     private fun ensureRecognizer(): SpeechRecognizer? {
         recognizer?.let { return it }
-        val created: SpeechRecognizer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
-                fail(OFFLINE_MISSING)
-                return null
-            }
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
-        } else {
-            if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
-                fail("Speech recognition is not available on this device.")
-                return null
-            }
-            SpeechRecognizer.createSpeechRecognizer(appContext)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            fail(UNSUPPORTED_MESSAGE)
+            return null
         }
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
+            fail(OFFLINE_MISSING)
+            return null
+        }
+        val created = SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
         created.setRecognitionListener(listener)
         recognizer = created
         return created
@@ -173,6 +168,11 @@ class SpeechInput(context: Context) {
     }
 
     companion object {
+        /** Below Android 12 there is no on-device-only recognizer API, so voice input is off. */
+        val isSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+        const val UNSUPPORTED_MESSAGE = "Voice input needs Android 12+ (on-device recognizer)"
+
         const val OFFLINE_MISSING =
             "Offline speech pack not installed. Install an offline language pack in your phone's speech settings."
     }
