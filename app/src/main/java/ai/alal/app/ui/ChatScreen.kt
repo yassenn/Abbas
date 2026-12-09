@@ -1439,6 +1439,7 @@ fun MessageInput(
     onVoiceMessage: (String) -> Unit = {}
 ) {
     var textState by remember { mutableStateOf(TextFieldValue("")) }
+    var showPromptBuilder by remember { mutableStateOf(false) }
 
     val voice = LocalVoice.current
     val context = LocalContext.current
@@ -1637,6 +1638,34 @@ fun MessageInput(
                 
                 Spacer(modifier = Modifier.width(8.dp))
                 
+                if (!isGenerating) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .clickable { showPromptBuilder = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Outlined.AutoFixHigh,
+                            contentDescription = "Prompt builder",
+                            tint = AlalBlue,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                if (showPromptBuilder) {
+                    ai.alal.app.ui.promptbuilder.PromptBuilderSheet(
+                        draft = textState.text,
+                        onInsert = { composed ->
+                            textState = TextFieldValue(composed, androidx.compose.ui.text.TextRange(composed.length))
+                            showPromptBuilder = false
+                        },
+                        onDismiss = { showPromptBuilder = false }
+                    )
+                }
+
                 if (voiceInputEnabled && !isGenerating) {
                     MicButton(isListening = isListening, onClick = onMicClick)
                     Spacer(modifier = Modifier.width(8.dp))
