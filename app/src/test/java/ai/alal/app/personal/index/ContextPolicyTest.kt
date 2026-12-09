@@ -54,7 +54,11 @@ class ContextPolicyTest {
         assertEquals(6553, ContextPolicy.budgetChars(8192, 20))
         assertEquals(16000, ContextPolicy.budgetChars(32768, 15))
         assertEquals(16000, ContextPolicy.budgetChars(32768, 99))
-        assertEquals(8192 * 50 * 4 / 100, ContextPolicy.budgetChars(8192, 50))
+        // 8192 x 50% x 4 = 16384 chars, capped at 16000; 6144 x 50% x 4 = 12288 stays under the cap.
+        assertEquals(16000, ContextPolicy.budgetChars(8192, 50))
+        assertEquals(6144 * 50 * 4 / 100, ContextPolicy.budgetChars(6144, 50))
+        assertEquals(20, ContextPolicy.DEFAULT_BUDGET_PERCENT)
+        assertEquals(ContextPolicy.budgetChars(8192, 20), ContextPolicy.budgetChars(8192))
         assertTrue(ContextPolicy.budgetChars(4096, 5) < ContextPolicy.budgetChars(4096, 50))
     }
 
