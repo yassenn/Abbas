@@ -6,11 +6,27 @@ import ai.alal.app.voice.SpeechText
 object NeuralSentences {
     private val BOUNDARY = Regex("(?<=[.!?…。！？])\\s+|\\n+")
     private const val MIN_LEN = 12
-    private const val MAX_LEN = 400
+    const val MAX_LEN = 300
+    private val CLAUSE_MARKS = charArrayOf(',', ';', ':', '—')
 
-    /** One sentence per item (never merged); only over-long ones are split, at spaces. */
+    /** One sentence per item (never merged); only over-long ones are split: clause marks first, then spaces. */
     private fun addSentence(out: MutableList<String>, s: String) {
-        if (s.length > MAX_LEN) out.addAll(SpeechText.chunk(s, MAX_LEN)) else out.add(s)
+        var rest = s.trim()
+        while (rest.length > MAX_LEN) {
+            val window = rest.substring(0, MAX_LEN + 1)
+            var cut = window.lastIndexOfAny(CLAUSE_MARKS)
+            // Cut after the mark; ignore clause marks too early to make a useful chunk.
+            if (cut >= MAX_LEN / 3) {
+                cut += 1
+            } else {
+                cut = window.lastIndexOf(' ')
+                if (cut <= 0) cut = MAX_LEN
+            }
+            val head = rest.substring(0, cut).trim()
+            if (head.isNotEmpty()) out.add(head)
+            rest = rest.substring(cut).trim()
+        }
+        if (rest.isNotEmpty()) out.add(rest)
     }
 
     fun split(text: String): List<String> {

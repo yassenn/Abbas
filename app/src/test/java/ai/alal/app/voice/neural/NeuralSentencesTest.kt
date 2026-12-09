@@ -24,6 +24,18 @@ class NeuralSentencesTest {
     }
 
     @Test
+    fun longSentenceSplitsAtClauseBoundaries() {
+        val clause = "this is a fairly long clause that keeps going for a while"
+        val long = (1..8).joinToString(", ") { clause } + "."
+        val out = NeuralSentences.split(long)
+        assertTrue(out.size > 1)
+        assertTrue(out.all { it.length <= NeuralSentences.MAX_LEN })
+        // every chunk except the last ends on a clause comma, never mid-word
+        assertTrue(out.dropLast(1).all { it.endsWith(",") })
+        assertTrue(out.last().endsWith("."))
+    }
+
+    @Test
     fun longSentenceIsCapped() {
         val long = "word ".repeat(200).trim() + "."
         assertTrue(NeuralSentences.split(long).all { it.length <= 300 })
