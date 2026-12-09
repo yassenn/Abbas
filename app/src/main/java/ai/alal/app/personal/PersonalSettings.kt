@@ -67,6 +67,16 @@ class PersonalSettings(private val context: Context) {
         get() = prefs.getBoolean(KEY_CHAT_AUTO_CONTEXT, true)
         set(v) = prefs.edit().putBoolean(KEY_CHAT_AUTO_CONTEXT, v).apply()
 
+    /** "SMART" (default), "ALWAYS" or "OFF": when the phone-data block is added to chat. */
+    var contextMode: String
+        get() = prefs.getString(KEY_CONTEXT_MODE, "SMART") ?: "SMART"
+        set(v) = prefs.edit().putString(KEY_CONTEXT_MODE, v).apply()
+
+    /** Share of the model context given to the data block, 5..30 (default 15). */
+    var dataBudgetPercent: Int
+        get() = prefs.getInt(KEY_DATA_BUDGET_PERCENT, 15).coerceIn(5, 30)
+        set(v) = prefs.edit().putInt(KEY_DATA_BUDGET_PERCENT, v.coerceIn(5, 30)).apply()
+
     var emailEnabled: Boolean
         get() = prefs.getBoolean(KEY_EMAIL, false)
         set(v) = prefs.edit().putBoolean(KEY_EMAIL, v).apply()
@@ -218,6 +228,8 @@ class PersonalSettings(private val context: Context) {
         private const val KEY_EMAIL = "personal_email"
         private const val KEY_CHAT_TOOLS = "personal_chat_tools"
         private const val KEY_CHAT_AUTO_CONTEXT = "personal_chat_auto_context"
+        private const val KEY_CONTEXT_MODE = "personal_context_mode"
+        private const val KEY_DATA_BUDGET_PERCENT = "personal_data_budget_percent"
         private const val KEY_DM_APPS = "personal_dm_apps"
         private const val KEY_ALL_FILES = "personal_all_files"
         private const val KEY_ALL_FILES_CURSOR = "personal_all_files_cursor"

@@ -116,7 +116,12 @@ object ChatContextBuilder {
      * items are dropped when the budget is exhausted. Duplicate ids keep their best score.
      * Returns the body lines (inventory first), without the wrapper.
      */
-    fun pack(inventory: String, candidates: List<Candidate>, budget: Int = DEFAULT_BUDGET): String {
+    fun pack(
+        inventory: String,
+        candidates: List<Candidate>,
+        budget: Int = DEFAULT_BUDGET,
+        onKept: ((List<Long>) -> Unit)? = null
+    ): String {
         val inv = if (inventory.length > budget / 3) inventory.take(budget / 3).substringBeforeLast('\n') else inventory
         var used = inv.length
         val best = LinkedHashMap<Long, Candidate>()
@@ -132,6 +137,7 @@ object ChatContextBuilder {
             kept += c.copy(line = line)
             used += line.length + 3
         }
+        onKept?.invoke(kept.map { it.id })
         return buildString {
             if (inv.isNotBlank()) append(inv)
             if (kept.isNotEmpty()) {

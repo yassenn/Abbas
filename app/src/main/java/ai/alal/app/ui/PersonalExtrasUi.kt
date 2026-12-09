@@ -117,6 +117,40 @@ internal fun EmailAndImportCard(viewModel: PersonalViewModel, sources: SourceSta
     }
     Spacer(Modifier.height(12.dp))
     OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Context mode", fontWeight = FontWeight.SemiBold)
+            Text(
+                "Smart adds data only when your message needs it. Off sends none.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.Gray,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("SMART" to "Smart", "ALWAYS" to "Always", "OFF" to "Off").forEach { (key, label) ->
+                    FilterChip(
+                        selected = sources.contextMode == key,
+                        onClick = { viewModel.setContextMode(key) },
+                        label = { Text(label) }
+                    )
+                }
+            }
+            var budget by remember(sources.dataBudgetPercent) { mutableStateOf(sources.dataBudgetPercent.toFloat()) }
+            Text(
+                "Data budget: ${budget.toInt()}% of model context",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+            Slider(
+                value = budget,
+                onValueChange = { budget = it },
+                onValueChangeFinished = { viewModel.setDataBudgetPercent(budget.toInt()) },
+                valueRange = 5f..30f,
+                steps = 24
+            )
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
         ListItem(
             headlineContent = { Text("Let chat query phone data (on-device tools)") },
             supportingContent = {
