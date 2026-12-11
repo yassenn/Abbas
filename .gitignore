@@ -19,3 +19,6 @@ local.properties
 /llama/.cxx
 /app/libs/*.aar
 /dist
+
+# Local build artifacts
+Claude outputs/
