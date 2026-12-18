@@ -17,9 +17,9 @@ import java.io.File
         DocumentEntity::class, ChunkEntity::class, MessageEntity::class, ChatSessionEntity::class,
         IngestedItemEntity::class, DigestEntity::class, TodoEntity::class, LocationPointEntity::class,
         SummaryLinkEntity::class, SummaryPromptEntity::class, PersonalIndexEntity::class,
-        AgentTaskEntity::class, AgentStepEntity::class, AgentScheduleEntity::class, AgentSkillEntity::class
+        AgentTaskEntity::class, AgentStepEntity::class, AgentScheduleEntity::class, AgentSkillEntity::class, AgentMemoryEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -176,6 +176,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v11 → v12: the agent's memory of preferences, corrections and facts (additive). */
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `agent_memories` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_agent_memories_updatedAt` ON `agent_memories` (`updatedAt`)")
+            }
+        }
+
         /**
          * Ensures the on-disk DB is one SQLCipher can open with [passphrase].
          *
@@ -235,7 +247,7 @@ abstract class AppDatabase : RoomDatabase() {
                     DB_NAME
                 )
                     .openHelperFactory(factory)
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

@@ -175,7 +175,10 @@ object AgentScheduleRunner {
         val dao = AppDatabase.getInstance(context).agentDao()
         val allowed = UnattendedPolicy.parse(schedule.allowedTools)
         val tools = UnattendedPolicy.tools(withContext(Dispatchers.IO) { AgentToolbox.tools(context) }, allowed)
-        val cfg = AgentConfig(schedule.maxSteps, approvalMode = false)
+        val cfg = AgentConfig(
+            schedule.maxSteps, approvalMode = false,
+            background = withContext(Dispatchers.IO) { AgentToolbox.background(context, schedule.goal) }
+        )
         val now = System.currentTimeMillis()
         val taskId = dao.insertTask(
             AgentTaskEntity(0, schedule.goal, "RUNNING", false, cfg.maxSteps, now, now, scheduleId = schedule.id)

@@ -7,9 +7,11 @@ import ai.alal.app.mcp.AgentStep
 import ai.alal.app.mcp.AgentStepKind
 import ai.alal.app.mcp.AgentStepStatus
 import ai.alal.app.mcp.McpTool
+import ai.alal.app.mcp.MemoryTools
 import ai.alal.app.mcp.PersonalTools
 import ai.alal.app.mcp.RoomPersonalDataSource
 import ai.alal.app.mcp.ToolRisk
+import ai.alal.app.mcp.UnattendedPolicy
 import ai.alal.app.mcp.WorkspaceTools
 import ai.alal.app.repository.SafWorkspaceFs
 import ai.alal.app.repository.WorkspaceStore
@@ -23,8 +25,24 @@ object AgentToolbox {
         val workspace = WorkspaceStore.get(app)
         // The file tools are only offered while at least one folder is granted.
         val granted = workspace.refresh().any { it.accessible }
+        val memory = MemoryPrefs(app)
         return PersonalTools.all(RoomPersonalDataSource(db.personalDao())) +
-            if (granted) workspaceTools(app) else emptyList()
+            (if (granted) workspaceTools(app) else emptyList()) +
+            (if (memory.useInAgent) MemoryTools.all(RoomMemorySource(db.agentDao(), memory)) else emptyList())
+    }
+
+    /** Recalled memory for a run's system prompt, or "" when memory is off for agent tasks. Does I/O. */
+    suspend fun background(context: Context, goal: String): String {
+        val app = context.applicationContext
+        if (!MemoryPrefs(app).useInAgent) return ""
+        return MemoryRecall.block(AppDatabase.getInstance(app).agentDao(), goal)
+    }
+
+    /** Write tools a schedule can be allowed to use with nobody approving. */
+    fun preApprovableNames(context: Context): List<String> {
+        val app = context.applicationContext
+        val memory = MemoryTools.all(RoomMemorySource(AppDatabase.getInstance(app).agentDao(), MemoryPrefs(app)))
+        return UnattendedPolicy.preApprovable(workspaceTools(app) + memory).map { it.name }
     }
 
     /** The file tools regardless of grants, e.g. to list which ones a schedule can pre-approve. */

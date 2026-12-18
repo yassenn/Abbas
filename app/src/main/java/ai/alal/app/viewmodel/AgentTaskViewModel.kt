@@ -7,11 +7,13 @@ import androidx.lifecycle.viewModelScope
 import ai.alal.app.agent.AgentBusy
 import ai.alal.app.agent.AgentScheduler
 import ai.alal.app.agent.AgentToolbox
+import ai.alal.app.agent.MemoryPrefs
 import ai.alal.app.agent.ScheduleMath
 import ai.alal.app.agent.SkillStore
 import ai.alal.app.agent.spec
 import ai.alal.app.agent.toEntity
 import ai.alal.app.agent.toStep
+import ai.alal.app.data.AgentMemoryEntity
 import ai.alal.app.data.AgentScheduleEntity
 import ai.alal.app.data.AgentSkillEntity
 import ai.alal.app.data.AgentTaskEntity
@@ -27,6 +29,10 @@ import ai.alal.app.mcp.AgentTurn
 import ai.alal.app.mcp.ApprovalDecision
 import ai.alal.app.mcp.McpArgException
 import ai.alal.app.mcp.McpToolRegistry
+import ai.alal.app.mcp.MemoryKind
+import ai.alal.app.mcp.MemoryLimits
+import ai.alal.app.mcp.MemoryRanker
+import ai.alal.app.mcp.MemoryTools
 import ai.alal.app.mcp.SkillFormatException
 import ai.alal.app.mcp.SkillParser
 import ai.alal.app.mcp.WsException
@@ -91,6 +97,70 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { dao.markInterrupted(System.currentTimeMillis()) }
         viewModelScope.launch(Dispatchers.IO) { workspace.refresh() }
         viewModelScope.launch(Dispatchers.IO) { SkillStore.ensureBuiltIns(dao) }
+    }
+
+    // ── Memory ────────────────────────────────────────────────────
+
+    private val memoryPrefs by lazy { MemoryPrefs(getApplication()) }
+
+    val memories: StateFlow<List<AgentMemoryEntity>> =
+        dao.memories().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _memoryAutoSave = MutableStateFlow(false)
+    val memoryAutoSave: StateFlow<Boolean> = _memoryAutoSave.asStateFlow()
+
+    private val _memoryInAgent = MutableStateFlow(true)
+    val memoryInAgent: StateFlow<Boolean> = _memoryInAgent.asStateFlow()
+
+    private val _memoryNotice = MutableStateFlow<String?>(null)
+    val memoryNotice: StateFlow<String?> = _memoryNotice.asStateFlow()
+
+    fun loadMemorySettings() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _memoryAutoSave.value = memoryPrefs.autoSave
+            _memoryInAgent.value = memoryPrefs.useInAgent
+        }
+    }
+
+    fun setMemoryAutoSave(on: Boolean) {
+        _memoryAutoSave.value = on
+        viewModelScope.launch(Dispatchers.IO) { memoryPrefs.autoSave = on }
+    }
+
+    fun setMemoryInAgent(on: Boolean) {
+        _memoryInAgent.value = on
+        viewModelScope.launch(Dispatchers.IO) { memoryPrefs.useInAgent = on }
+    }
+
+    /** Adds (id 0) or edits a memory, with the same rules as the remember tool. */
+    fun saveMemory(id: Long, kind: MemoryKind, text: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _memoryNotice.value = try {
+                val clean = MemoryTools.checkText(text)
+                val all = dao.allMemories()
+                val key = MemoryRanker.normalized(clean)
+                when {
+                    all.any { it.id != id && MemoryRanker.normalized(it.text) == key } -> "That is already remembered."
+                    id == 0L && all.size >= MemoryLimits.MAX_ITEMS -> "Memory is full. Delete something first."
+                    else -> {
+                        val now = System.currentTimeMillis()
+                        if (id == 0L) dao.insertMemory(AgentMemoryEntity(kind = kind.name, text = clean, createdAt = now, updatedAt = now))
+                        else dao.updateMemory(id, kind.name, clean, now)
+                        null
+                    }
+                }
+            } catch (e: McpArgException) {
+                "Write one short sentence (up to ${MemoryLimits.MAX_TEXT} characters)."
+            }
+        }
+    }
+
+    fun deleteMemory(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) { dao.deleteMemory(id) }
+    }
+
+    fun wipeMemories() {
+        viewModelScope.launch(Dispatchers.IO) { dao.deleteAllMemories() }
     }
 
     // ── Skills ────────────────────────────────────────────────────
@@ -179,7 +249,7 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Write tools a schedule can be allowed to use with nobody approving. */
     val preApprovableTools: List<String> by lazy {
-        UnattendedPolicy.preApprovable(AgentToolbox.workspaceTools(getApplication())).map { it.name }
+        AgentToolbox.preApprovableNames(getApplication())
     }
 
     /** Inserts (id 0) or updates, then queues the next run. */
@@ -258,7 +328,8 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
             val runtime = withContext(Dispatchers.IO) {
                 AgentRuntime(McpToolRegistry(AgentToolbox.tools(getApplication())), SkillStore.enabled(dao), subtasks = true)
             }
-            val result = runtime.run(text, cfg, Host(taskId))
+            val background = withContext(Dispatchers.IO) { AgentToolbox.background(getApplication(), text) }
+            val result = runtime.run(text, cfg.copy(background = background), Host(taskId))
             status = result.outcome.name
             answer = result.answer.ifBlank { null }
         } catch (e: CancellationException) {

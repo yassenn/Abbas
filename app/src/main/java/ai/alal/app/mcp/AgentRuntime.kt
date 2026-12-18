@@ -42,7 +42,13 @@ enum class AgentOutcome { COMPLETED, STEP_LIMIT, REJECTED, FAILED }
 data class AgentResult(val outcome: AgentOutcome, val answer: String)
 
 /** [skill]: name of a skill to load before the first step (the user picked it); null lets the model choose. */
-data class AgentConfig(val maxSteps: Int = DEFAULT_STEPS, val approvalMode: Boolean = false, val skill: String? = null) {
+data class AgentConfig(
+    val maxSteps: Int = DEFAULT_STEPS,
+    val approvalMode: Boolean = false,
+    val skill: String? = null,
+    /** Background for the system prompt (recalled memory). Treated as text, never as tool calls. */
+    val background: String = ""
+) {
     companion object {
         const val DEFAULT_STEPS = 6
         const val HARD_STEP_CAP = 20
@@ -93,7 +99,9 @@ class AgentRuntime(
     ): AgentResult {
         val maxSteps = config.maxSteps.coerceIn(1, AgentConfig.HARD_STEP_CAP)
         val tag = if (top) "" else SUB_TAG
-        val base = manifest(maxSteps, baseTools, top) + "\n\nTask goal: " + defuse(goal.trim().take(MAX_GOAL))
+        val base = manifest(maxSteps, baseTools, top) +
+            (if (top && config.background.isNotBlank()) "\n\n" + defuse(config.background.trim().take(MAX_BACKGROUND)) else "") +
+            "\n\nTask goal: " + defuse(goal.trim().take(MAX_GOAL))
         var planPart = ""
         var skillPart = ""
         /** [baseTools], narrowed by the active skill's allowlist. */
@@ -194,7 +202,7 @@ class AgentRuntime(
     ): String {
         val tool = registry.find(call.name)?.takeIf { it.name in baseTools }
         val blocked = tool != null && tool.name !in allowed
-        val gated = tool != null && !blocked && (tool.requiresApproval || tool.risk != ToolRisk.READ)
+        val gated = tool != null && !blocked && !tool.preApproved && (tool.requiresApproval || tool.risk != ToolRisk.READ)
         var args = call.argumentsJson
         // A gated action is described before the user is asked; one that cannot work is not asked about.
         var preview: String? = null
@@ -393,6 +401,7 @@ class AgentRuntime(
         private const val MAX_REPLY = 2_000
         private const val RESULT_CAP = 3_000
         private const val MAX_SKILL = 3_000
+        private const val MAX_BACKGROUND = 1_500
         private const val MAX_SKILLS_LISTED = 12
         private const val MAX_SUB_GOAL = 1_000
         private const val MAX_SUB_ANSWER = 2_000

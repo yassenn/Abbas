@@ -35,6 +35,12 @@ interface McpTool {
     val requiresApproval: Boolean get() = risk != ToolRisk.READ
 
     /**
+     * True when the user has switched off being asked for this tool (a setting they control).
+     * Only skips the interactive prompt; an unattended run still needs the tool pre-approved.
+     */
+    val preApproved: Boolean get() = false
+
+    /**
      * What [call] would do with [args], shown to the user in the approval prompt (a diff for an
      * edit). Must not change anything. Throwing [McpArgException] means the call cannot succeed,
      * so the user is not asked. Null = nothing to show beyond the arguments.

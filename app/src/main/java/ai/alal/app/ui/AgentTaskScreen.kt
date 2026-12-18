@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -84,7 +85,7 @@ fun AgentTaskScreen(
     val history by vm.history.collectAsState()
     var goal by rememberSaveable { mutableStateOf("") }
     var redirect by rememberSaveable { mutableStateOf("") }
-    /** Which part of the dialog is showing: main, history, workspace, schedules or skills. */
+    /** Which part of the dialog is showing: main, history, workspace, schedules, skills or memory. */
     var pane by rememberSaveable { mutableStateOf("main") }
     var menuOpen by remember { mutableStateOf(false) }
     var scheduleDraft by remember { mutableStateOf<AgentScheduleEntity?>(null) }
@@ -130,6 +131,7 @@ fun AgentTaskScreen(
                             "workspace" -> "Workspace"
                             "schedules" -> "Schedules"
                             "skills" -> "Skills"
+                            "memory" -> "Memory"
                             else -> "Agent Tasks"
                         },
                         style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f)
@@ -137,7 +139,7 @@ fun AgentTaskScreen(
                     if (pane == "main") {
                         IconButton(onClick = { pane = "history" }) { Icon(Icons.Filled.List, contentDescription = "Past tasks") }
                         Box {
-                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More: workspace, schedules, skills") }
+                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More: workspace, schedules, skills, memory") }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(
                                     text = { Text("Workspace") }, onClick = { menuOpen = false; pane = "workspace" },
@@ -151,6 +153,10 @@ fun AgentTaskScreen(
                                     text = { Text("Skills") }, onClick = { menuOpen = false; pane = "skills" },
                                     leadingIcon = { Icon(Icons.Filled.Extension, contentDescription = null) }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Memory") }, onClick = { menuOpen = false; pane = "memory" },
+                                    leadingIcon = { Icon(Icons.Filled.Psychology, contentDescription = null) }
+                                )
                             }
                         }
                     }
@@ -162,6 +168,11 @@ fun AgentTaskScreen(
                         onOpenRun = { vm.openById(it); pane = "main" },
                         modifier = Modifier.weight(1f)
                     )
+                    return@Column
+                }
+
+                if (pane == "memory") {
+                    MemoryPane(vm, Modifier.weight(1f))
                     return@Column
                 }
 

@@ -84,8 +84,36 @@ data class AgentSkillEntity(
     val createdAt: Long
 )
 
+/** One thing the agent was asked to remember. [kind] is a MemoryKind name. Lives in the encrypted DB. */
+@Entity(tableName = "agent_memories", indices = [Index("updatedAt")])
+data class AgentMemoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: String,
+    val text: String,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
 @Dao
 interface AgentDao {
+    @Query("SELECT * FROM agent_memories ORDER BY updatedAt DESC")
+    fun memories(): Flow<List<AgentMemoryEntity>>
+
+    @Query("SELECT * FROM agent_memories ORDER BY updatedAt DESC")
+    suspend fun allMemories(): List<AgentMemoryEntity>
+
+    @Insert
+    suspend fun insertMemory(memory: AgentMemoryEntity): Long
+
+    @Query("UPDATE agent_memories SET kind = :kind, text = :text, updatedAt = :now WHERE id = :id")
+    suspend fun updateMemory(id: Long, kind: String, text: String, now: Long)
+
+    @Query("DELETE FROM agent_memories WHERE id = :id")
+    suspend fun deleteMemory(id: Long)
+
+    @Query("DELETE FROM agent_memories")
+    suspend fun deleteAllMemories()
+
     @Query("SELECT * FROM agent_skills ORDER BY builtIn DESC, name")
     fun skills(): Flow<List<AgentSkillEntity>>
 

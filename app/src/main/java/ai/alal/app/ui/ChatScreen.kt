@@ -80,6 +80,7 @@ fun ChatScreen(
     val uiState by viewModel.uiState.collectAsState()
     val sessions by viewModel.sessions.collectAsState()
     val currentSessionId by viewModel.currentSessionId.collectAsState()
+    val chatsWithoutMemory by viewModel.chatsWithoutMemory.collectAsState()
     val currentModel by viewModel.currentModel.collectAsState()
     val isWebSearchEnabled by viewModel.isWebSearchEnabled.collectAsState()
     val generationSettings by viewModel.generationSettings.collectAsState()
@@ -789,6 +790,8 @@ fun ChatScreen(
                                 onToggleWebSearch = { viewModel.toggleWebSearch() },
                                 isThinkingEnabled = generationSettings.enableThinking,
                                 onToggleThinking = { viewModel.toggleThinking() },
+                                isMemoryEnabled = currentSessionId == null || currentSessionId !in chatsWithoutMemory,
+                                onToggleMemory = { viewModel.toggleMemory() },
                                 attachedDocuments = attachedDocuments,
                                 onDetachDocument = viewModel::detachDocument,
                                 onVoiceMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
@@ -1301,6 +1304,8 @@ fun MessageInput(
     onToggleWebSearch: () -> Unit,
     isThinkingEnabled: Boolean,
     onToggleThinking: () -> Unit,
+    isMemoryEnabled: Boolean = true,
+    onToggleMemory: () -> Unit = {},
     attachedDocuments: List<IngestedDocument> = emptyList(),
     onDetachDocument: (Long) -> Unit = {},
     onVoiceMessage: (String) -> Unit = {}
@@ -1476,6 +1481,20 @@ fun MessageInput(
                                 if (isThinkingEnabled) Icon(Icons.Default.Check, contentDescription = null, tint = AlalBlue)
                             },
                             onClick = { onToggleThinking() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Use memory in this chat") },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.Bookmarks,
+                                    contentDescription = null,
+                                    tint = if (isMemoryEnabled) AlalBlue else Color.Gray
+                                )
+                            },
+                            trailingIcon = {
+                                if (isMemoryEnabled) Icon(Icons.Default.Check, contentDescription = null, tint = AlalBlue)
+                            },
+                            onClick = { onToggleMemory() }
                         )
                     }
                 }

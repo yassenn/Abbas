@@ -103,6 +103,20 @@ class ChatViewModel(
         _isWebSearchEnabled.value = !_isWebSearchEnabled.value
     }
 
+    // Agent memory in chat: recalled as background unless switched off for a chat.
+    private val memoryPrefs = ai.alal.app.agent.MemoryPrefs(context)
+    private val _chatsWithoutMemory = MutableStateFlow(memoryPrefs.chatsWithoutMemory)
+    val chatsWithoutMemory: StateFlow<Set<String>> = _chatsWithoutMemory.asStateFlow()
+
+    /** Switches memory on or off for the current chat (a new chat gets its session first). */
+    fun toggleMemory() {
+        val id = ensureSession()
+        val off = _chatsWithoutMemory.value
+        val next = if (id in off) off - id else off + id
+        _chatsWithoutMemory.value = next
+        viewModelScope.launch(Dispatchers.IO) { memoryPrefs.chatsWithoutMemory = next }
+    }
+
     // User-tunable sampling parameters (temperature, top_p, penalties, seed, max_tokens).
     // Persisted so the user's choices survive app restarts.
     private val _generationSettings = MutableStateFlow(loadGenerationSettings())
@@ -1306,6 +1320,17 @@ class ChatViewModel(
                         ""
                     }
                 } else ""
+                // Remembered preferences, corrections and relevant facts. Last, so the fixed
+                // start of the system prompt stays the same from turn to turn.
+                val memory = if (sessionId in _chatsWithoutMemory.value) "" else try {
+                    withContext(Dispatchers.IO) {
+                        ai.alal.app.agent.MemoryRecall.block(ai.alal.app.data.AppDatabase.getInstance(this@ChatViewModel.context).agentDao(), query)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    ""
+                }
                 val systemContext = buildString {
                     val persona = _systemPromptSettings.value.buildPrompt()
                     if (persona.isNotBlank()) {
@@ -1317,6 +1342,11 @@ class ChatViewModel(
                         appendLine()
                     }
                     append(context.trim())
+                    if (memory.isNotBlank()) {
+                        appendLine()
+                        appendLine()
+                        append(memory)
+                    }
                 }.trim()
 
                 // Capture the current history to avoid concurrent modification issues.
