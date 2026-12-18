@@ -2,6 +2,7 @@ package ai.alal.app.mcp
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -10,7 +11,7 @@ import org.json.JSONObject
  * no logging of goals, arguments or results. Stop is coroutine cancellation by the host.
  */
 
-enum class AgentStepKind { PLAN, TOOL, USER, FINAL, ERROR }
+enum class AgentStepKind { PLAN, TOOL, USER, FINAL, ERROR, SUBTASK }
 
 enum class AgentStepStatus { RUNNING, AWAITING_APPROVAL, DONE, REJECTED, FAILED, STOPPED }
 
@@ -18,7 +19,7 @@ enum class AgentStepStatus { RUNNING, AWAITING_APPROVAL, DONE, REJECTED, FAILED,
 data class AgentStep(
     val index: Int,
     val kind: AgentStepKind,
-    /** Plan text, the model's short reasoning before a tool call, a user redirect, or the final answer. */
+    /** Plan text, the model's short reasoning before a tool call, a user redirect, a sub-task's goal, or the final answer. */
     val summary: String,
     val toolName: String? = null,
     val argsJson: String? = null,
@@ -40,7 +41,8 @@ enum class AgentOutcome { COMPLETED, STEP_LIMIT, REJECTED, FAILED }
 
 data class AgentResult(val outcome: AgentOutcome, val answer: String)
 
-data class AgentConfig(val maxSteps: Int = DEFAULT_STEPS, val approvalMode: Boolean = false) {
+/** [skill]: name of a skill to load before the first step (the user picked it); null lets the model choose. */
+data class AgentConfig(val maxSteps: Int = DEFAULT_STEPS, val approvalMode: Boolean = false, val skill: String? = null) {
     companion object {
         const val DEFAULT_STEPS = 6
         const val HARD_STEP_CAP = 20
@@ -48,6 +50,13 @@ data class AgentConfig(val maxSteps: Int = DEFAULT_STEPS, val approvalMode: Bool
 }
 
 data class AgentTurn(val role: String, val content: String)
+
+/**
+ * Instructions the user installed. Loading a skill puts [instructions] in the system prompt
+ * and, when [tools] is not empty, limits the run to those tools. A skill can only narrow what
+ * the run may use; it never adds a tool or skips an approval.
+ */
+data class AgentSkill(val name: String, val description: String, val instructions: String, val tools: Set<String> = emptySet())
 
 /** What the runtime needs from its owner (a ViewModel): the model, the step sink and the user. */
 interface AgentHost {
@@ -63,21 +72,48 @@ interface AgentHost {
     fun takeRedirects(): List<String>
 }
 
-class AgentRuntime(private val registry: McpToolRegistry) {
+/**
+ * [skills] can be loaded with the built-in use_skill call. With [subtasks] the model can run a
+ * focused sub-task (spawn_subtask): its own goal, tool subset and step budget, run in turn on
+ * the same model, with its steps and answer folded into the same log. Sub-tasks cannot nest.
+ */
+class AgentRuntime(
+    private val registry: McpToolRegistry,
+    private val skills: List<AgentSkill> = emptyList(),
+    private val subtasks: Boolean = false
+) {
 
-    suspend fun run(goal: String, config: AgentConfig, host: AgentHost): AgentResult {
+    private class Counter { var next = 0 }
+
+    suspend fun run(goal: String, config: AgentConfig, host: AgentHost): AgentResult =
+        loop(goal, config, host, Counter(), registry.all().map { it.name }.toSet(), top = true)
+
+    private suspend fun loop(
+        goal: String, config: AgentConfig, host: AgentHost, counter: Counter, baseTools: Set<String>, top: Boolean
+    ): AgentResult {
         val maxSteps = config.maxSteps.coerceIn(1, AgentConfig.HARD_STEP_CAP)
-        var system = manifest(maxSteps) + "\n\nTask goal: " + defuse(goal.trim().take(MAX_GOAL))
+        val tag = if (top) "" else SUB_TAG
+        val base = manifest(maxSteps, baseTools, top) + "\n\nTask goal: " + defuse(goal.trim().take(MAX_GOAL))
+        var planPart = ""
+        var skillPart = ""
+        /** [baseTools], narrowed by the active skill's allowlist. */
+        var allowed = baseTools
         var history = emptyList<AgentTurn>()
-        var index = 0
         var prompt = "Start working on the task now."
 
-        if (config.approvalMode) {
+        fun activate(skill: AgentSkill) {
+            skillPart = "\n\nActive skill \"${defuse(skill.name)}\" (installed by the user; follow these instructions):\n" +
+                defuse(skill.instructions.take(MAX_SKILL))
+            allowed = if (skill.tools.isEmpty()) baseTools else baseTools intersect skill.tools
+        }
+        if (top) config.skill?.let { wanted -> findSkill(wanted)?.let { activate(it) } }
+
+        if (top && config.approvalMode) {
             val planPrompt = "Write a short numbered plan (at most 6 steps) for the task goal. " +
                 "Name the tools you intend to use. Do not call any tool yet."
-            val draft = ToolCallParser.stripCalls(clean(generate(host, planPrompt, history, system)))
+            val draft = ToolCallParser.stripCalls(clean(generate(host, planPrompt, history, base + skillPart)))
                 .take(MAX_PLAN).ifBlank { "(the model produced no plan)" }
-            val step = AgentStep(index++, AgentStepKind.PLAN, draft, status = AgentStepStatus.AWAITING_APPROVAL)
+            val step = AgentStep(counter.next++, AgentStepKind.PLAN, draft, status = AgentStepStatus.AWAITING_APPROVAL)
             host.onStep(step)
             val plan = when (val d = host.awaitApproval(step)) {
                 ApprovalDecision.Reject -> {
@@ -88,34 +124,37 @@ class AgentRuntime(private val registry: McpToolRegistry) {
                 ApprovalDecision.Approve -> draft
             }
             host.onStep(step.copy(summary = plan, status = AgentStepStatus.DONE))
-            system += "\n\nPlan approved by the user:\n" + defuse(plan)
+            planPart = "\n\nPlan approved by the user:\n" + defuse(plan)
             prompt = "The plan is approved. Start working on the task now."
         }
 
         var toolSteps = 0
         var malformed = 0
         while (true) {
-            val redirects = host.takeRedirects()
-            if (redirects.isNotEmpty()) {
-                val text = redirects.joinToString("\n") { it.trim().take(MAX_REDIRECT) }
-                host.onStep(AgentStep(index++, AgentStepKind.USER, text, status = AgentStepStatus.DONE))
-                prompt += "\n\nNew instruction from the user (takes priority over the plan):\n" + defuse(text)
+            if (top) {
+                val redirects = host.takeRedirects()
+                if (redirects.isNotEmpty()) {
+                    val text = redirects.joinToString("\n") { it.trim().take(MAX_REDIRECT) }
+                    host.onStep(AgentStep(counter.next++, AgentStepKind.USER, text, status = AgentStepStatus.DONE))
+                    prompt += "\n\nNew instruction from the user (takes priority over the plan):\n" + defuse(text)
+                }
             }
 
             val forced = toolSteps >= maxSteps
-            val reply = generate(host, prompt, history, system)
+            val reply = generate(host, prompt, history, base + planPart + skillPart)
             val parsed = if (forced) ToolParse.None else ToolCallParser.parse(reply)
             when (parsed) {
                 is ToolParse.None -> {
                     val answer = ToolCallParser.stripCalls(clean(reply)).take(MAX_FINAL)
                         .ifBlank { "The task ended without a final answer." }
-                    host.onStep(AgentStep(index++, AgentStepKind.FINAL, answer, status = AgentStepStatus.DONE))
+                    // A sub-task's answer is shown on its own step in the parent log.
+                    if (top) host.onStep(AgentStep(counter.next++, AgentStepKind.FINAL, answer, status = AgentStepStatus.DONE))
                     return AgentResult(if (forced) AgentOutcome.STEP_LIMIT else AgentOutcome.COMPLETED, answer)
                 }
                 is ToolParse.Malformed -> {
                     malformed++
                     val msg = "Malformed tool call (${parsed.reason})."
-                    host.onStep(AgentStep(index++, AgentStepKind.ERROR, msg, status = AgentStepStatus.FAILED))
+                    host.onStep(AgentStep(counter.next++, AgentStepKind.ERROR, tag + msg, status = AgentStepStatus.FAILED))
                     if (malformed >= MAX_MALFORMED) return AgentResult(AgentOutcome.FAILED, "")
                     history = push(history, prompt, reply)
                     prompt = "$msg Reply with exactly one valid <tool_call> or give the final answer."
@@ -123,64 +162,25 @@ class AgentRuntime(private val registry: McpToolRegistry) {
                 is ToolParse.Call -> {
                     toolSteps++
                     val call = parsed.call
-                    val tool = registry.find(call.name)
-                    val thought = ToolCallParser.displayText(clean(reply)).trim().take(MAX_THOUGHT)
-                    val gated = tool != null && (tool.requiresApproval || tool.risk != ToolRisk.READ)
-                    var args = call.argumentsJson
-                    // A gated action is described before the user is asked; one that cannot work is not asked about.
-                    var preview: String? = null
-                    var refused: String? = null
-                    if (tool != null && gated) {
-                        try {
-                            preview = tool.preview(JSONObject(args))?.take(MAX_PREVIEW)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: McpArgException) {
-                            refused = "error: " + (e.message ?: "invalid arguments").take(200)
-                        } catch (e: Exception) {
-                            refused = "error: tool execution failed"
-                        }
-                    }
-                    val needsApproval = gated && refused == null
-                    var step = AgentStep(
-                        index++, AgentStepKind.TOOL, thought, call.name, args.take(MAX_ARGS), tool?.risk,
-                        status = if (needsApproval) AgentStepStatus.AWAITING_APPROVAL else AgentStepStatus.RUNNING,
-                        preview = preview
-                    )
-                    host.onStep(step)
-
-                    var rejected = false
-                    if (tool != null && needsApproval) {
-                        when (val d = host.awaitApproval(step)) {
-                            ApprovalDecision.Approve -> Unit
-                            ApprovalDecision.Reject -> rejected = true
-                            is ApprovalDecision.Edit -> {
-                                args = d.text
-                                step = step.copy(argsJson = args.take(MAX_ARGS))
-                            }
-                        }
-                        step = step.copy(preview = null)
-                        if (!rejected) {
-                            step = step.copy(status = AgentStepStatus.RUNNING)
-                            host.onStep(step)
-                        }
-                    }
+                    val thought = tag + ToolCallParser.displayText(clean(reply)).trim().take(MAX_THOUGHT)
                     val result = when {
-                        tool == null -> "error: unknown tool"
-                        refused != null -> refused
-                        rejected -> "error: the user rejected this action. Do not retry it; continue another way or finish."
-                        else -> exec(tool, args)
-                    }
-                    host.onStep(
-                        step.copy(
-                            resultSnippet = result.take(MAX_SNIPPET),
-                            status = when {
-                                rejected -> AgentStepStatus.REJECTED
-                                result.startsWith("error:") -> AgentStepStatus.FAILED
-                                else -> AgentStepStatus.DONE
+                        top && call.name == USE_SKILL && skills.isNotEmpty() -> {
+                            val step = AgentStep(counter.next++, AgentStepKind.TOOL, thought, USE_SKILL, call.argumentsJson.take(MAX_ARGS), ToolRisk.READ)
+                            host.onStep(step)
+                            val skill = skillArg(call.argumentsJson)?.let { findSkill(it) }
+                            val text = if (skill != null) {
+                                activate(skill)
+                                "Skill \"${skill.name}\" is loaded. Its instructions are now part of your instructions; follow them." +
+                                    if (skill.tools.isEmpty()) "" else " Tools you may use now: ${allowed.sorted().joinToString(", ")}."
+                            } else {
+                                "error: no such skill. Available: " + skills.joinToString(", ") { it.name }
                             }
-                        )
-                    )
+                            host.onStep(step.copy(resultSnippet = text.take(MAX_SNIPPET), status = if (skill != null) AgentStepStatus.DONE else AgentStepStatus.FAILED))
+                            text
+                        }
+                        top && call.name == SPAWN && subtasks -> spawn(call.argumentsJson, host, counter, allowed)
+                        else -> callTool(call, thought, host, counter, baseTools, allowed)
+                    }
                     history = push(history, prompt, reply)
                     prompt = wrap(result) + if (toolSteps >= maxSteps) "\n" + ChatToolLoop.FORCE_FINAL else ""
                 }
@@ -188,17 +188,150 @@ class AgentRuntime(private val registry: McpToolRegistry) {
         }
     }
 
+    /** One real tool call: preview, approval gate, execution, step log. Returns the text for the model. */
+    private suspend fun callTool(
+        call: ToolCall, thought: String, host: AgentHost, counter: Counter, baseTools: Set<String>, allowed: Set<String>
+    ): String {
+        val tool = registry.find(call.name)?.takeIf { it.name in baseTools }
+        val blocked = tool != null && tool.name !in allowed
+        val gated = tool != null && !blocked && (tool.requiresApproval || tool.risk != ToolRisk.READ)
+        var args = call.argumentsJson
+        // A gated action is described before the user is asked; one that cannot work is not asked about.
+        var preview: String? = null
+        var refused: String? = null
+        if (tool != null && gated) {
+            try {
+                preview = tool.preview(JSONObject(args))?.take(MAX_PREVIEW)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: McpArgException) {
+                refused = "error: " + (e.message ?: "invalid arguments").take(200)
+            } catch (e: Exception) {
+                refused = "error: tool execution failed"
+            }
+        }
+        val needsApproval = gated && refused == null
+        var step = AgentStep(
+            counter.next++, AgentStepKind.TOOL, thought, call.name, args.take(MAX_ARGS), tool?.risk,
+            status = if (needsApproval) AgentStepStatus.AWAITING_APPROVAL else AgentStepStatus.RUNNING,
+            preview = preview
+        )
+        host.onStep(step)
+
+        var rejected = false
+        if (tool != null && needsApproval) {
+            when (val d = host.awaitApproval(step)) {
+                ApprovalDecision.Approve -> Unit
+                ApprovalDecision.Reject -> rejected = true
+                is ApprovalDecision.Edit -> {
+                    args = d.text
+                    step = step.copy(argsJson = args.take(MAX_ARGS))
+                }
+            }
+            step = step.copy(preview = null)
+            if (!rejected) {
+                step = step.copy(status = AgentStepStatus.RUNNING)
+                host.onStep(step)
+            }
+        }
+        val result = when {
+            tool == null -> "error: unknown tool"
+            blocked -> "error: the active skill does not allow this tool. Allowed: " + allowed.sorted().joinToString(", ")
+            refused != null -> refused
+            rejected -> "error: the user rejected this action. Do not retry it; continue another way or finish."
+            else -> exec(tool, args)
+        }
+        host.onStep(
+            step.copy(
+                resultSnippet = result.take(MAX_SNIPPET),
+                status = when {
+                    rejected -> AgentStepStatus.REJECTED
+                    result.startsWith("error:") -> AgentStepStatus.FAILED
+                    else -> AgentStepStatus.DONE
+                }
+            )
+        )
+        return result
+    }
+
+    /** Runs a sub-task to its end and returns its answer as the parent's tool result. */
+    private suspend fun spawn(argsJson: String, host: AgentHost, counter: Counter, allowed: Set<String>): String {
+        var subGoal = ""
+        var subTools = allowed
+        var subSteps = SUB_STEPS_DEFAULT
+        val problem: String? = try {
+            val args = JSONObject(argsJson)
+            McpArgs.rejectUnknown(args, setOf("goal", "tools", "max_steps"))
+            subGoal = McpArgs.requireString(args, "goal", MAX_SUB_GOAL)
+            if (args.has("tools") && !args.isNull("tools")) {
+                val arr = args.get("tools") as? JSONArray ?: throw McpArgException("'tools' must be an array of tool names")
+                val wanted = (0 until arr.length()).map { arr.optString(it) }.toSet()
+                subTools = allowed intersect wanted
+                if (subTools.isEmpty()) throw McpArgException("none of those tools are available. Available: " + allowed.sorted().joinToString(", "))
+            }
+            if (args.has("max_steps") && !args.isNull("max_steps")) {
+                val n = args.get("max_steps") as? Number ?: throw McpArgException("'max_steps' must be an integer")
+                subSteps = n.toInt().coerceIn(1, SUB_STEPS_CAP)
+            }
+            null
+        } catch (e: McpArgException) {
+            "error: " + (e.message ?: "invalid arguments").take(200)
+        } catch (e: Exception) {
+            "error: invalid arguments"
+        }
+        val step = AgentStep(counter.next++, AgentStepKind.SUBTASK, subGoal, SPAWN, argsJson.take(MAX_ARGS))
+        host.onStep(step)
+        if (problem != null) {
+            host.onStep(step.copy(resultSnippet = problem, status = AgentStepStatus.FAILED))
+            return problem
+        }
+        val sub = loop(subGoal, AgentConfig(subSteps), host, counter, subTools, top = false)
+        val text = when (sub.outcome) {
+            AgentOutcome.COMPLETED -> "Sub-task finished. Its answer:\n" + sub.answer.take(MAX_SUB_ANSWER)
+            AgentOutcome.STEP_LIMIT -> "Sub-task ran out of steps. Its partial answer:\n" + sub.answer.take(MAX_SUB_ANSWER)
+            else -> "error: the sub-task failed"
+        }
+        host.onStep(
+            step.copy(
+                resultSnippet = sub.answer.take(MAX_SNIPPET).ifBlank { text.take(MAX_SNIPPET) },
+                status = if (text.startsWith("error:")) AgentStepStatus.FAILED else AgentStepStatus.DONE
+            )
+        )
+        return text
+    }
+
+    private fun skillArg(argsJson: String): String? = try {
+        JSONObject(argsJson).optString("name").trim().ifEmpty { null }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun findSkill(name: String): AgentSkill? {
+        val key = slug(name)
+        return skills.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) } ?: skills.firstOrNull { slug(it.name) == key }
+    }
+
+    private fun slug(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+
     /** System-prompt tool list, built from the registry (name, args, risk, description). */
-    fun manifest(maxSteps: Int): String {
+    fun manifest(maxSteps: Int, tools: Set<String>? = null, top: Boolean = true): String {
         val sb = StringBuilder()
         sb.appendLine("You are an agent running fully on the user's phone. Work on the task goal step by step with tools. Tools:")
         for (t in registry.all()) {
+            if (tools != null && t.name !in tools) continue
             val props = t.inputSchema.optJSONObject("properties")
             val required = HashSet<String>()
             t.inputSchema.optJSONArray("required")?.let { a -> for (k in 0 until a.length()) required += a.optString(k) }
             val args = props?.keys()?.asSequence()?.map { if (it in required) it else "$it?" }?.joinToString(", ").orEmpty()
             val risk = if (t.risk == ToolRisk.READ) "" else " [${t.risk.name.lowercase()}, needs user approval]"
             sb.appendLine("- ${t.name}($args)$risk: ${t.description.take(160)}")
+        }
+        if (top && subtasks) {
+            sb.appendLine("- $SPAWN(goal, tools?, max_steps?): Run a focused sub-task with its own steps (and optionally fewer tools) and get its answer back. Use it for a self-contained part of a bigger job.")
+        }
+        if (top && skills.isNotEmpty()) {
+            sb.appendLine("- $USE_SKILL(name): Load one of the user's skills (step-by-step instructions for a kind of task). If a skill fits the goal, load it first:")
+            for (s in skills.take(MAX_SKILLS_LISTED)) sb.appendLine("  * ${defuse(s.name)}: ${defuse(s.description.take(140))}")
         }
         sb.appendLine("Each step: think briefly in one or two sentences, then either call exactly one tool:")
         sb.appendLine("""<tool_call>{"name":"TOOL","arguments":{...}}</tool_call>""")
@@ -245,6 +378,9 @@ class AgentRuntime(private val registry: McpToolRegistry) {
             "Continue the task: call the next tool, or give the final answer if the goal is reached."
 
     companion object {
+        const val USE_SKILL = "use_skill"
+        const val SPAWN = "spawn_subtask"
+        const val SUB_TAG = "[sub-task] "
         private val THINK = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL)
         private const val MAX_GOAL = 2_000
         private const val MAX_PLAN = 2_000
@@ -256,6 +392,12 @@ class AgentRuntime(private val registry: McpToolRegistry) {
         private const val MAX_PREVIEW = 6_000
         private const val MAX_REPLY = 2_000
         private const val RESULT_CAP = 3_000
+        private const val MAX_SKILL = 3_000
+        private const val MAX_SKILLS_LISTED = 12
+        private const val MAX_SUB_GOAL = 1_000
+        private const val MAX_SUB_ANSWER = 2_000
+        private const val SUB_STEPS_DEFAULT = 4
+        private const val SUB_STEPS_CAP = 8
         /** user/assistant pairs kept; the goal and plan live in the system prompt so trimming never drops them. */
         private const val MAX_HISTORY = 8
         private const val MAX_MALFORMED = 2

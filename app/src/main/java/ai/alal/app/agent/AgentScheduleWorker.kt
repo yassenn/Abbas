@@ -203,7 +203,8 @@ object AgentScheduleRunner {
         var status = "FAILED"
         var answer: String? = null
         try {
-            val result = AgentRuntime(McpToolRegistry(tools)).run(schedule.goal, cfg, host)
+            val skills = withContext(Dispatchers.IO) { SkillStore.ensureBuiltIns(dao); SkillStore.enabled(dao) }
+            val result = AgentRuntime(McpToolRegistry(tools), skills, subtasks = true).run(schedule.goal, cfg, host)
             status = result.outcome.name
             answer = result.answer.ifBlank { null }
         } catch (e: CancellationException) {

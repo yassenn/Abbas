@@ -8,10 +8,12 @@ import ai.alal.app.agent.AgentBusy
 import ai.alal.app.agent.AgentScheduler
 import ai.alal.app.agent.AgentToolbox
 import ai.alal.app.agent.ScheduleMath
+import ai.alal.app.agent.SkillStore
 import ai.alal.app.agent.spec
 import ai.alal.app.agent.toEntity
 import ai.alal.app.agent.toStep
 import ai.alal.app.data.AgentScheduleEntity
+import ai.alal.app.data.AgentSkillEntity
 import ai.alal.app.data.AgentTaskEntity
 import ai.alal.app.data.AppDatabase
 import ai.alal.app.data.GenerationSettings
@@ -23,7 +25,13 @@ import ai.alal.app.mcp.AgentStep
 import ai.alal.app.mcp.AgentStepStatus
 import ai.alal.app.mcp.AgentTurn
 import ai.alal.app.mcp.ApprovalDecision
+import ai.alal.app.mcp.McpArgException
 import ai.alal.app.mcp.McpToolRegistry
+import ai.alal.app.mcp.SkillFormatException
+import ai.alal.app.mcp.SkillParser
+import ai.alal.app.mcp.WsException
+import ai.alal.app.mcp.WsPath
+import ai.alal.app.repository.SafWorkspaceFs
 import ai.alal.app.mcp.UnattendedPolicy
 import ai.alal.app.repository.WorkspaceFolder
 import ai.alal.app.repository.WorkspaceStore
@@ -50,7 +58,9 @@ data class AgentUiState(
     val pending: AgentStep? = null,
     val outcome: String? = null,
     val approvalMode: Boolean = false,
-    val maxSteps: Int = AgentConfig.DEFAULT_STEPS
+    val maxSteps: Int = AgentConfig.DEFAULT_STEPS,
+    /** A skill the user chose for the next run; null lets the agent pick one itself. */
+    val pinnedSkill: String? = null
 )
 
 /** Runs agent tasks on the shared local model and persists every step. Never logs task content. */
@@ -80,6 +90,72 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         // Runs left RUNNING by a killed process can never resume.
         viewModelScope.launch(Dispatchers.IO) { dao.markInterrupted(System.currentTimeMillis()) }
         viewModelScope.launch(Dispatchers.IO) { workspace.refresh() }
+        viewModelScope.launch(Dispatchers.IO) { SkillStore.ensureBuiltIns(dao) }
+    }
+
+    // ── Skills ────────────────────────────────────────────────────
+
+    val skills: StateFlow<List<AgentSkillEntity>> =
+        dao.skills().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _skillNotice = MutableStateFlow<String?>(null)
+    val skillNotice: StateFlow<String?> = _skillNotice.asStateFlow()
+
+    /** Workspace files that look like skill packs (name ends in "skill.md"). */
+    private val _skillFiles = MutableStateFlow<List<String>>(emptyList())
+    val skillFiles: StateFlow<List<String>> = _skillFiles.asStateFlow()
+
+    fun pinSkill(name: String?) = _state.update { it.copy(pinnedSkill = name) }
+
+    fun setSkillEnabled(skill: AgentSkillEntity, on: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) { dao.setSkillEnabled(skill.id, on) }
+        if (!on && _state.value.pinnedSkill == skill.name) pinSkill(null)
+    }
+
+    fun deleteSkill(skill: AgentSkillEntity) {
+        viewModelScope.launch(Dispatchers.IO) { dao.deleteSkill(skill.id) }
+        if (_state.value.pinnedSkill == skill.name) pinSkill(null)
+    }
+
+    fun findSkillFiles() {
+        viewModelScope.launch(Dispatchers.IO) {
+            workspace.refresh()
+            val fs = SafWorkspaceFs(getApplication(), workspace)
+            val found = ArrayList<String>()
+            val queue = ArrayDeque<WsPath>()
+            fs.roots().forEach { r -> WsPath.parse("").childOrNull(r)?.let { queue += it } }
+            var visited = 0
+            while (queue.isNotEmpty() && visited < 600 && found.size < 20) {
+                val dir = queue.removeFirst()
+                val entries = try { fs.list(dir) } catch (e: WsException) { continue }
+                for (e in entries) {
+                    visited++
+                    val path = dir.childOrNull(e.name) ?: continue
+                    if (e.isDir) { if (!e.name.startsWith(".") && path.depth < 5) queue += path }
+                    else if (e.name.lowercase().endsWith("skill.md")) found += path.toString()
+                }
+            }
+            _skillFiles.value = found
+        }
+    }
+
+    /** Installs the skill file at a workspace path. The outcome is shown through [skillNotice]. */
+    fun importSkill(path: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _skillNotice.value = try {
+                workspace.refresh()
+                val file = WsPath.parse(path)
+                val text = SafWorkspaceFs(getApplication(), workspace).readText(file, SkillParser.MAX_FILE_CHARS * 4)
+                if (text.truncated) throw SkillFormatException("The skill file is too long.")
+                "Imported the skill \"" + SkillStore.import(dao, text.text) + "\"."
+            } catch (e: SkillFormatException) {
+                e.message
+            } catch (e: WsException) {
+                "Could not import: " + e.message
+            } catch (e: McpArgException) {
+                "Could not import: " + e.message
+            }
+        }
     }
 
     fun addFolder(uri: Uri) {
@@ -156,7 +232,7 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(outcome = "Load a model first.") }
             return
         }
-        val cfg = AgentConfig(_state.value.maxSteps, _state.value.approvalMode)
+        val cfg = AgentConfig(_state.value.maxSteps, _state.value.approvalMode, _state.value.pinnedSkill)
         synchronized(redirects) { redirects.clear() }
         _state.update { it.copy(goal = text, running = true, steps = emptyList(), pending = null, outcome = null) }
         job = viewModelScope.launch(Dispatchers.Default) {
@@ -179,7 +255,9 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         var status = "FAILED"
         var answer: String? = null
         try {
-            val runtime = AgentRuntime(McpToolRegistry(withContext(Dispatchers.IO) { AgentToolbox.tools(getApplication()) }))
+            val runtime = withContext(Dispatchers.IO) {
+                AgentRuntime(McpToolRegistry(AgentToolbox.tools(getApplication())), SkillStore.enabled(dao), subtasks = true)
+            }
             val result = runtime.run(text, cfg, Host(taskId))
             status = result.outcome.name
             answer = result.answer.ifBlank { null }

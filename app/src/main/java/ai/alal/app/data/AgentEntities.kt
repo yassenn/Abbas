@@ -67,8 +67,43 @@ data class AgentScheduleEntity(
     val lastTaskId: Long? = null
 )
 
+/**
+ * An installed skill: instructions for a kind of task. [tools] is a comma-separated allowlist
+ * (empty = no restriction); [templates] is a JSON array of {name, text}. Lives in the encrypted DB.
+ */
+@Entity(tableName = "agent_skills", indices = [Index(value = ["name"], unique = true)])
+data class AgentSkillEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val description: String,
+    val instructions: String,
+    val tools: String,
+    val templates: String,
+    val enabled: Boolean,
+    val builtIn: Boolean,
+    val createdAt: Long
+)
+
 @Dao
 interface AgentDao {
+    @Query("SELECT * FROM agent_skills ORDER BY builtIn DESC, name")
+    fun skills(): Flow<List<AgentSkillEntity>>
+
+    @Query("SELECT * FROM agent_skills ORDER BY builtIn DESC, name")
+    suspend fun allSkills(): List<AgentSkillEntity>
+
+    @Insert
+    suspend fun insertSkill(skill: AgentSkillEntity): Long
+
+    @Update
+    suspend fun updateSkill(skill: AgentSkillEntity)
+
+    @Query("UPDATE agent_skills SET enabled = :enabled WHERE id = :id")
+    suspend fun setSkillEnabled(id: Long, enabled: Boolean)
+
+    @Query("DELETE FROM agent_skills WHERE id = :id AND builtIn = 0")
+    suspend fun deleteSkill(id: Long)
+
     @Query("SELECT * FROM agent_schedules ORDER BY createdAt DESC")
     fun schedules(): Flow<List<AgentScheduleEntity>>
 

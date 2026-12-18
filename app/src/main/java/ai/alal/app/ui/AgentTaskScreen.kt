@@ -18,8 +18,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -27,6 +29,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,14 +84,11 @@ fun AgentTaskScreen(
     val history by vm.history.collectAsState()
     var goal by rememberSaveable { mutableStateOf("") }
     var redirect by rememberSaveable { mutableStateOf("") }
-    var showHistory by rememberSaveable { mutableStateOf(false) }
-    var showWorkspace by rememberSaveable { mutableStateOf(false) }
-    var showSchedules by rememberSaveable { mutableStateOf(false) }
+    /** Which part of the dialog is showing: main, history, workspace, schedules or skills. */
+    var pane by rememberSaveable { mutableStateOf("main") }
+    var menuOpen by remember { mutableStateOf(false) }
     var scheduleDraft by remember { mutableStateOf<AgentScheduleEntity?>(null) }
-    val back: () -> Unit = {
-        if (showHistory) showHistory = false else if (showWorkspace) showWorkspace = false
-        else if (showSchedules) showSchedules = false else onClose()
-    }
+    val back: () -> Unit = { if (pane != "main") pane = "main" else onClose() }
 
     LaunchedEffect(openTaskId) {
         if (openTaskId != null && openTaskId > 0) vm.openById(openTaskId)
@@ -124,34 +125,68 @@ fun AgentTaskScreen(
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
                     }
                     Text(
-                        if (showHistory) "Past tasks" else if (showWorkspace) "Workspace" else if (showSchedules) "Schedules" else "Agent Tasks",
+                        when (pane) {
+                            "history" -> "Past tasks"
+                            "workspace" -> "Workspace"
+                            "schedules" -> "Schedules"
+                            "skills" -> "Skills"
+                            else -> "Agent Tasks"
+                        },
                         style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f)
                     )
-                    if (!showHistory && !showWorkspace && !showSchedules) {
-                        IconButton(onClick = { showSchedules = true }) { Icon(Icons.Filled.Schedule, contentDescription = "Schedules") }
-                        IconButton(onClick = { showWorkspace = true }) { Icon(Icons.Filled.Folder, contentDescription = "Workspace folders") }
-                        IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.List, contentDescription = "Past tasks") }
+                    if (pane == "main") {
+                        IconButton(onClick = { pane = "history" }) { Icon(Icons.Filled.List, contentDescription = "Past tasks") }
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More: workspace, schedules, skills") }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Workspace") }, onClick = { menuOpen = false; pane = "workspace" },
+                                    leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Schedules") }, onClick = { menuOpen = false; pane = "schedules" },
+                                    leadingIcon = { Icon(Icons.Filled.Schedule, contentDescription = null) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Skills") }, onClick = { menuOpen = false; pane = "skills" },
+                                    leadingIcon = { Icon(Icons.Filled.Extension, contentDescription = null) }
+                                )
+                            }
+                        }
                     }
                 }
 
-                if (showSchedules) {
+                if (pane == "schedules") {
                     SchedulesPane(
                         vm, scheduleDraft, onDraft = { scheduleDraft = it },
-                        onOpenRun = { vm.openById(it); showSchedules = false },
+                        onOpenRun = { vm.openById(it); pane = "main" },
                         modifier = Modifier.weight(1f)
                     )
                     return@Column
                 }
 
-                if (showWorkspace) {
+                if (pane == "skills") {
+                    SkillsPane(
+                        vm,
+                        onUse = { skill, template ->
+                            vm.pinSkill(skill)
+                            if (template != null) goal = template
+                            pane = "main"
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    return@Column
+                }
+
+                if (pane == "workspace") {
                     WorkspacePane(vm, Modifier.weight(1f))
                     return@Column
                 }
 
-                if (showHistory) {
+                if (pane == "history") {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(history, key = { it.id }) { task ->
-                            Card(onClick = { vm.open(task); showHistory = false }, modifier = Modifier.fillMaxWidth()) {
+                            Card(onClick = { vm.open(task); pane = "main" }, modifier = Modifier.fillMaxWidth()) {
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(task.goal, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -176,6 +211,12 @@ fun AgentTaskScreen(
                         value = goal, onValueChange = { goal = it },
                         label = { Text("Goal") }, modifier = Modifier.fillMaxWidth(), maxLines = 4
                     )
+                    state.pinnedSkill?.let { skill ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Text("Skill: $skill", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = AlalBlue)
+                            TextButton(onClick = { vm.pinSkill(null) }) { Text("Let the agent choose") }
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Switch(checked = state.approvalMode, onCheckedChange = vm::setApprovalMode)
                         Spacer(Modifier.width(8.dp))
@@ -193,7 +234,7 @@ fun AgentTaskScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Run task") }
                     OutlinedButton(
-                        onClick = { scheduleDraft = newScheduleDraft(goal.trim()); showSchedules = true },
+                        onClick = { scheduleDraft = newScheduleDraft(goal.trim()); pane = "schedules" },
                         enabled = goal.isNotBlank(), modifier = Modifier.fillMaxWidth()
                     ) { Text("Schedule this task") }
                 } else {
@@ -271,6 +312,7 @@ private fun StepCard(step: AgentStep) {
                         AgentStepKind.USER -> "You"
                         AgentStepKind.FINAL -> "Answer"
                         AgentStepKind.ERROR -> "Error"
+                        AgentStepKind.SUBTASK -> "Sub-task"
                     },
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
                 )
