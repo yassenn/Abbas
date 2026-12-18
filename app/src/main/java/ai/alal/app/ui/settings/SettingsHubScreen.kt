@@ -602,7 +602,7 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
         }
         SettingsSection("Read aloud") {
             SettingsToggleRow(
-                "Read replies aloud", "Speak each finished reply automatically",
+                "Read replies aloud", "Speak each reply as it is written",
                 checked = autoReadOn, enabled = availability == TtsAvailability.Ready,
                 onChange = { voice.prefs.setAutoRead(it) }
             )
@@ -619,7 +619,7 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
             if (installed.isEmpty()) {
                 val rec = VoicePacks.all.firstOrNull { it.recommended }
                 if (rec != null) {
-                    Text("Recommended: ${rec.displayName} (most natural, ~${rec.approxSizeMb} MB)", style = MaterialTheme.typography.bodyMedium)
+                    Text("Recommended: ${rec.displayName} (~${rec.approxSizeMb} MB). ${rec.note}", style = MaterialTheme.typography.bodyMedium)
                     if (progress[rec.id] == null) {
                         Button(onClick = { install(rec) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = AlalBlue)) {
                             Text("Download ${rec.displayName} (~${rec.approxSizeMb} MB)")
@@ -676,7 +676,7 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
         }
         SettingsSection("Voice packs") {
             Text("Downloads use your Network privacy settings and are checksum-verified.", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-            VoicePacks.all.forEach { pack ->
+            VoicePacks.offered(installed).forEach { pack ->
                 val isInstalled = pack in installed
                 val p = progress[pack.id]
                 Column(Modifier.fillMaxWidth()) {
@@ -687,6 +687,8 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
                                 "${packEngineName(pack)} · ${pack.language} · ~${pack.approxSizeMb} MB",
                                 style = MaterialTheme.typography.labelSmall, color = Color.Gray
                             )
+                            if (pack.note.isNotEmpty()) Text(pack.note, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                            if (pack.license.isNotEmpty()) Text("Voice data: ${pack.license}", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
                         }
                         when {
                             p != null -> TextButton(onClick = { jobs[pack.id]?.cancel() }) { Text("Cancel") }
