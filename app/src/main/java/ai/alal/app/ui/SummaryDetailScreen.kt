@@ -27,7 +27,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.alal.app.data.DigestEntity
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.BranchRow
 import ai.alal.app.viewmodel.PersonalViewModel
 import ai.alal.app.viewmodel.buildBranchRows
@@ -133,7 +132,7 @@ fun SummaryDetailScreen(viewModel: PersonalViewModel, id: Long, onOpen: (Long) -
                         Icon(
                             Icons.Outlined.PushPin,
                             contentDescription = if (digest.pinned) "Unpin summary" else "Pin summary",
-                            tint = if (digest.pinned) AlalBlue else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (digest.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Box {
@@ -169,13 +168,13 @@ fun SummaryDetailScreen(viewModel: PersonalViewModel, id: Long, onOpen: (Long) -
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
-                    Text("Created ${formatStamp(digest.createdAt)}", style = MaterialTheme.typography.labelMedium, color = Color.Gray)
+                    Text("Created ${formatStamp(digest.createdAt)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (digest.updatedAt > digest.createdAt) {
-                        Text("Updated ${formatStamp(digest.updatedAt)}", style = MaterialTheme.typography.labelMedium, color = Color.Gray)
+                        Text("Updated ${formatStamp(digest.updatedAt)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(
                         "${digest.itemCount} items · ${formatStamp(digest.periodStart)} – ${formatStamp(digest.periodEnd)}",
-                        style = MaterialTheme.typography.labelMedium, color = Color.Gray
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -226,7 +225,7 @@ private fun Lineage(
     val rows = remember(id, links) { buildBranchRows(id, links) }
     if (parents.isEmpty() && rows.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Divider(color = Color.Gray.copy(alpha = 0.2f))
+        Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
         if (parents.isNotEmpty()) {
             Text("Made from", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             parents.forEach { p -> LineageLink(byId[p]?.let(::displayTitle), 0) { onOpen(p) } }
@@ -238,7 +237,7 @@ private fun Lineage(
                     is BranchRow.Node -> LineageLink(byId[row.id]?.let(::displayTitle), row.depth - 1) { onOpen(row.id) }
                     is BranchRow.More -> Text(
                         "+${row.count} more",
-                        style = MaterialTheme.typography.labelMedium, color = Color.Gray,
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = (16 * (row.depth - 1)).dp, top = 4.dp, bottom = 4.dp)
                     )
                 }
@@ -259,10 +258,10 @@ private fun LineageLink(title: String?, indent: Int, onClick: () -> Unit) {
     ) {
         Icon(
             if (indent > 0) Icons.Outlined.SubdirectoryArrowRight else Icons.Outlined.Description,
-            contentDescription = null, tint = Color.Gray, modifier = Modifier.size(18.dp)
+            contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)
         )
         Spacer(Modifier.width(8.dp))
-        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (title != null) AlalBlue else Color.Gray)
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (title != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -282,7 +281,7 @@ private fun JoinPickerDialog(digests: List<DigestEntity>, selfId: Long, onConfir
                     modifier = Modifier.fillMaxWidth(), placeholder = { Text("Search summaries") },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) }
                 )
-                if (shown.isEmpty()) Text("No matching summaries.", color = Color.Gray)
+                if (shown.isEmpty()) Text("No matching summaries.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
                     items(shown, key = { it.id }) { d ->
                         val checked = d.id in chosen
@@ -294,14 +293,14 @@ private fun JoinPickerDialog(digests: List<DigestEntity>, selfId: Long, onConfir
                         ) {
                             Checkbox(
                                 checked = checked, onCheckedChange = null,
-                                colors = CheckboxDefaults.colors(checkedColor = AlalBlue)
+                                colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                             )
                             Spacer(Modifier.width(8.dp))
                             Column {
                                 Text(displayTitle(d), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                                 Text(
                                     summaryPreview(d.summary), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }

@@ -19,7 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import ai.alal.app.personal.PhoneAction
-import ai.alal.app.ui.theme.AlalBlue
 
 /**
  * Confirm card for an action the model proposed. Nothing touches the phone
@@ -40,16 +39,16 @@ fun PhoneActionCard(
     OutlinedCard(
         modifier = Modifier.padding(top = 8.dp).fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, AlalBlue.copy(alpha = 0.3f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(iconFor(action), contentDescription = null, tint = AlalBlue)
+            Icon(iconFor(action), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(action.summary, fontWeight = FontWeight.Medium)
                 when {
-                    state == "done" -> Text("Done", style = MaterialTheme.typography.labelSmall, color = AlalBlue)
-                    state == "dismissed" -> Text("Dismissed", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                    state == "done" -> Text("Done", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    state == "dismissed" -> Text("Dismissed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     state?.startsWith("failed") == true ->
                         Text(state.removePrefix("failed: "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
@@ -60,13 +59,13 @@ fun PhoneActionCard(
                 Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.End
             ) {
-                TextButton(onClick = onDismiss) { Text("Dismiss", color = Color.Gray) }
+                TextButton(onClick = onDismiss) { Text("Dismiss", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 TextButton(onClick = {
                     val missing = action.permissions.filter {
                         ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
                     }
                     if (missing.isEmpty()) onConfirm() else permissionLauncher.launch(missing.toTypedArray())
-                }) { Text(if (state == null) "Confirm" else "Retry", color = AlalBlue, fontWeight = FontWeight.SemiBold) }
+                }) { Text(if (state == null) "Confirm" else "Retry", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
             }
         }
     }

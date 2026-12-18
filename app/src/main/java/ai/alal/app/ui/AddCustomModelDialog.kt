@@ -15,7 +15,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ai.alal.app.data.ModelConfig
 import ai.alal.app.data.validateCustomModel
-import ai.alal.app.ui.theme.AlalBlue
 
 /** Everything needed to explain one field of the custom-model form. */
 private data class FieldHelp(
@@ -115,23 +114,23 @@ fun AddCustomModelDialog(onDismiss: () -> Unit, onAdd: (ModelConfig) -> Unit) {
     help?.let { field ->
         AlertDialog(
             onDismissRequest = { help = null },
-            icon = { Icon(Icons.Outlined.Info, contentDescription = null, tint = AlalBlue) },
+            icon = { Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
             title = { Text(field.title) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(field.what, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(10.dp))
-                    Text(field.how, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    Text(field.how, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "Example: ${field.example}",
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = AlalBlue
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             },
             confirmButton = {
-                TextButton(onClick = { help = null }) { Text("Got it", color = AlalBlue) }
+                TextButton(onClick = { help = null }) { Text("Got it", color = MaterialTheme.colorScheme.primary) }
             }
         )
     }
@@ -220,7 +219,7 @@ private fun CustomModelGuide() {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = AlalBlue.copy(alpha = 0.07f)
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
@@ -242,11 +241,11 @@ private fun GuideStep(number: String, text: String) {
         Text(
             number,
             style = MaterialTheme.typography.labelSmall,
-            color = AlalBlue,
+            color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -273,7 +272,7 @@ private fun HelpField(
                 Icon(
                     Icons.Outlined.Info,
                     contentDescription = "How to find $label",
-                    tint = AlalBlue.copy(alpha = 0.8f),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
                     modifier = Modifier.size(18.dp)
                 )
             }
