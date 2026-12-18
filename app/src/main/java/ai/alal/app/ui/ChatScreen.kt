@@ -1148,14 +1148,15 @@ fun MessageBubble(
                     // Format live as tokens arrive so markdown renders immediately,
                     // instead of staying plain text until generation completes.
                     SelectionContainer {
-                        Material3RichText(
-                            modifier = Modifier.padding(12.dp)
+                        // One composable per markdown block: while a reply streams only the
+                        // block being written is parsed and laid out again.
+                        val blocks = remember(displayText) { MarkdownBlocks.split(displayText) }
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            ProvideTextStyle(MaterialTheme.typography.bodyLarge.copy(
-                                color = if (isUser) Color.White else MaterialTheme.colorScheme.onSurface,
-                                lineHeight = 22.sp
-                            )) {
-                                Markdown(content = displayText)
+                            blocks.forEachIndexed { index, block ->
+                                key(index) { MarkdownBlock(block, isUser) }
                             }
                         }
                     }
@@ -1240,6 +1241,18 @@ fun MessageBubble(
             ) {
                 Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.Gray)
             }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownBlock(text: String, isUser: Boolean) {
+    Material3RichText {
+        ProvideTextStyle(MaterialTheme.typography.bodyLarge.copy(
+            color = if (isUser) Color.White else MaterialTheme.colorScheme.onSurface,
+            lineHeight = 22.sp
+        )) {
+            Markdown(content = text)
         }
     }
 }
