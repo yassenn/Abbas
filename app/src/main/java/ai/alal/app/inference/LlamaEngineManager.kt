@@ -360,10 +360,17 @@ class LlamaEngineManager(private val context: Context) {
             onProgress(1f, "Loading model into memory...")
             try {
                 llamaEngine?.loadModel(ggufFile.absolutePath)
+                // Threads follow the phone's fast cores instead of a flat "half the cores".
+                val threads = CpuTopology.detect()
                 llamaEngine?.createContext(
                     nCtx = nCtx,
-                    nThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(2),
-                    nBatch = 512
+                    nThreads = threads.generation,
+                    nBatch = 512,
+                    nThreadsBatch = threads.batch
+                )
+                if (BuildConfig.DEBUG) android.util.Log.i(
+                    "Llama",
+                    "Threads: generation=${threads.generation} batch=${threads.batch} fastCores=${threads.performanceCores}"
                 )
                 engineReady = true
                 _currentModel.value = model
@@ -490,6 +497,10 @@ class LlamaEngineManager(private val context: Context) {
     fun stopGeneration() {
         llamaEngine?.stopGeneration()
     }
+
+    /** Token counts and timings of the last prompt (no content), or null before the first one. */
+    val lastSubmitStats: LlamaEngine.SubmitStats?
+        get() = llamaEngine?.lastSubmitStats
 
     // ── Cleanup ────────────────────────────────────────────────────
 
