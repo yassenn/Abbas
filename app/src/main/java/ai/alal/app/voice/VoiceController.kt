@@ -51,6 +51,12 @@ class VoiceController(context: Context) {
         output.speak(messageId, text, prefs.speechRate.value)
     }
 
+    /** Starts reading a reply that is still being written; see [SpeechOutput.beginStream]. */
+    fun beginReply(messageId: String): Boolean {
+        input.cancel()
+        return output.beginStream(messageId, prefs.speechRate.value)
+    }
+
     fun stopSpeaking() = output.stop()
 
     fun dispose() {

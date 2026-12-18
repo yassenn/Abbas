@@ -70,8 +70,8 @@ class NeuralPackFilesTest {
     }
 
     @Test fun sentencesStaySeparateWithPunctuation() {
-        val s = NeuralSentences.split("This is the first sentence, with a comma. Here is the second one! And a third?")
+        val s = ai.alal.app.voice.SpeechPlan.plan("This is the first sentence, with a comma. Here is the second one! And a third?")
         assertEquals(3, s.size)
-        assertTrue(s[0].endsWith("comma."))
+        assertTrue(s[0].text.endsWith("comma."))
     }
 }

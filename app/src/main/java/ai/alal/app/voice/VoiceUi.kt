@@ -51,23 +51,37 @@ fun rememberVoice(): VoiceController {
 }
 
 /**
- * Speaks each assistant reply once, after it finished generating, when auto-read is on.
- * Only the final answer text is read: status/tool text is replaced during generation and the
- * model's thinking is a separate field, so neither reaches the speaker.
+ * Reads each assistant reply aloud while it is being written, when auto-read is on: speech
+ * starts after the first sentence instead of after the last one.
+ * Only the final answer text is read: tool status lines are skipped and the model's
+ * thinking is a separate field, so neither reaches the speaker.
  */
 @Composable
-fun VoiceAutoRead(messages: List<ChatMessage>, voice: VoiceController) {
+fun VoiceAutoRead(messages: List<ChatMessage>, voice: VoiceController, enabled: Boolean = true) {
     val autoRead by voice.prefs.autoRead.collectAsState()
     val last = messages.lastOrNull()
+    var streamingId by remember { mutableStateOf<String?>(null) }
     var generatingId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(last?.id, last?.isGenerating) {
+    LaunchedEffect(last?.id, last?.isGenerating, last?.text, autoRead, enabled) {
         if (last == null || last.isUser) return@LaunchedEffect
+        val text = if (last.text == ai.alal.app.mcp.ChatToolLoop.STATUS) "" else PhoneActionParser.strip(last.text)
         if (last.isGenerating) {
             generatingId = last.id
-        } else if (generatingId == last.id) {
+            if (!autoRead || !enabled) return@LaunchedEffect
+            if (streamingId != last.id) {
+                if (text.isBlank()) return@LaunchedEffect
+                if (!voice.beginReply(last.id)) return@LaunchedEffect
+                streamingId = last.id
+            }
+            voice.output.feed(last.id, text)
+        } else if (streamingId == last.id) {
+            streamingId = null
             generatingId = null
-            val text = PhoneActionParser.strip(last.text)
-            if (autoRead && text.isNotBlank()) voice.speak(last.id, text)
+            voice.output.endStream(last.id, text)
+        } else if (generatingId == last.id) {
+            // The answer arrived in one piece at the end (nothing to stream): read it now.
+            generatingId = null
+            if (autoRead && enabled && text.isNotBlank()) voice.speak(last.id, text)
         }
     }
 }
