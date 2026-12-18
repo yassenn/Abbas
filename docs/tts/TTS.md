@@ -92,7 +92,7 @@ Piper voices with clean dataset licences: ljspeech, kristin, norman (public doma
 |---|---|---|---|
 | Moonshine tiny en int8 (https://github.com/moonshine-ai/moonshine) | MIT (English) | sherpa-onnx-moonshine-tiny-en-int8 107,600,538 | RTF 0.032, 1 thread, hardware not stated |
 | Whisper tiny.en (https://github.com/openai/whisper) | MIT | sherpa-onnx-whisper-tiny.en 118,071,777 | RTF 0.39, RPi4 4 threads |
-| Streaming zipformer en 20M (https://github.com/k2-fsa/icefall) | Apache-2.0 code; weights not stated | ...-en-20M-2023-02-17-mobile 107,569,151 | RTF 0.038 int8, hardware not stated |
+| Streaming zipformer en 20M (https://github.com/k2-fsa/icefall) | Apache-2.0 (pack README and model card) | ...-en-20M-2023-02-17-mobile 107,569,151 | RTF 0.038 int8, hardware not stated |
 | Silero VAD (https://github.com/snakers4/silero-vad) | MIT | silero_vad.onnx 643,854 | — |
 | TEN VAD | Apache-2.0 + non-compete clause | ten-vad.onnx 332,211 | avoid |
 
@@ -100,4 +100,42 @@ Piper voices with clean dataset licences: ljspeech, kristin, norman (public doma
 
 - Low-end default: Piper medium with a clean licence, replacing lessac and alan (v1.6.62).
 - Text normalisation, pauses and first-sentence streaming are engine-independent (v1.6.62).
-- Conversation mode: see the section added with it.
+- Conversation mode: shipped in v1.6.63, see below.
+
+## Voice conversation (v1.6.63)
+
+The wave button in the chat top bar opens a hands-free conversation over the current chat.
+What is said is sent as an ordinary message and the reply is read aloud sentence by sentence
+while it is written, so the transcript is the chat itself. Nothing new goes over the network
+at run time; the only download is the speech model, through the same checksum-verified
+downloader as voice packs.
+
+| Part | What | Licence | Where it comes from |
+|---|---|---|---|
+| Speech to text | sherpa-onnx streaming Zipformer, English, 20M, int8 encoder and joiner | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile.tar.bz2 (107,569,151 bytes, sha256 753a5362…e40fd), downloaded on first use; about 36 MB kept after the unused files are removed |
+| Voice detection | Silero VAD | MIT | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx (643,854 bytes, sha256 9e2449e1…1fd6), bundled in `app/src/main/assets/vad/` |
+| Runtime | sherpa-onnx 1.12.21 (already used for the voices) | Apache-2.0 | vendored AAR |
+
+How a turn works (`voice/conversation/`):
+
+- `ConversationMachine` holds the turn-taking rules as a pure function: Listening, Thinking,
+  Speaking, plus muted and paused. It is unit-tested without audio.
+- `ConversationSession` runs the microphone. While it is the person's turn the recognizer
+  runs and a one-second pause ends the turn. While Alal thinks or speaks the recognizer is
+  off (it would compete with the language model for the CPU) and only the voice detector
+  runs, watching for the person cutting in.
+- Cutting in: speaking for 250 ms with a headset, 450 ms on the loudspeaker, or tapping the
+  circle, stops the voice and the generation. The last 1.2 s of audio is kept, so the first
+  words of the interruption are recognised too.
+- On the loudspeaker, cutting in by voice needs the phone's echo canceller. Where there is
+  none, only the tap works. A setting turns voice cut-in off for phones whose echo canceller
+  lets Alal hear itself.
+- Mute releases the microphone. So do a phone call or another app taking the sound, and the
+  screen going off or the app leaving the foreground; the screen is kept awake while the
+  conversation is open. There is no background microphone service, on purpose.
+- Pulling out headphones stops the reply instead of continuing on the loudspeaker.
+- Audio is never written to storage and neither audio nor text is logged.
+
+Limits: English only (the recognizer writes plain words without punctuation); the phone's
+own microphone is used even when a Bluetooth headset is connected; replies are spoken
+through the normal media route.

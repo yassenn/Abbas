@@ -62,6 +62,7 @@ import ai.alal.app.voice.SpeechInputState
 import ai.alal.app.voice.SpeechText
 import ai.alal.app.voice.TtsAvailability
 import ai.alal.app.voice.VoiceAutoRead
+import ai.alal.app.voice.conversation.ConversationScreen
 import ai.alal.app.voice.VoiceController
 import ai.alal.app.voice.rememberVoice
 
@@ -94,6 +95,7 @@ fun ChatScreen(viewModel: ChatViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val voice = rememberVoice()
+    var showConversation by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -392,6 +394,11 @@ fun ChatScreen(viewModel: ChatViewModel) {
                             }
                         },
                         actions = {
+                            if (uiState is ChatUiState.Ready) {
+                                IconButton(onClick = { showConversation = true }) {
+                                    Icon(Icons.Outlined.GraphicEq, contentDescription = "Start voice conversation")
+                                }
+                            }
                             IconButton(onClick = { viewModel.newChat() }) {
                                 Icon(Icons.Outlined.Add, contentDescription = "New Chat")
                             }
@@ -732,7 +739,16 @@ fun ChatScreen(viewModel: ChatViewModel) {
                             val messages by viewModel.messages.collectAsState()
                             val actionStates by viewModel.actionStates.collectAsState()
                             CompositionLocalProvider(LocalVoice provides voice) {
-                            VoiceAutoRead(messages, voice)
+                            VoiceAutoRead(messages, voice, force = showConversation)
+                            if (showConversation) {
+                                ConversationScreen(
+                                    messages = messages,
+                                    voice = voice,
+                                    onSend = viewModel::sendMessage,
+                                    onStopGeneration = viewModel::stopGeneration,
+                                    onClose = { showConversation = false },
+                                )
+                            }
                             MessageList(
                                 messages = messages,
                                 onRegenerate = { viewModel.regenerate() },

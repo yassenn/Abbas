@@ -600,6 +600,7 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
                 Text(SpeechInput.UNSUPPORTED_MESSAGE, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             }
         }
+        ConversationSettingsSection(voice)
         SettingsSection("Read aloud") {
             SettingsToggleRow(
                 "Read replies aloud", "Speak each reply as it is written",

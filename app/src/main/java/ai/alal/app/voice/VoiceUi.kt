@@ -57,8 +57,9 @@ fun rememberVoice(): VoiceController {
  * thinking is a separate field, so neither reaches the speaker.
  */
 @Composable
-fun VoiceAutoRead(messages: List<ChatMessage>, voice: VoiceController, enabled: Boolean = true) {
-    val autoRead by voice.prefs.autoRead.collectAsState()
+fun VoiceAutoRead(messages: List<ChatMessage>, voice: VoiceController, enabled: Boolean = true, force: Boolean = false) {
+    // [force]: a voice conversation reads every reply, whatever the setting says.
+    val autoRead = voice.prefs.autoRead.collectAsState().value || force
     val last = messages.lastOrNull()
     var streamingId by remember { mutableStateOf<String?>(null) }
     var generatingId by remember { mutableStateOf<String?>(null) }
@@ -81,10 +82,13 @@ fun VoiceAutoRead(messages: List<ChatMessage>, voice: VoiceController, enabled: 
         } else if (generatingId == last.id) {
             // The answer arrived in one piece at the end (nothing to stream): read it now.
             generatingId = null
-            if (autoRead && enabled && text.isNotBlank()) voice.speak(last.id, text)
+            // A reply that was stopped is not read out after the fact.
+            if (autoRead && enabled && text.isNotBlank() && !last.text.endsWith(INTERRUPTED)) voice.speak(last.id, text)
         }
     }
 }
+
+private const val INTERRUPTED = "[Interrupted]"
 
 @Composable
 fun MicButton(isListening: Boolean, onClick: () -> Unit) {
