@@ -19,11 +19,20 @@ import java.time.ZoneId
 /** Thrown by tools/arg parsing for invalid arguments; becomes JSON-RPC error -32602. */
 class McpArgException(message: String) : IllegalArgumentException(message)
 
+/** What a tool may do to user data or device state. Anything above [READ] is gated by user approval. */
+enum class ToolRisk { READ, WRITE, DESTRUCTIVE }
+
 interface McpTool {
     val name: String
     val description: String
     /** JSON Schema (object) describing the accepted arguments. */
     val inputSchema: JSONObject
+
+    /** Defaults to read-only so existing lookup tools need no changes. */
+    val risk: ToolRisk get() = ToolRisk.READ
+
+    /** The agent runtime pauses for the user before running this tool. Always true for non-read tools. */
+    val requiresApproval: Boolean get() = risk != ToolRisk.READ
 
     /** Returns plain text for the model. May throw [McpArgException] for bad arguments. */
     suspend fun call(args: JSONObject): String

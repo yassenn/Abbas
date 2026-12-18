@@ -89,6 +89,7 @@ fun ChatScreen(viewModel: ChatViewModel) {
     var showDocumentPicker by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showGenerationSettings by remember { mutableStateOf(false) }
+    var showAgentTasks by rememberSaveable { mutableStateOf(false) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -192,6 +193,10 @@ fun ChatScreen(viewModel: ChatViewModel) {
             },
             onClearChats = { showClearChats = true }
         )
+    }
+
+    if (showAgentTasks) {
+        AgentTaskScreen(onClose = { showAgentTasks = false })
     }
 
     ModalNavigationDrawer(
@@ -346,6 +351,16 @@ fun ChatScreen(viewModel: ChatViewModel) {
                 
                 Divider(modifier = Modifier.padding(vertical = 8.dp), color = Color.Gray.copy(alpha = 0.1f))
 
+                NavigationDrawerItem(
+                    label = { Text("Agent Tasks") },
+                    selected = false,
+                    onClick = {
+                        showAgentTasks = true
+                        scope.launch { drawerState.close() }
+                    },
+                    icon = { Icon(Icons.Outlined.PlayArrow, contentDescription = null) },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                )
                 NavigationDrawerItem(
                     label = { Text("Settings") },
                     selected = false,
