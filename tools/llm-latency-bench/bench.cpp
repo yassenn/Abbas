@@ -51,13 +51,14 @@ struct Options {
     std::string model;
     int  turns = 6, user_words = 40, system_words = 120, gen_tokens = 48;
     int  n_ctx = 4096, threads = 4, threads_batch = 0, batch = 512;
-    bool thinking = false, json = false;
+    bool thinking = false, warm = false;
 };
 
 struct TurnResult {
     alal::SubmitStats stats;
     double ttft_ms = 0, gen_ms = 0;
     int    gen_tokens = 0;
+    std::string answer; // synthetic conversation only; compared between passes, never printed
 };
 
 static std::vector<TurnResult> run(const Options & o, bool reuse) {
@@ -67,6 +68,13 @@ static std::vector<TurnResult> run(const Options & o, bool reuse) {
     alal::set_sampler(0.0f, 1.0f, 1); // greedy: both passes see the same conversation
     std::vector<std::pair<std::string, std::string>> msgs;
     msgs.emplace_back("system", "You are a concise assistant. Background notes: " + filler(o.system_words, 0));
+    if (o.warm && reuse) {
+        // What the app does right after loading a model: read the system prompt ahead of
+        // the first question. Not timed: it happens before the user has typed anything.
+        auto warm = msgs;
+        warm.emplace_back("user", "Hi");
+        if (alal::submit(warm, 1, o.thinking) != 0) { fprintf(stderr, "warm-up failed\n"); exit(2); }
+    }
     for (int t = 0; t < o.turns; t++) {
         msgs.emplace_back("user", "Question " + std::to_string(t + 1) + ": " + filler(o.user_words, t + 1) +
                                       "Reply in two short sentences.");
@@ -88,6 +96,7 @@ static std::vector<TurnResult> run(const Options & o, bool reuse) {
         }
         r.gen_ms = ms(g0, Clock::now());
         if (first) r.ttft_ms = ms(t0, Clock::now());
+        r.answer = answer;
         results.push_back(r);
         if (answer.empty()) answer = "Understood.";
         msgs.emplace_back("assistant", answer);
@@ -124,10 +133,11 @@ int main(int argc, char ** argv) {
         else if (!strcmp(argv[i], "--threads-batch")) o.threads_batch = atoi(next());
         else if (!strcmp(argv[i], "--batch")) o.batch = atoi(next());
         else if (!strcmp(argv[i], "--thinking")) o.thinking = true;
+        else if (!strcmp(argv[i], "--warm")) o.warm = true;
         else {
             fprintf(stderr,
                     "usage: %s --model file.gguf [--turns 6] [--user-words 40] [--system-words 120]\n"
-                    "          [--gen-tokens 48] [--ctx 4096] [--threads 4] [--threads-batch N] [--batch 512] [--thinking]\n",
+                    "          [--gen-tokens 48] [--ctx 4096] [--threads 4] [--threads-batch N] [--batch 512] [--thinking] [--warm]\n",
                     argv[0]);
             return 1;
         }
@@ -152,7 +162,10 @@ int main(int argc, char ** argv) {
     const auto cold = run(o, false);
     print_table("Prefix reuse OFF (whole conversation re-evaluated every turn)", cold);
     const auto warm = run(o, true);
-    print_table("Prefix reuse ON", warm);
+    print_table(o.warm ? "Prefix reuse ON, system prompt read ahead" : "Prefix reuse ON", warm);
+    if (!warm.empty() && warm.back().stats.snapshot_bytes > 0) {
+        printf("State snapshots held: %.1f MB\n", warm.back().stats.snapshot_bytes / (1024.0 * 1024.0));
+    }
 
     double a = 0, b = 0;
     for (size_t i = 1; i < cold.size(); i++) { a += cold[i].ttft_ms; b += warm[i].ttft_ms; }
@@ -160,6 +173,11 @@ int main(int argc, char ** argv) {
         printf("\nFollow-up turns (2..%zu): time to first token %.0f ms -> %.0f ms (%.1fx faster)\n", cold.size(),
                a / (cold.size() - 1), b / (warm.size() - 1), a / b);
     }
+    // Greedy sampling, so the two passes can be compared. A reused cache evaluates the
+    // prompt in different batches, which changes rounding: a few turns may differ in wording.
+    size_t same = 0;
+    for (size_t i = 0; i < cold.size(); i++) same += cold[i].answer == warm[i].answer ? 1 : 0;
+    printf("Answers identical with and without reuse: %zu of %zu turns\n", same, cold.size());
     alal::backend_free();
     return 0;
 }

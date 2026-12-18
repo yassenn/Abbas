@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <exception>
+#include <stdexcept>
 
 #include "chat.h"
 #include "common.h"
@@ -38,15 +40,33 @@ static llama_pos         g_stop_pos    = 0;
 static llama_tokens g_kv_tokens;
 static bool         g_prefix_reuse = true;
 
+// Models with a recurrent state (hybrid architectures such as Qwen3.5 and LFM2.5) cannot
+// drop the tail of their memory: the state for earlier positions is gone. For them a
+// snapshot of the recurrent state is kept at the end of the last user turn, the point the
+// next prompt still shares, and restored instead of re-reading the whole conversation.
+static bool g_needs_checkpoint = false;
+
+struct Checkpoint {
+    size_t               pos = 0; // tokens evaluated when it was taken; 0 = none
+    std::vector<uint8_t> data;
+    void drop() { pos = 0; data.clear(); }
+};
+// Two snapshots: after the system turn (shared by every prompt until the system text
+// changes, so a new chat or a regenerated answer starts from it) and after the last user
+// turn (shared by the next follow-up).
+static Checkpoint g_cp_base;
+static Checkpoint g_cp_tail;
+
 static SubmitStats g_stats;
 
 // Reasoning delimiters declared by the loaded model's chat template.
 static bool                     g_supports_thinking = false;
 static std::string              g_think_start;
 static std::vector<std::string> g_think_ends;
-// Whether the next generation may emit a reasoning trace. When false the template's
-// opened reasoning block is closed immediately so the model answers directly.
-static bool g_enable_thinking = true;
+// Appended to the generation prompt when thinking is off, for templates that ignore the
+// enable_thinking flag: it closes the reasoning block so the model answers directly.
+// Empty when the template honours the flag itself (or has no reasoning block).
+static std::string g_thinking_off_suffix;
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -55,24 +75,58 @@ static double ms_since(int64_t t0_us) { return (double) (llama_time_us() - t0_us
 static void kv_clear() {
     if (g_context) llama_memory_clear(llama_get_memory(g_context), false);
     g_kv_tokens.clear();
+    g_cp_base.drop();
+    g_cp_tail.drop();
 }
 
-// Drop everything in the KV cache from position [n_keep] on. Falls back to a full clear
-// for memory types that cannot remove a partial range.
-static void kv_truncate(size_t n_keep) {
-    if (n_keep >= g_kv_tokens.size()) return;
-    if (n_keep == 0 || !llama_memory_seq_rm(llama_get_memory(g_context), 0, (llama_pos) n_keep, -1)) {
-        kv_clear();
+// Remember the recurrent state as it is now (after g_kv_tokens.size() tokens).
+static void checkpoint_take(Checkpoint & cp) {
+    cp.drop();
+    const llama_state_seq_flags flags = LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY;
+    const size_t                size  = llama_state_seq_get_size_ext(g_context, 0, flags);
+    if (size == 0 || g_kv_tokens.empty()) return;
+    cp.data.resize(size);
+    if (llama_state_seq_get_data_ext(g_context, cp.data.data(), size, 0, flags) != size) {
+        cp.drop();
         return;
     }
-    g_kv_tokens.resize(n_keep);
+    cp.pos = g_kv_tokens.size();
 }
 
-// Evaluate tokens[from..] at the positions that follow the KV cache, in batches. The
-// last token asks for logits so sampling can start. Returns 0 on success.
-static int decode_from(const llama_tokens & tokens, size_t from) {
-    for (size_t i = from; i < tokens.size(); i += (size_t) g_n_batch) {
-        const size_t cur = std::min(tokens.size() - i, (size_t) g_n_batch);
+// Go back to a snapshot: restore the recurrent state, then drop what came after it.
+static bool checkpoint_restore(const Checkpoint & cp) {
+    if (cp.pos == 0 || cp.pos > g_kv_tokens.size()) return false;
+    const llama_state_seq_flags flags = LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY;
+    if (llama_state_seq_set_data_ext(g_context, cp.data.data(), cp.data.size(), 0, flags) == 0) return false;
+    if (cp.pos < g_kv_tokens.size() && !llama_memory_seq_rm(llama_get_memory(g_context), 0, (llama_pos) cp.pos, -1)) {
+        return false;
+    }
+    g_kv_tokens.resize(cp.pos);
+    return true;
+}
+
+// Keep at most the first [n_keep] tokens of the KV cache. Memory that cannot drop a
+// partial range goes back to the latest snapshot inside the kept part, and is cleared
+// when there is none.
+static void kv_truncate(size_t n_keep) {
+    if (n_keep >= g_kv_tokens.size()) return;
+    if (g_cp_tail.pos > n_keep) g_cp_tail.drop();
+    if (g_cp_base.pos > n_keep) g_cp_base.drop();
+    if (n_keep > 0 && llama_memory_seq_rm(llama_get_memory(g_context), 0, (llama_pos) n_keep, -1)) {
+        g_kv_tokens.resize(n_keep);
+        return;
+    }
+    if (n_keep > 0 && checkpoint_restore(g_cp_tail)) return;
+    g_cp_tail.drop();
+    if (n_keep > 0 && checkpoint_restore(g_cp_base)) return;
+    kv_clear();
+}
+
+// Evaluate tokens[from..to) at the positions that follow the KV cache, in batches. The
+// last token of the prompt asks for logits so sampling can start. Returns 0 on success.
+static int decode_range(const llama_tokens & tokens, size_t from, size_t to) {
+    for (size_t i = from; i < to; i += (size_t) g_n_batch) {
+        const size_t cur = std::min(to - i, (size_t) g_n_batch);
         common_batch_clear(g_batch);
         for (size_t j = 0; j < cur; j++) {
             const bool want_logit = (i + j == tokens.size() - 1);
@@ -83,7 +137,7 @@ static int decode_from(const llama_tokens & tokens, size_t from) {
             // cache again holds exactly g_kv_tokens.
             const size_t good = g_kv_tokens.size();
             if (good == 0 || !llama_memory_seq_rm(llama_get_memory(g_context), 0, (llama_pos) good, -1)) {
-                kv_clear();
+                if (!checkpoint_restore(g_cp_tail) && !checkpoint_restore(g_cp_base)) kv_clear();
             }
             return 1;
         }
@@ -92,18 +146,18 @@ static int decode_from(const llama_tokens & tokens, size_t from) {
     return 0;
 }
 
-// Marker that closes the reasoning block, derived from the template's opening tag.
-// The template's thinking_end_tags can carry an empty first entry (Qwen3.5 reports
-// ends=["", "<tool_call>"]), so blindly appending front() is a no-op and the model
-// keeps reasoning. Derive the real close from the open tag ("<x>" -> "</x>") and
-// only fall back to the first non-empty end tag.
+// Marker that closes the reasoning block. A plain XML-style opening tag ("<think>") is
+// mirrored ("</think>"): the template's own end tags can carry an empty first entry or a
+// tool-call tag (Qwen3.5 reports ends=["", "<tool_call>"]). Any other opening marker
+// (Gemma 4 uses "<|channel>") cannot be mirrored, so the template's end tag is used.
 static std::string thinking_close_tag() {
     const std::string & s = g_think_start;
     if (s.size() >= 3 && s.front() == '<' && s.back() == '>') {
-        std::string inner = s.substr(1, s.size() - 2);
-        if (!inner.empty() && inner.front() != '/') {
-            return "</" + inner + ">";
-        }
+        const std::string inner = s.substr(1, s.size() - 2);
+        const bool plain = std::all_of(inner.begin(), inner.end(), [](unsigned char c) {
+            return std::isalnum(c) || c == '_' || c == '-';
+        });
+        if (plain) return "</" + inner + ">";
     }
     for (const auto & t : g_think_ends) {
         if (!t.empty()) return t;
@@ -111,26 +165,72 @@ static std::string thinking_close_tag() {
     return "";
 }
 
-// Format `content` for `role` and append it to [history].
-// `add_ass` (the assistant generation prompt) must be true ONLY for the final
-// user turn — the turn we generate from. Passing it for every user turn makes
-// each mid-history user message open a spurious assistant turn, so the model
-// sees a malformed conversation and answers poorly.
-static std::string chat_format_and_add(std::vector<common_chat_msg> & history, const std::string & role,
-                                       const std::string & content, bool add_ass) {
-    common_chat_msg msg;
-    msg.role    = role;
-    msg.content = content;
-    std::string formatted = common_chat_format_single(g_chat_templates.get(), history, msg, add_ass, false);
-    // Thinking disabled: the template already opened a reasoning block in the
-    // generation prompt, so close it straight away (empty trace) and the model
-    // answers directly — the "search engine" behaviour.
-    if (add_ass && !g_enable_thinking && g_supports_thinking) {
-        const std::string close = thinking_close_tag();
-        if (!close.empty()) formatted += close;
+// Strict templates raise on conversations they do not expect (a system turn, two turns of
+// the same role in a row, a leading assistant turn). This rewrites the conversation into
+// the one shape every template accepts: user/assistant alternating, starting with user,
+// with the system text folded into the first user turn.
+static std::vector<common_chat_msg> relax_roles(const std::vector<common_chat_msg> & in) {
+    std::vector<common_chat_msg> out;
+    std::string                  system;
+    for (const auto & m : in) {
+        if (m.role == "system") {
+            if (!system.empty()) system += "\n\n";
+            system += m.content;
+            continue;
+        }
+        if (out.empty() && m.role != "user") continue; // nothing to answer yet
+        if (!out.empty() && out.back().role == m.role) {
+            out.back().content += "\n\n" + m.content;
+            continue;
+        }
+        out.push_back(m);
     }
-    history.push_back(msg);
-    return formatted;
+    if (!system.empty()) {
+        if (out.empty()) {
+            common_chat_msg m;
+            m.role    = "user";
+            m.content = system;
+            out.push_back(m);
+        } else {
+            out.front().content = system + "\n\n" + out.front().content;
+        }
+    }
+    return out;
+}
+
+static std::string apply_template(const std::vector<common_chat_msg> & msgs, bool add_ass, bool enable_thinking,
+                                  bool use_jinja) {
+    common_chat_templates_inputs inputs;
+    inputs.messages              = msgs;
+    inputs.add_generation_prompt = add_ass;
+    inputs.use_jinja             = use_jinja;
+    inputs.enable_thinking       = enable_thinking;
+    return common_chat_templates_apply(g_chat_templates.get(), inputs).prompt;
+}
+
+// Render the whole conversation in one pass with the model's own (Jinja) chat template.
+// The old per-message path used llama.cpp's built-in list of known template families,
+// which rejects any model outside it (Gemma 4) and re-rendered the history once per turn.
+// Order: the model's template as is; the same with relaxed roles; the built-in families.
+// Throws only when none of them can render the conversation.
+static std::string render_prompt(const std::vector<common_chat_msg> & msgs, bool add_ass, bool enable_thinking) {
+    std::string out;
+    std::string first_error;
+    bool        done = false;
+    for (int step = 0; step < 4 && !done; step++) {
+        const bool jinja   = step < 2;
+        const bool relaxed = (step % 2) == 1;
+        try {
+            out  = apply_template(relaxed ? relax_roles(msgs) : msgs, add_ass, enable_thinking, jinja);
+            done = !out.empty();
+            if (done && step > 0) LOGw("Chat template fallback %d used", step);
+        } catch (const std::exception & e) {
+            if (first_error.empty()) first_error = e.what();
+        }
+    }
+    if (!done) throw std::runtime_error(first_error.empty() ? "empty prompt" : first_error);
+    if (add_ass && !enable_thinking) out += g_thinking_off_suffix;
+    return out;
 }
 
 static void free_all() {
@@ -138,12 +238,15 @@ static void free_all() {
     g_generating      = false;
     g_stop_pos        = 0;
     g_kv_tokens.clear();
+    g_cp_base.drop();
+    g_cp_tail.drop();
+    g_needs_checkpoint = false;
     if (g_sampler) { common_sampler_free(g_sampler); g_sampler = nullptr; }
     g_chat_templates.reset();
     g_supports_thinking = false;
     g_think_start.clear();
     g_think_ends.clear();
-    g_enable_thinking = true;
+    g_thinking_off_suffix.clear();
     if (g_batch_ready) { llama_batch_free(g_batch); g_batch_ready = false; }
     if (g_context) { llama_free(g_context); g_context = nullptr; }
     if (g_model)   { llama_model_free(g_model); g_model = nullptr; }
@@ -201,6 +304,9 @@ int create_context(int n_ctx_req, int n_threads_req, int n_threads_batch_req, in
     if (g_batch_ready) { llama_batch_free(g_batch); g_batch_ready = false; }
     if (g_context) { llama_free(g_context); g_context = nullptr; }
     g_kv_tokens.clear();
+    g_cp_base.drop();
+    g_cp_tail.drop();
+    g_needs_checkpoint = llama_model_is_hybrid(g_model) || llama_model_is_recurrent(g_model);
 
     g_context = llama_init_from_model(g_model, cparams);
     if (!g_context) {
@@ -213,7 +319,15 @@ int create_context(int n_ctx_req, int n_threads_req, int n_threads_batch_req, in
     g_n_batch     = n_batch;
     try {
         g_chat_templates = common_chat_templates_init(g_model, "");
-
+    } catch (const std::exception & e) {
+        LOGe("Chat template setup failed: %s", e.what());
+        return 3;
+    }
+    g_supports_thinking = false;
+    g_think_start.clear();
+    g_think_ends.clear();
+    g_thinking_off_suffix.clear();
+    try {
         // Ask the model's own chat template how it frames reasoning, so the app knows
         // the exact opening/closing markers instead of guessing a tag family.
         common_chat_templates_inputs tinputs;
@@ -222,18 +336,26 @@ int create_context(int n_ctx_req, int n_threads_req, int n_threads_batch_req, in
         probe.content = "hi";
         tinputs.messages.push_back(probe);
         tinputs.add_generation_prompt = true;
-        common_chat_params tp = common_chat_templates_apply(g_chat_templates.get(), tinputs);
+        tinputs.enable_thinking       = true;
+        const common_chat_params on = common_chat_templates_apply(g_chat_templates.get(), tinputs);
 
-        g_supports_thinking = tp.supports_thinking;
-        g_think_start       = tp.thinking_start_tag;
-        g_think_ends        = tp.thinking_end_tags;
+        g_supports_thinking = on.supports_thinking;
+        g_think_start       = on.thinking_start_tag;
+        g_think_ends        = on.thinking_end_tags;
 
-        LOGi("Chat template reasoning: supports_thinking=%d start='%s' ends=%zu",
-             (int) g_supports_thinking, g_think_start.c_str(), g_think_ends.size());
+        if (g_supports_thinking) {
+            // A template that honours enable_thinking renders a different generation
+            // prompt when it is off. One that ignores it needs the block closed by hand.
+            tinputs.enable_thinking      = false;
+            const common_chat_params off = common_chat_templates_apply(g_chat_templates.get(), tinputs);
+            if (off.prompt == on.prompt) g_thinking_off_suffix = thinking_close_tag();
+        }
+        LOGi("Chat template reasoning: supports_thinking=%d start='%s' ends=%zu honours_flag=%d",
+             (int) g_supports_thinking, g_think_start.c_str(), g_think_ends.size(),
+             (int) g_thinking_off_suffix.empty());
     } catch (const std::exception & e) {
-        // A strict or broken chat template (custom GGUFs) must not abort the process.
-        LOGe("Chat template setup failed: %s", e.what());
-        return 3;
+        // Reasoning markers are optional: a template the analyser cannot read still chats.
+        LOGw("Chat template reasoning probe failed: %s", e.what());
     }
 
     set_sampler(0.7f, 0.9f, -1);
@@ -269,7 +391,6 @@ int submit(std::vector<std::pair<std::string, std::string>> msgs, int max_tokens
     g_stats = SubmitStats();
     if (!g_context) { LOGe("No context"); return 1; }
 
-    g_enable_thinking = enable_thinking;
     g_generating      = false;
     g_stop_pos        = 0;
     // A Stop only ends the generation it was pressed for.
@@ -288,31 +409,32 @@ int submit(std::vector<std::pair<std::string, std::string>> msgs, int max_tokens
     // nothing to generate into.
     const int  reserve     = std::min(max_tokens, std::max(64, n_ctx / 8));
     const int  budget      = n_ctx - OVERFLOW_HEADROOM - reserve;
-    const bool add_special = g_chat_templates && common_chat_templates_was_explicit(g_chat_templates.get());
 
     // Render and tokenize the kept turns: an optional leading system turn plus
-    // msgs[start..]. Formatting depends on the turns before it, so the whole kept
-    // set is re-rendered whenever it changes.
+    // msgs[start..]. The whole kept set is rendered in one template pass.
     const int64_t t_render = llama_time_us();
     const size_t  first    = (msgs.size() > 1 && msgs[0].first == "system") ? 1 : 0;
     size_t        start    = first;
     llama_tokens  prompt;
+    // Only a final user turn opens an assistant turn to generate from.
+    const bool generate_from_last = msgs.back().first == "user";
+    std::vector<common_chat_msg> kept;
     try {
-        std::vector<common_chat_msg> history;
+        std::vector<common_chat_msg> & history = kept;
         for (int attempt = 0; attempt < 64; attempt++) {
             history.clear();
-            prompt.clear();
             for (size_t mi = 0; mi < msgs.size(); mi++) {
                 if (mi >= first && mi < start) continue;
-                const bool is_last = (mi == msgs.size() - 1);
-                // Only the final user turn opens an assistant turn to generate from.
-                const bool  generate_from_here = is_last && msgs[mi].first == "user";
-                std::string formatted = chat_format_and_add(history, msgs[mi].first, msgs[mi].second, generate_from_here);
-                // parse_special MUST be true: the rendered prompt contains the model's own
-                // control tokens (e.g. <|im_start|>/<|im_end|>).
-                llama_tokens piece = common_tokenize(g_context, formatted, add_special, /*parse_special=*/true);
-                prompt.insert(prompt.end(), piece.begin(), piece.end());
+                common_chat_msg m;
+                m.role    = msgs[mi].first;
+                m.content = msgs[mi].second;
+                history.push_back(std::move(m));
             }
+            const std::string rendered = render_prompt(history, generate_from_last, enable_thinking);
+            // parse_special MUST be true: the rendered prompt contains the model's own
+            // control tokens (e.g. <|im_start|>/<|im_end|>). add_special adds the BOS the
+            // vocabulary asks for; the template pass leaves it out to avoid a double BOS.
+            prompt = common_tokenize(g_context, rendered, /*add_special=*/true, /*parse_special=*/true);
             if ((int) prompt.size() <= budget) break;
 
             // Too long: forget the OLDEST turns first (never the turn being answered),
@@ -354,13 +476,52 @@ int submit(std::vector<std::pair<std::string, std::string>> msgs, int max_tokens
         while (n_keep < limit && g_kv_tokens[n_keep] == prompt[n_keep]) n_keep++;
     }
     if (n_keep == 0) kv_clear(); else kv_truncate(n_keep);
-    n_keep           = g_kv_tokens.size(); // 0 when the memory could not drop a partial range
+    n_keep           = g_kv_tokens.size(); // less than asked when the memory went back to its snapshot
     g_stats.n_reused = (int) n_keep;
 
+    // Snapshot positions for memory that cannot be truncated: the end of the system turn
+    // and the end of the conversation before the assistant turn is opened (where the next
+    // turn's prompt stops matching this one).
+    size_t base_end = 0, shared_end = 0;
+    if (g_needs_checkpoint && g_prefix_reuse) {
+        const auto shared_with = [&](const std::vector<common_chat_msg> & part) -> size_t {
+            try {
+                const llama_tokens t = common_tokenize(g_context, render_prompt(part, false, enable_thinking), true, true);
+                const size_t limit = std::min(t.size(), prompt.size() - 1);
+                size_t       n     = 0;
+                while (n < limit && t[n] == prompt[n]) n++;
+                return n;
+            } catch (const std::exception &) {
+                return 0;
+            }
+        };
+        if (generate_from_last) shared_end = shared_with(kept);
+        // The system turn ends where this prompt and "same system text, other question"
+        // part ways. Templates refuse a conversation that is only a system turn.
+        if (g_cp_base.pos == 0 && kept.size() > 1 && kept.front().role == "system") {
+            common_chat_msg other;
+            other.role    = "user";
+            other.content = "\x1f";
+            base_end      = shared_with({kept.front(), other});
+        }
+    }
+
     const int64_t t_prefill = llama_time_us();
-    const int     rc        = decode_from(prompt, n_keep);
+    int           rc        = 0;
+    size_t        at        = n_keep;
+    // Stop at each snapshot position on the way.
+    if (base_end > at) {
+        rc = decode_range(prompt, at, base_end);
+        if (rc == 0) { at = base_end; checkpoint_take(g_cp_base); }
+    }
+    if (rc == 0 && shared_end > at) {
+        rc = decode_range(prompt, at, shared_end);
+        if (rc == 0) { at = shared_end; checkpoint_take(g_cp_tail); }
+    }
+    if (rc == 0) rc = decode_range(prompt, at, prompt.size());
     g_stats.prefill_ms      = ms_since(t_prefill);
     g_stats.n_decoded       = (int) (g_kv_tokens.size() - n_keep);
+    g_stats.snapshot_bytes  = g_cp_base.data.size() + g_cp_tail.data.size();
     if (rc != 0) {
         // A Stop during prompt evaluation is a normal, empty generation. What was
         // evaluated stays cached, so re-sending the same question resumes from there.

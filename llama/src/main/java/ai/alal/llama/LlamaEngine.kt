@@ -176,17 +176,7 @@ class LlamaEngine(private val context: Context) {
     ): Flow<String> = flow {
         check(contextCreated) { "No context created" }
 
-        // Build JSON for JNI
-        val jsonArray = JSONArray()
-        for ((role, content) in messages) {
-            jsonArray.put(JSONObject().apply {
-                put("role", role)
-                put("content", content)
-            })
-        }
-        val jsonStr = JSONObject().apply {
-            put("messages", jsonArray)
-        }.toString()
+        val jsonStr = messagesJson(messages)
 
         Log.d(TAG, "Submitting ${messages.size} messages, maxTokens=$maxTokens, thinking=$enableThinking")
         val result = LlamaJni.submitMessages(jsonStr, maxTokens, enableThinking)
@@ -197,7 +187,7 @@ class LlamaEngine(private val context: Context) {
             throw RuntimeException(
                 when (result) {
                     3 -> "This message is too long for the model's context window. Shorten it or pick a larger context size."
-                    4 -> "This model's chat template rejected the conversation. Start a new chat or try another model."
+                    4 -> "This model's chat template could not format the conversation. Start a new chat or try another model."
                     else -> "Failed to submit messages (error code $result)"
                 }
             )
@@ -232,6 +222,27 @@ class LlamaEngine(private val context: Context) {
             emit(String(pending.toByteArray(), Charsets.UTF_8))
         }
         Log.d(TAG, "Generation complete")
+    }
+
+    /**
+     * Evaluate [messages] into the model's cache without generating anything. The next
+     * [chat] that starts with the same turns only has to read what is new. Returns false
+     * when the prompt could not be evaluated (nothing is thrown: warming is optional).
+     */
+    fun prefill(messages: List<Pair<String, String>>, enableThinking: Boolean): Boolean {
+        if (!contextCreated) return false
+        return LlamaJni.submitMessages(messagesJson(messages), 1, enableThinking) == 0
+    }
+
+    private fun messagesJson(messages: List<Pair<String, String>>): String {
+        val jsonArray = JSONArray()
+        for ((role, content) in messages) {
+            jsonArray.put(JSONObject().apply {
+                put("role", role)
+                put("content", content)
+            })
+        }
+        return JSONObject().apply { put("messages", jsonArray) }.toString()
     }
 
     /**

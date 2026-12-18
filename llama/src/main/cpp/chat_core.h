@@ -21,6 +21,7 @@ struct SubmitStats {
     int    dropped_turns = 0; // oldest turns dropped to fit the context
     double render_ms     = 0; // chat template rendering + tokenization
     double prefill_ms    = 0; // prompt evaluation (llama_decode over the new tokens)
+    size_t snapshot_bytes = 0; // recurrent-state snapshots held (models that cannot truncate)
 };
 
 struct ThinkingInfo {
@@ -48,8 +49,9 @@ void reset_chat();
 // Used by the benchmark to measure what prefix reuse saves.
 void set_prefix_reuse(bool enabled);
 
-// Render [msgs] (role, content) with the model's chat template and evaluate it, reusing
-// the longest token prefix still in the KV cache from the previous turn.
+// Render [msgs] (role, content) with the model's own chat template and evaluate it, reusing
+// the longest token prefix still in the KV cache from the previous turn. Calling it and
+// never calling next_token() only warms the cache (used to pre-read the system prompt).
 // 0 = ok (also when stopped during evaluation), 1 = no context, 2 = no messages,
 // 3 = does not fit the context, 4 = template rejected the conversation, 5 = decode failed.
 int submit(std::vector<std::pair<std::string, std::string>> msgs, int max_tokens, bool enable_thinking);
