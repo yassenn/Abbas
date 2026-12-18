@@ -1,5 +1,7 @@
 package ai.alal.app.repository
 
+import ai.alal.app.core.NativeCore
+import ai.alal.app.core.RustCore
 import kotlin.math.ln
 
 /**
@@ -11,6 +13,14 @@ object TextChunker {
     private val sentenceEnd = Regex("(?<=[.!?…])\\s+|\\n\\s*\\n")
 
     fun chunk(text: String, targetWords: Int = 180, overlapWords: Int = 30): List<String> {
+        if (targetWords > 0 && overlapWords >= 0) {
+            RustCore.call { NativeCore.chunk(text, targetWords, overlapWords) }?.let { return it.asList() }
+        }
+        return chunkKotlin(text, targetWords, overlapWords)
+    }
+
+    /** Reference implementation and fallback for the Rust core. */
+    internal fun chunkKotlin(text: String, targetWords: Int = 180, overlapWords: Int = 30): List<String> {
         val sentences = text.split(sentenceEnd)
             .map { it.replace(Regex("\\s+"), " ").trim() }
             .filter { it.isNotEmpty() }
@@ -83,6 +93,20 @@ object Bm25 {
      * score are dropped so weak, off-topic chunks don't pad the prompt.
      */
     fun <T> rank(query: String, docs: List<Doc<T>>, k: Int, relativeFloor: Double = 0.25): List<Hit<T>> {
+        if (k >= 0 && docs.isNotEmpty()) {
+            RustCore.call {
+                val texts = Array(docs.size) { docs[it].text }
+                val titles = if (docs.any { it.title.isNotEmpty() }) Array(docs.size) { docs[it].title } else null
+                NativeCore.bm25Rank(query, texts, titles, k, relativeFloor)
+            }?.let { flat ->
+                return List(flat.size / 2) { i -> Hit(docs[flat[2 * i].toInt()].key, flat[2 * i + 1]) }
+            }
+        }
+        return rankKotlin(query, docs, k, relativeFloor)
+    }
+
+    /** Reference implementation and fallback for the Rust core. */
+    internal fun <T> rankKotlin(query: String, docs: List<Doc<T>>, k: Int, relativeFloor: Double = 0.25): List<Hit<T>> {
         val q = terms(query).distinct()
         if (q.isEmpty() || docs.isEmpty()) return emptyList()
         val tokenized = docs.map { terms(it.text) + terms(it.title) }
