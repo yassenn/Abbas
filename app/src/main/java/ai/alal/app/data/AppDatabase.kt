@@ -16,9 +16,10 @@ import java.io.File
     entities = [
         DocumentEntity::class, ChunkEntity::class, MessageEntity::class, ChatSessionEntity::class,
         IngestedItemEntity::class, DigestEntity::class, TodoEntity::class, LocationPointEntity::class,
-        SummaryLinkEntity::class, SummaryPromptEntity::class, PersonalIndexEntity::class
+        SummaryLinkEntity::class, SummaryPromptEntity::class, PersonalIndexEntity::class,
+        AgentTaskEntity::class, AgentStepEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,6 +30,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun personalDao(): PersonalDao
 
     abstract fun personalIndexDao(): PersonalIndexDao
+
+    abstract fun agentDao(): AgentDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
@@ -124,6 +127,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v8 → v9: agent task runs and their step logs (additive; nothing existing is touched). */
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `agent_tasks` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goal` TEXT NOT NULL, " +
+                        "`status` TEXT NOT NULL, `approvalMode` INTEGER NOT NULL, `maxSteps` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `result` TEXT)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_agent_tasks_createdAt` ON `agent_tasks` (`createdAt`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `agent_steps` (" +
+                        "`taskId` INTEGER NOT NULL, `stepIndex` INTEGER NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`summary` TEXT NOT NULL, `toolName` TEXT, `argsJson` TEXT, `risk` TEXT, " +
+                        "`resultSnippet` TEXT, `status` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`taskId`, `stepIndex`))"
+                )
+            }
+        }
+
         /**
          * Ensures the on-disk DB is one SQLCipher can open with [passphrase].
          *
@@ -183,7 +206,7 @@ abstract class AppDatabase : RoomDatabase() {
                     DB_NAME
                 )
                     .openHelperFactory(factory)
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance
