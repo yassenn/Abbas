@@ -7,6 +7,10 @@ import androidx.lifecycle.viewModelScope
 import ai.alal.app.agent.AgentBusy
 import ai.alal.app.agent.AgentScheduler
 import ai.alal.app.agent.AgentToolbox
+import ai.alal.app.agent.AndroidScreenController
+import ai.alal.app.agent.ComputerUsePrefs
+import ai.alal.app.agent.ComputerUseService
+import ai.alal.app.agent.ComputerUseSession
 import ai.alal.app.agent.MemoryPrefs
 import ai.alal.app.agent.ScheduleMath
 import ai.alal.app.agent.SkillStore
@@ -27,6 +31,8 @@ import ai.alal.app.mcp.AgentStep
 import ai.alal.app.mcp.AgentStepStatus
 import ai.alal.app.mcp.AgentTurn
 import ai.alal.app.mcp.ApprovalDecision
+import ai.alal.app.mcp.ComputerTools
+import ai.alal.app.mcp.ComputerUsePolicy
 import ai.alal.app.mcp.McpArgException
 import ai.alal.app.mcp.McpToolRegistry
 import ai.alal.app.mcp.MemoryKind
@@ -70,6 +76,9 @@ data class AgentUiState(
 )
 
 /** Runs agent tasks on the shared local model and persists every step. Never logs task content. */
+/** An installed app as listed on the Computer use screen. */
+data class ComputerApp(val pkg: String, val label: String, val blocked: Boolean)
+
 class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = LlamaEngineManager.shared(app)
     private val db = AppDatabase.getInstance(app)
@@ -127,6 +136,55 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
                 "Could not open the file."
             }
         }
+    }
+
+    // ── Computer use ──────────────────────────────────────────────
+
+    private val computerPrefs by lazy { ComputerUsePrefs(getApplication()) }
+    private val _computerApps = MutableStateFlow<List<ComputerApp>>(emptyList())
+    val computerApps: StateFlow<List<ComputerApp>> = _computerApps.asStateFlow()
+    private val _computerAllowed = MutableStateFlow<Set<String>>(emptySet())
+    val computerAllowed: StateFlow<Set<String>> = _computerAllowed.asStateFlow()
+    private val _computerTrusted = MutableStateFlow<Set<String>>(emptySet())
+    val computerTrusted: StateFlow<Set<String>> = _computerTrusted.asStateFlow()
+    private val _computerServiceOn = MutableStateFlow(false)
+    val computerServiceOn: StateFlow<Boolean> = _computerServiceOn.asStateFlow()
+    private val _computerNotificationsOn = MutableStateFlow(true)
+    val computerNotificationsOn: StateFlow<Boolean> = _computerNotificationsOn.asStateFlow()
+
+    fun refreshComputerStatus() {
+        _computerServiceOn.value = ComputerUseService.instance != null
+        _computerNotificationsOn.value = androidx.core.app.NotificationManagerCompat.from(getApplication<Application>()).areNotificationsEnabled()
+    }
+
+    fun loadComputerUse() {
+        refreshComputerStatus()
+        viewModelScope.launch(Dispatchers.IO) {
+            _computerAllowed.value = computerPrefs.allowed
+            _computerTrusted.value = computerPrefs.trusted
+            _computerApps.value = AndroidScreenController(getApplication()).installed()
+                .map { ComputerApp(it.pkg, it.label, ComputerUsePolicy.blocked(it.pkg)) }
+        }
+    }
+
+    fun setComputerAllowed(pkg: String, on: Boolean) {
+        if (on && ComputerUsePolicy.blocked(pkg)) return
+        val next = if (on) _computerAllowed.value + pkg else _computerAllowed.value - pkg
+        _computerAllowed.value = next
+        // Removing an app also ends its trust.
+        val trust = _computerTrusted.value.intersect(next)
+        _computerTrusted.value = trust
+        viewModelScope.launch(Dispatchers.IO) {
+            computerPrefs.allowed = next
+            computerPrefs.trusted = trust
+        }
+    }
+
+    fun setComputerTrusted(pkg: String, on: Boolean) {
+        if (on && pkg !in _computerAllowed.value) return
+        val next = if (on) _computerTrusted.value + pkg else _computerTrusted.value - pkg
+        _computerTrusted.value = next
+        viewModelScope.launch(Dispatchers.IO) { computerPrefs.trusted = next }
     }
 
     // ── Memory ────────────────────────────────────────────────────
@@ -354,6 +412,8 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         val taskId = dao.insertTask(AgentTaskEntity(0, text, "RUNNING", cfg.approvalMode, cfg.maxSteps, now, now))
         var status = "FAILED"
         var answer: String? = null
+        ComputerUseSession.reset(getApplication())
+        ComputerUseSession.onStop = { stop() }
         try {
             val runtime = withContext(Dispatchers.IO) {
                 AgentRuntime(McpToolRegistry(AgentToolbox.tools(getApplication())), SkillStore.enabled(dao), subtasks = true)
@@ -368,6 +428,8 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             status = "FAILED"
         } finally {
+            ComputerUseSession.onStop = null
+            ComputerUseSession.end(getApplication())
             withContext(NonCancellable) {
                 val open = _state.value.steps.filter {
                     it.status == AgentStepStatus.RUNNING || it.status == AgentStepStatus.AWAITING_APPROVAL
@@ -442,9 +504,20 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
             val d = CompletableDeferred<ApprovalDecision>()
             approval = d
             _state.update { it.copy(pending = step) }
+            // A screen action is usually asked about while another app is in front: offer the
+            // decision on the session notification too.
+            val outside = step.toolName in ComputerTools.NAMES && ComputerUseSession.active
+            if (outside) {
+                ComputerUseSession.onDecision = { ok -> decide(if (ok) ApprovalDecision.Approve else ApprovalDecision.Reject) }
+                ComputerUseSession.ask(getApplication(), step.preview ?: "Run ${step.toolName}")
+            }
             try {
                 return d.await()
             } finally {
+                if (outside) {
+                    ComputerUseSession.onDecision = null
+                    ComputerUseSession.asked(getApplication())
+                }
                 approval = null
                 _state.update { it.copy(pending = null) }
             }

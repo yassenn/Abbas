@@ -6,6 +6,7 @@ import ai.alal.app.data.AppDatabase
 import ai.alal.app.mcp.AgentStep
 import ai.alal.app.mcp.AgentStepKind
 import ai.alal.app.mcp.AgentStepStatus
+import ai.alal.app.mcp.ComputerTools
 import ai.alal.app.mcp.McpTool
 import ai.alal.app.mcp.MemoryTools
 import ai.alal.app.mcp.PersonalTools
@@ -20,7 +21,8 @@ import kotlinx.coroutines.sync.Mutex
 
 /** Every tool an agent run can be given, for interactive and scheduled runs alike. Does I/O. */
 object AgentToolbox {
-    fun tools(context: Context): List<McpTool> {
+    /** [computerUse] is false for unattended runs: nobody is there to watch the screen or press Stop. */
+    fun tools(context: Context, computerUse: Boolean = true): List<McpTool> {
         val app = context.applicationContext
         val db = AppDatabase.getInstance(app)
         val workspace = WorkspaceStore.get(app)
@@ -30,7 +32,11 @@ object AgentToolbox {
         return PersonalTools.all(RoomPersonalDataSource(db.personalDao())) +
             (if (granted) workspaceTools(app) else emptyList()) +
             RunCodeTool(if (granted) SafWorkspaceFs(app, workspace) else null) +
-            (if (memory.useInAgent) MemoryTools.all(RoomMemorySource(db.agentDao(), memory)) else emptyList())
+            (if (memory.useInAgent) MemoryTools.all(RoomMemorySource(db.agentDao(), memory)) else emptyList()) +
+            // Offered only once the user has allowed at least one app.
+            (if (computerUse && ComputerUsePrefs(app).allowed.isNotEmpty()) {
+                ComputerTools.all(AndroidScreenController(app), SessionGate(app), app.packageName)
+            } else emptyList())
     }
 
     /** Recalled memory for a run's system prompt, or "" when memory is off for agent tasks. Does I/O. */
@@ -60,7 +66,10 @@ object AgentBusy {
 }
 
 fun AgentStep.toEntity(taskId: Long) = AgentStepEntity(
-    taskId, index, kind.name, summary, toolName, argsJson, risk?.name, resultSnippet, status.name,
+    taskId, index, kind.name, summary, toolName, argsJson, risk?.name,
+    // What another app showed on screen is never written to the task log.
+    if (toolName == "read_screen" && status == AgentStepStatus.DONE) "(screen text is not saved)" else resultSnippet,
+    status.name,
     System.currentTimeMillis()
 )
 

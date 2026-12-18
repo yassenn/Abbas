@@ -202,8 +202,15 @@ class AgentRuntime(
     ): String {
         val tool = registry.find(call.name)?.takeIf { it.name in baseTools }
         val blocked = tool != null && tool.name !in allowed
-        val gated = tool != null && !blocked && !tool.preApproved && (tool.requiresApproval || tool.risk != ToolRisk.READ)
         var args = call.argumentsJson
+        val preApproved = tool != null && !blocked && try {
+            tool.preApprovedFor(JSONObject(args))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+        val gated = tool != null && !blocked && !preApproved && (tool.requiresApproval || tool.risk != ToolRisk.READ)
         // A gated action is described before the user is asked; one that cannot work is not asked about.
         var preview: String? = null
         var refused: String? = null

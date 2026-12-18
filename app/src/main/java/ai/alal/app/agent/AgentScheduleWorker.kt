@@ -174,7 +174,7 @@ object AgentScheduleRunner {
     private suspend fun runWith(context: Context, schedule: AgentScheduleEntity, engine: LlamaEngineManager): Pair<String, Long?> {
         val dao = AppDatabase.getInstance(context).agentDao()
         val allowed = UnattendedPolicy.parse(schedule.allowedTools)
-        val tools = UnattendedPolicy.tools(withContext(Dispatchers.IO) { AgentToolbox.tools(context) }, allowed)
+        val tools = UnattendedPolicy.tools(withContext(Dispatchers.IO) { AgentToolbox.tools(context, computerUse = false) }, allowed)
         val cfg = AgentConfig(
             schedule.maxSteps, approvalMode = false,
             background = withContext(Dispatchers.IO) { AgentToolbox.background(context, schedule.goal) }

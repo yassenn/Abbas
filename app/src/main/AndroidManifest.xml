@@ -48,6 +48,11 @@
 
     <!-- Earlier package names to import models from (ModelImporter.LEGACY_PACKAGES). -->
     <queries>
+        <!-- Lists the user's launchable apps so they can pick which ones the agent may operate. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <package android:name="ai.abbas.app" />
         <!-- Clock app that handles alarms/timers (package visibility, API 30+). -->
         <intent>
@@ -190,6 +195,24 @@
         <service
             android:name="ai.alal.app.service.DownloadService"
             android:foregroundServiceType="dataSync"
+            android:exported="false" />
+
+        <!-- Optional computer use for the agent (Accessibility). Off until the user enables it,
+             and it only acts in apps the user allowed inside Alal. -->
+        <service
+            android:name="ai.alal.app.agent.ComputerUseService"
+            android:label="@string/computer_use_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/computer_use_config" />
+        </service>
+        <receiver
+            android:name="ai.alal.app.agent.ComputerUseReceiver"
             android:exported="false" />
 
         <!-- WorkManager's own foreground service, used while a scheduled agent task runs the

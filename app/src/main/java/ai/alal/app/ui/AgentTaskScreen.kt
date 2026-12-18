@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -136,6 +137,7 @@ fun AgentTaskScreen(
                             "schedules" -> "Schedules"
                             "skills" -> "Skills"
                             "memory" -> "Memory"
+                            "computer" -> "Computer use"
                             else -> "Agent Tasks"
                         },
                         style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f)
@@ -143,7 +145,7 @@ fun AgentTaskScreen(
                     if (pane == "main") {
                         IconButton(onClick = { pane = "history" }) { Icon(Icons.Filled.List, contentDescription = "Past tasks") }
                         Box {
-                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More: workspace, schedules, skills, memory") }
+                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More: workspace, schedules, skills, memory, computer use") }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(
                                     text = { Text("Workspace") }, onClick = { menuOpen = false; pane = "workspace" },
@@ -161,6 +163,10 @@ fun AgentTaskScreen(
                                     text = { Text("Memory") }, onClick = { menuOpen = false; pane = "memory" },
                                     leadingIcon = { Icon(Icons.Filled.Psychology, contentDescription = null) }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Computer use") }, onClick = { menuOpen = false; pane = "computer" },
+                                    leadingIcon = { Icon(Icons.Filled.TouchApp, contentDescription = null) }
+                                )
                             }
                         }
                     }
@@ -172,6 +178,11 @@ fun AgentTaskScreen(
                         onOpenRun = { vm.openById(it); pane = "main" },
                         modifier = Modifier.weight(1f)
                     )
+                    return@Column
+                }
+
+                if (pane == "computer") {
+                    ComputerUsePane(vm, Modifier.weight(1f))
                     return@Column
                 }
 

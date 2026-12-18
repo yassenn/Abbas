@@ -40,6 +40,9 @@ interface McpTool {
      */
     val preApproved: Boolean get() = false
 
+    /** The same, for tools where it depends on the call (e.g. which app it would act in). */
+    suspend fun preApprovedFor(args: JSONObject): Boolean = preApproved
+
     /**
      * What [call] would do with [args], shown to the user in the approval prompt (a diff for an
      * edit). Must not change anything. Throwing [McpArgException] means the call cannot succeed,
