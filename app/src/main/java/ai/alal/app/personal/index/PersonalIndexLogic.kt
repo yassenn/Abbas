@@ -41,7 +41,8 @@ object PersonalIndexText {
 
 object PersonalRanker {
     data class Candidate(val itemId: Long, val source: String, val timestamp: Long, val text: String)
-    data class Ranked(val candidate: Candidate, val score: Double)
+    /** [score] is normalised and recency-boosted (ordering); [bm25] is the raw keyword score (gating). */
+    data class Ranked(val candidate: Candidate, val score: Double, val bm25: Double = 0.0)
 
     /**
      * Keyword (BM25) relevance normalised to 0..1, multiplied by a mild recency boost
@@ -70,7 +71,7 @@ object PersonalRanker {
             val c = byId.getValue(h.key)
             val ageDays = max(0L, now - c.timestamp) / 86_400_000.0
             val recency = 0.5.pow(ageDays / halfLifeDays)
-            Ranked(c, (h.score / best) * (1 + recencyWeight * recency))
+            Ranked(c, (h.score / best) * (1 + recencyWeight * recency), h.score)
         }.sortedWith(compareByDescending<Ranked> { it.score }.thenByDescending { it.candidate.timestamp })
             .take(k)
     }

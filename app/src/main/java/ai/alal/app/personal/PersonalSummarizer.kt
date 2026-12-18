@@ -78,7 +78,8 @@ object PersonalSummarizer {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            android.util.Log.e("Personal", "Digest run failed", e)
+            // Class name only: exception messages can carry user content.
+            android.util.Log.e("Personal", "Digest run failed: ${e.javaClass.simpleName}")
             DigestRunResult.Failed(e.message ?: "Summary failed")
         } finally {
             runLock.unlock()
@@ -171,7 +172,9 @@ object PersonalSummarizer {
         pending: List<IngestedItemEntity>,
         onProgress: (String) -> Unit
     ): DigestRunResult {
-            val contextSize = engine.currentModel.value?.contextSize ?: 4096
+            // The context the model was actually loaded with (the user can pick a smaller
+            // one than the catalogue default), not the catalogue value.
+            val contextSize = engine.activeContext()
             // ~3 chars per token; keep half the window for the prompt scaffolding + answer.
             val charBudget = (contextSize * 3 / 2).coerceIn(1_500, 12_000)
             val batches = batch(pending, charBudget)

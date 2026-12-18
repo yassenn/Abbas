@@ -165,7 +165,13 @@ class LlamaEngine(private val context: Context) {
         Log.d(TAG, "Submitting ${messages.size} messages, maxTokens=$maxTokens, thinking=$enableThinking")
         val result = LlamaJni.submitMessages(jsonStr, maxTokens, enableThinking)
         if (result != 0) {
-            throw RuntimeException("Failed to submit messages (error code $result)")
+            throw RuntimeException(
+                when (result) {
+                    3 -> "This message is too long for the model's context window. Shorten it or pick a larger context size."
+                    4 -> "This model's chat template rejected the conversation. Start a new chat or try another model."
+                    else -> "Failed to submit messages (error code $result)"
+                }
+            )
         }
 
         // Generate tokens. Native returns raw UTF-8 bytes; buffer them so a

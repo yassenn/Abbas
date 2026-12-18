@@ -80,13 +80,19 @@ class ModelDownloader(private val token: String? = null) {
                 val total = body.contentLength()
 
                 val localFile = File(targetDir, filename)
-                if (localFile.exists()) localFile.delete()
+                // Stream into a ".part" file and rename only when complete. Writing straight to
+                // the final name left a truncated file behind on cancel or network loss, which
+                // then counted as "downloaded" and was handed to the loader.
+                val partFile = File(targetDir, "$filename.part")
+                if (partFile.exists()) partFile.delete()
 
                 var read = 0L
+                var complete = false
+                try {
                 var lastMark = 0L
                 val buffer = ByteArray(BUFFER_BYTES)
                 body.byteStream().use { input ->
-                    FileOutputStream(localFile).use { output ->
+                    FileOutputStream(partFile).use { output ->
                         while (currentCoroutineContext().isActive) {
                             val n = input.read(buffer)
                             if (n == -1) break
@@ -98,6 +104,14 @@ class ModelDownloader(private val token: String? = null) {
                             }
                         }
                     }
+                }
+                if (!currentCoroutineContext().isActive) throw kotlinx.coroutines.CancellationException("Download cancelled")
+                if (total > 0 && read != total) throw IOException("Download incomplete ($read of $total bytes)")
+                if (localFile.exists()) localFile.delete()
+                if (!partFile.renameTo(localFile)) throw IOException("Could not save the model file")
+                complete = true
+                } finally {
+                    if (!complete) partFile.delete()
                 }
                 // Final tick so the bar lands exactly where the file ended.
                 onProgress(progressOf(read, total), sizeLabel(read, total))

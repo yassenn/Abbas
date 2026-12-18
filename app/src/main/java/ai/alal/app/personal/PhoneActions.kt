@@ -241,7 +241,7 @@ object PhoneActionExecutor {
             "Added to To-dos"
         }
         is PhoneAction.Sms -> {
-            val (name, number) = resolvePhone(context, action.to)
+            val (name, number) = resolveSmsRecipient(context, action.to)
             val sms = if (android.os.Build.VERSION.SDK_INT >= 31) {
                 context.getSystemService(android.telephony.SmsManager::class.java)
             } else {
@@ -268,6 +268,30 @@ object PhoneActionExecutor {
             openAppMessage(context, action)
             "Draft opened in ${action.app} — tap send"
         }
+    }
+
+    /**
+     * Recipient of an SMS that is sent silently and cannot be recalled. The card only showed
+     * the name the model wrote, so a loose match ("Sam" → "Samantha (boss)") must never be
+     * picked for the user: one exact name match, or one match overall, or nothing is sent.
+     */
+    private fun resolveSmsRecipient(context: Context, to: String): Pair<String, String> {
+        if (!to.isNameLike()) {
+            val number = to.filter { it.isDigit() || it == '+' }
+            if (number.length < 3) throw IllegalStateException("\"$to\" is not a phone number")
+            return Pair(to, number)
+        }
+        val withPhone = ContactsDirectory.find(context, to).filter { it.phones.isNotEmpty() }
+        val exact = withPhone.filter { it.name.equals(to.trim(), ignoreCase = true) }
+        val match = when {
+            exact.size == 1 -> exact.first()
+            exact.isEmpty() && withPhone.size == 1 -> withPhone.first()
+            withPhone.isEmpty() -> throw IllegalStateException("No phone number for $to")
+            else -> throw IllegalStateException(
+                "More than one contact matches \"$to\" (${withPhone.take(4).joinToString(", ") { it.name }}). Nothing was sent: ask again with the full name or the number."
+            )
+        }
+        return "${match.name} (${match.phones.first()})" to match.phones.first()
     }
 
     /** Contact name or raw number → (display name, dialable number). */

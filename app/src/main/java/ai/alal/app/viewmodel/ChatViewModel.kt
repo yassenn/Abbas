@@ -437,6 +437,12 @@ class ChatViewModel(
             viewModelScope.launch { _errors.emit(error) }
             return
         }
+        // Ids are list keys in the Hub and folder names on disk: a duplicate crashed the
+        // model list on every open (duplicate LazyColumn key) once it had been saved.
+        if (_customModels.value.any { it.id == model.id } || availableModels.any { it.id == model.id }) {
+            viewModelScope.launch { _errors.emit("A model with the ID \"${model.id}\" already exists.") }
+            return
+        }
         val newList = _customModels.value + model
         _customModels.value = newList
         val json = com.google.gson.Gson().toJson(newList)
@@ -867,11 +873,20 @@ class ChatViewModel(
     }
 
     fun selectSession(sessionId: String) {
+        // A reply still streaming belongs to the chat it was asked in: end it there
+        // instead of letting it render (and be saved) inside the chat being opened.
+        if (sessionId != _currentSessionId.value) stopGeneration()
         _currentSessionId.value = sessionId
         loadMessages(sessionId)
     }
 
     fun deleteSession(sessionId: String) {
+        // Never let a reply that is still generating be saved into a chat being deleted.
+        if (generatingSessionId == sessionId) {
+            llmEngineManager.stopGeneration()
+            _generatingMessage.value = null
+            generatingSessionId = null
+        }
         viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
             // Documents are scoped to the chat that attached them — drop them (and their
             // vectors) along with the session so nothing is left orphaned in the store.
@@ -934,6 +949,7 @@ class ChatViewModel(
         _dbMessages.value = _dbMessages.value + userMessage
 
         // --- SHOW "THINKING" PLACEHOLDER IMMEDIATELY (so user knows something is happening) ---
+        generatingSessionId = sessionId
         _generatingMessage.value = ChatMessage(
             id = botMessageId,
             text = "",
@@ -1073,6 +1089,9 @@ class ChatViewModel(
                     "Retrieved ${contextChunks.size} local chunks. Web search enabled=${_isWebSearchEnabled.value}."
                 )
             }
+            // Stop (or a chat switch) during retrieval removed the placeholder: do not start
+            // generating an answer the user already cancelled.
+            if (_generatingMessage.value?.id != botMessageId) return@launch
             generateInternal(text, sessionId, botMessageId, finalContext)
         }
     }
@@ -1090,7 +1109,8 @@ class ChatViewModel(
 
     fun stopGeneration() {
         llmEngineManager.stopGeneration()
-        val sessionId = _currentSessionId.value ?: return
+        // The chat the reply was asked in, which may no longer be the one on screen.
+        val sessionId = generatingSessionId ?: _currentSessionId.value ?: return
         val currentGenMsg = _generatingMessage.value
         if (currentGenMsg != null) {
             val updated = currentGenMsg.copy(
@@ -1098,6 +1118,7 @@ class ChatViewModel(
                 text = currentGenMsg.text + " [Interrupted]"
             )
             _generatingMessage.value = null
+            generatingSessionId = null
             viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
                 messageDao.insertMessage(MessageEntity(
                     id = updated.id,
@@ -1158,7 +1179,7 @@ class ChatViewModel(
         if (hits.isEmpty() && (source != null || range != null)) {
             hits = PersonalIndex.search(context, query, 8)
         }
-        val gate = ContextPolicy.decide(query, mode, knownName, hits.maxOfOrNull { it.score }, now)
+        val gate = ContextPolicy.decide(query, mode, knownName, hits.maxOfOrNull { it.bm25 }, now)
         if (!gate.inject) return@withContext AutoData("", false)
         val budget = ContextPolicy.budgetChars(nCtx, personalSettings.dataBudgetPercent)
         if (budget <= 0) return@withContext AutoData("", true)
@@ -1350,8 +1371,18 @@ class ChatViewModel(
 
     fun dismissAction(key: String) = setActionState(key, "dismissed")
 
+    /** Session of the reply being generated; set with [_generatingMessage]. */
+    @Volatile
+    private var generatingSessionId: String? = null
+
+    /** Applies [change] only while the generating message is still the one with [id]. */
+    private fun updateGenerating(id: String, change: (ChatMessage) -> ChatMessage) {
+        _generatingMessage.update { m -> if (m != null && m.id == id) change(m) else m }
+    }
+
     private fun generateInternal(query: String, sessionId: String, botMessageId: String? = null, context: String = "") {
         val effectiveId = botMessageId ?: UUID.randomUUID().toString()
+        generatingSessionId = sessionId
         // Only set generating message if not already showing (e.g. from regenerate which doesn't pre-set it)
         if (_generatingMessage.value?.id != effectiveId) {
             _generatingMessage.value = ChatMessage(id = effectiveId, text = "", isUser = false, isGenerating = true)
@@ -1439,8 +1470,10 @@ class ChatViewModel(
                             val split = splitThinking(toUi(fullContent))
                             if (thoughtEndTimeMs == null && split.closed && split.thought != null) thoughtEndTimeMs = currentTime
 
-                            _generatingMessage.update { message ->
-                                message?.copy(
+                            // Id-checked: after Stop + a quick re-send, this (older) turn must
+                            // not write into the new turn's bubble.
+                            updateGenerating(effectiveId) { message ->
+                                message.copy(
                                     // trimStart drops leading newlines/space from the stream so the
                                     // first token doesn't render under a blank gap in the bubble.
                                     text = statusOr(split.text.trimStart(), fullContent),
@@ -1450,7 +1483,10 @@ class ChatViewModel(
                             lastUiUpdateTime = currentTime
                         }
                     }
-                    if (!toolsActive || _generatingMessage.value == null) break
+                    // Stopped or superseded while streaming: this turn is over; whoever
+                    // ended it already saved what was shown.
+                    if (_generatingMessage.value?.id != effectiveId) return@launch
+                    if (!toolsActive) break
 
                     val decision = policy.decide(fullContent)
                     if (decision is ToolDecision.Answer) {
@@ -1461,7 +1497,7 @@ class ChatViewModel(
                     when (decision) {
                         is ToolDecision.RunTool -> {
                             usedTools = true
-                            _generatingMessage.update { it?.copy(text = ChatToolLoop.STATUS) }
+                            updateGenerating(effectiveId) { it.copy(text = ChatToolLoop.STATUS) }
                             val result = try {
                                 withContext(Dispatchers.IO) { ChatToolLoop.run(toolServer!!, decision.call) }
                             } catch (e: CancellationException) {
@@ -1489,7 +1525,7 @@ class ChatViewModel(
                 // Final update to ensure all tokens are rendered and the trace/answer
                 // split reflects the complete output.
                 val finalSplit = splitThinking(fullContent)
-                _generatingMessage.update { it?.copy(text = finalSplit.text.trimStart(), thought = finalSplit.thought) }
+                updateGenerating(effectiveId) { it.copy(text = finalSplit.text.trimStart(), thought = finalSplit.thought) }
 
                 val endTimeMs = System.currentTimeMillis()
                 val totalTimeMs = endTimeMs - startTimeMs
@@ -1503,7 +1539,7 @@ class ChatViewModel(
                 val generateTimeMs = if (finalThoughtTimeMs != null) totalTimeMs - finalThoughtTimeMs else totalTimeMs
                 val tps = if (generateTimeMs > 0) (tokenCount / (generateTimeMs / 1000f)) else (tokenCount / (totalTimeMs / 1000f).coerceAtLeast(0.1f))
 
-                val finalGeneratingMsg = _generatingMessage.value
+                val finalGeneratingMsg = _generatingMessage.value?.takeIf { it.id == effectiveId }
                 if (finalGeneratingMsg != null) {
                     val updated = finalGeneratingMsg.copy(
                         isGenerating = false,
@@ -1518,7 +1554,8 @@ class ChatViewModel(
                         }
                     )
 
-                    _generatingMessage.value = null
+                    if (!_generatingMessage.compareAndSet(finalGeneratingMsg, null)) return@launch
+                    generatingSessionId = null
 
                     viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
                         messageDao.insertMessage(MessageEntity(
@@ -1539,9 +1576,24 @@ class ChatViewModel(
                         llmHistory.add(LlamaEngineManager.ChatMessage(role = "assistant", content = updated.text))
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                val errorMsg = _generatingMessage.value?.let { it.text + "\n[Error: ${e.message}]" } ?: "[Error: ${e.message}]"
-                _generatingMessage.update { it?.copy(text = errorMsg, isGenerating = false) }
+                // Save the failed turn as a normal message: left as a "generating" bubble it
+                // blocked Regenerate and silently vanished on the next send.
+                val failed = _generatingMessage.value?.takeIf { it.id == effectiveId } ?: return@launch
+                val errorText = (failed.text + "\n[Error: ${e.message}]").trim()
+                if (!_generatingMessage.compareAndSet(failed, null)) return@launch
+                generatingSessionId = null
+                viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
+                    messageDao.insertMessage(MessageEntity(
+                        id = failed.id,
+                        sessionId = sessionId,
+                        text = errorText,
+                        isUser = false,
+                        thought = failed.thought
+                    ))
+                }
             }
         }
     }
@@ -1562,6 +1614,9 @@ class ChatViewModel(
     }
 
     fun newChat() {
+        // Ends a reply that is still streaming (saved to its own chat) so the model does
+        // not keep decoding, unseen, for a chat the user has left.
+        stopGeneration()
         _currentSessionId.value = null
         _dbMessages.value = emptyList()
         _generatingMessage.value = null
@@ -1573,6 +1628,10 @@ class ChatViewModel(
 
     /** Delete every chat session, its messages and its attached documents, then start fresh. */
     fun clearAllChats() {
+        // Drop (do not save) a reply still streaming: its chat is being deleted.
+        llmEngineManager.stopGeneration()
+        _generatingMessage.value = null
+        generatingSessionId = null
         viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
             knowledgeRepository.deleteAllDocuments()
             _sessions.value.forEach {

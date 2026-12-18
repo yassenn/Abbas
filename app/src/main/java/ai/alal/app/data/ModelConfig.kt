@@ -49,6 +49,11 @@ fun validateCustomModel(model: ModelConfig): String? {
     if (!model.id.matches(Regex("[A-Za-z0-9._-]{1,64}"))) {
         return "Model ID may only contain letters, digits, '.', '_' and '-'."
     }
+    // The id becomes a folder name under model/. "." or ".." would make "delete model"
+    // remove the whole models directory (or its parent).
+    if (model.id == "." || model.id == "..") {
+        return "Model ID cannot be '.' or '..'."
+    }
     val file = model.ggufFile
     if (file.isBlank() || file.contains('/') || file.contains('\\') ||
         file.contains("..") || !file.endsWith(".gguf", ignoreCase = true)

@@ -54,7 +54,7 @@ class DownloadService : Service() {
         val progressFlow: SharedFlow<ServiceDownloadState> = _progressFlow.asSharedFlow()
 
         // Current download states
-        private val _currentStates = mutableMapOf<String, ServiceDownloadState>()
+        private val _currentStates = java.util.concurrent.ConcurrentHashMap<String, ServiceDownloadState>()
         val currentStates: Map<String, ServiceDownloadState> get() = _currentStates.toMap()
 
         fun startDownload(context: Context, model: ModelConfig, hfToken: String) {
@@ -88,7 +88,7 @@ class DownloadService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val jobs = mutableMapOf<String, Job>()
+    private val jobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private var engineManager: LlamaEngineManager? = null
 
     override fun onCreate() {
@@ -191,7 +191,9 @@ class DownloadService : Service() {
     private fun stopIfIdle() {
         if (jobs.isEmpty() && _currentStates.all { it.value.done || it.value.error != null }) {
             // All done — keep notification for a moment then stop
-            android.os.Handler(mainLooper).postDelayed({ stopSelf() }, 2000)
+            // Re-check when the delay fires: a download started in the meantime must keep
+            // the foreground service (and its notification) alive.
+            android.os.Handler(mainLooper).postDelayed({ if (jobs.isEmpty()) stopSelf() }, 2000)
         }
         if (jobs.isEmpty()) {
             updateNotification()

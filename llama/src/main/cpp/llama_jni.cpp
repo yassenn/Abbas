@@ -1,4 +1,5 @@
 #include <android/log.h>
+#include <atomic>
 #include <jni.h>
 #include <string>
 #include <vector>
@@ -39,8 +40,11 @@ static common_sampler             * g_sampler  = nullptr;
 static std::vector<common_chat_msg> g_chat_msgs;
 
 // Generation state
-static volatile bool g_stop_generation = false;
-static bool           g_generating      = false;
+// Written by the UI thread (stop), read by the inference thread.
+static std::atomic<bool> g_stop_generation{false};
+static std::atomic<bool> g_generating{false};
+static bool              g_batch_ready = false;
+static int               g_n_batch     = BATCH_SIZE;
 static llama_pos      g_current_pos     = 0;
 static llama_pos      g_stop_pos        = 0;
 
@@ -78,8 +82,8 @@ static void reset_state() {
 static int decode_tokens_batch(llama_context *ctx, llama_batch &batch,
                                 const llama_tokens &tokens, llama_pos start_pos,
                                 bool compute_last_logit = false) {
-    for (int i = 0; i < (int)tokens.size(); i += BATCH_SIZE) {
-        int cur_size = std::min((int)tokens.size() - i, BATCH_SIZE);
+    for (int i = 0; i < (int)tokens.size(); i += g_n_batch) {
+        int cur_size = std::min((int)tokens.size() - i, g_n_batch);
         common_batch_clear(batch);
         for (int j = 0; j < cur_size; j++) {
             llama_token id = tokens[i + j];
@@ -165,6 +169,7 @@ Java_ai_alal_llama_LlamaJni_loadModel(JNIEnv *env, jobject, jstring jModelPath) 
     g_think_start.clear();
     g_think_ends.clear();
     g_enable_thinking = true;
+    if (g_batch_ready) { llama_batch_free(g_batch); g_batch_ready = false; }
     if (g_context) { llama_free(g_context); g_context = nullptr; }
     if (g_model)   { llama_model_free(g_model); g_model = nullptr; }
 
@@ -206,6 +211,10 @@ Java_ai_alal_llama_LlamaJni_createContext(
     cparams.n_ubatch = n_batch;
     cparams.n_threads = n_threads;
     cparams.n_threads_batch = n_threads;
+    // Lets a Stop request interrupt prompt evaluation, which can take tens of
+    // seconds on a slow phone, instead of only being seen between tokens.
+    cparams.abort_callback = [](void *) -> bool { return g_stop_generation.load(); };
+    cparams.abort_callback_data = nullptr;
 
     g_context = llama_init_from_model(g_model, cparams);
     if (!g_context) {
@@ -213,7 +222,11 @@ Java_ai_alal_llama_LlamaJni_createContext(
         return 2;
     }
 
+    if (g_batch_ready) { llama_batch_free(g_batch); g_batch_ready = false; }
     g_batch = llama_batch_init(n_batch, 0, 1);
+    g_batch_ready = true;
+    g_n_batch = n_batch;
+    try {
     g_chat_templates = common_chat_templates_init(g_model, "");
 
     // Ask the model's own chat template how it frames reasoning, so the app knows
@@ -233,6 +246,12 @@ Java_ai_alal_llama_LlamaJni_createContext(
 
         LOGi("Chat template reasoning: supports_thinking=%d start='%s' ends=%zu",
              (int) g_supports_thinking, g_think_start.c_str(), g_think_ends.size());
+    }
+
+    } catch (const std::exception & e) {
+        // A strict or broken chat template (custom GGUFs) must not abort the process.
+        LOGe("Chat template setup failed: %s", e.what());
+        return 3;
     }
 
     // Default sampler
@@ -336,41 +355,91 @@ Java_ai_alal_llama_LlamaJni_submitMessages(
 
     LOGi("Parsed %zu messages from JSON", msgs.size());
 
-    // Process all messages to build chat history + KV cache
-    const int n_msgs = (int)msgs.size();
-    for (int mi = 0; mi < n_msgs; mi++) {
-        const std::string & role    = msgs[mi].first;
-        const std::string & content = msgs[mi].second; // already unescaped by the JSON parser
+    if (msgs.empty()) { LOGe("No usable messages"); return 2; }
 
-        const bool is_last = (mi == n_msgs - 1);
-        // Only the final user turn opens an assistant turn to generate from.
-        const bool generate_from_here = is_last && role == "user";
+    const int n_ctx = (int) llama_n_ctx(g_context);
+    // Room kept free for the answer. Without it a prompt that just fits leaves
+    // nothing to generate into.
+    const int reserve = std::min(max_tokens, std::max(64, n_ctx / 8));
+    const int budget  = n_ctx - OVERFLOW_HEADROOM - reserve;
+    const bool add_special =
+        g_chat_templates && common_chat_templates_was_explicit(g_chat_templates.get());
 
-        std::string formatted = chat_format_and_add(role, content, generate_from_here);
+    // Render and tokenize the kept turns: an optional leading system turn plus
+    // msgs[start..]. Formatting depends on the turns before it, so the whole kept
+    // set is re-rendered whenever it changes.
+    const size_t first = (msgs.size() > 1 && msgs[0].first == "system") ? 1 : 0;
+    size_t start = first;
+    std::vector<llama_tokens> rendered;
+    int total = 0;
+    try {
+        for (int attempt = 0; attempt < 64; attempt++) {
+            g_chat_msgs.clear();
+            rendered.clear();
+            total = 0;
+            for (size_t mi = 0; mi < msgs.size(); mi++) {
+                if (mi >= first && mi < start) continue;
+                const bool is_last = (mi == msgs.size() - 1);
+                // Only the final user turn opens an assistant turn to generate from.
+                const bool generate_from_here = is_last && msgs[mi].first == "user";
+                std::string formatted = chat_format_and_add(msgs[mi].first, msgs[mi].second, generate_from_here);
+                // parse_special MUST be true: the rendered prompt contains the model's own
+                // control tokens (e.g. <|im_start|>/<|im_end|>).
+                rendered.push_back(common_tokenize(g_context, formatted, add_special, /*parse_special=*/true));
+                total += (int) rendered.back().size();
+            }
+            if (total <= budget) break;
 
-        // parse_special MUST be true: the rendered prompt contains the model's own
-        // control tokens (e.g. <|im_start|>/<|im_end|>). With parse_special=false
-        // they were tokenized as literal text, so the model received a malformed,
-        // plain-text conversation and produced poor output.
-        auto tokens = common_tokenize(g_context, formatted,
-            g_chat_templates && common_chat_templates_was_explicit(g_chat_templates.get()),
-            /*parse_special=*/true);
-
-        if (g_current_pos + (int)tokens.size() >= llama_n_ctx(g_context) - OVERFLOW_HEADROOM) {
-            LOGw("Context overflow, stopping at %d messages", mi);
-            g_chat_msgs.pop_back();
-            break;
+            // Too long: forget the OLDEST turns first (never the turn being answered),
+            // resuming at a user turn so roles keep alternating.
+            if (start + 1 < msgs.size()) {
+                start++;
+                while (start + 1 < msgs.size() && msgs[start].first != "user") start++;
+                continue;
+            }
+            // Only the system turn and the final turn are left: shorten the larger one.
+            std::string & victim =
+                (first == 1 && msgs[0].second.size() > msgs.back().second.size()) ? msgs[0].second : msgs.back().second;
+            size_t keep = (size_t) ((double) victim.size() * budget / total * 0.9);
+            if (keep >= victim.size()) keep = victim.size() > 16 ? victim.size() - 16 : 0;
+            // Do not cut inside a UTF-8 sequence.
+            while (keep > 0 && ((unsigned char) victim[keep] & 0xC0) == 0x80) keep--;
+            if (keep == 0) break;
+            victim.resize(keep);
         }
+    } catch (const std::exception & e) {
+        // Strict templates raise on role sequences they do not support.
+        LOGe("Chat template failed: %s", e.what());
+        reset_state();
+        return 4;
+    }
+    if (total > budget || rendered.empty()) {
+        LOGe("Prompt does not fit the context (%d tokens, budget %d)", total, budget);
+        reset_state();
+        return 3;
+    }
+    if (start > first) LOGw("Context full: dropped %zu oldest turns", start - first);
 
-        // Decode this turn. The final (user) turn requests the last logit so the
-        // first nextToken() call samples from a populated output buffer.
-        decode_tokens_batch(g_context, g_batch, tokens, g_current_pos, generate_from_here);
-        g_current_pos += (int)tokens.size();
+    // Decode every kept turn. The final turn requests the last logit so the first
+    // nextToken() call samples from a populated output buffer.
+    for (size_t i = 0; i < rendered.size(); i++) {
+        const bool last = (i == rendered.size() - 1);
+        if (decode_tokens_batch(g_context, g_batch, rendered[i], g_current_pos, last) != 0) {
+            const bool stopped = g_stop_generation.load();
+            llama_memory_clear(llama_get_memory(g_context), false);
+            g_current_pos = 0;
+            g_generating = false;
+            // A Stop during prompt evaluation is a normal, empty generation.
+            return stopped ? 0 : 5;
+        }
+        g_current_pos += (int) rendered[i].size();
     }
 
-    g_stop_pos = g_current_pos + max_tokens;
-    g_stop_generation = false;
-    g_generating = true;
+    // Never run past the context: decoding at pos >= n_ctx fails mid-sentence.
+    g_stop_pos = std::min(g_current_pos + max_tokens, n_ctx);
+    // The stop flag is NOT cleared here: a Stop pressed while the prompt was being
+    // evaluated must still end this generation.
+    g_generating = !g_stop_generation.load();
     LOGi("Messages submitted. pos=%d, stop_pos=%d", g_current_pos, g_stop_pos);
     return 0;
 }
@@ -382,9 +451,11 @@ Java_ai_alal_llama_LlamaJni_nextToken(JNIEnv *env, jobject) {
     if (g_stop_generation || g_current_pos >= g_stop_pos) {
         g_generating = false;
         LOGi("Generation complete (stop=%d pos=%d stop_pos=%d)",
-             g_stop_generation, g_current_pos, g_stop_pos);
+             (int) g_stop_generation.load(), g_current_pos, g_stop_pos);
         return nullptr;
     }
+
+    if (!g_sampler) { g_generating = false; return nullptr; }
 
     // Sample next token
     llama_token id = common_sampler_sample(g_sampler, g_context, -1);
@@ -464,6 +535,7 @@ Java_ai_alal_llama_LlamaJni_unload(JNIEnv *, jobject) {
     g_think_start.clear();
     g_think_ends.clear();
     g_enable_thinking = true;
+    if (g_batch_ready) { llama_batch_free(g_batch); g_batch_ready = false; }
     if (g_context) { llama_free(g_context); g_context = nullptr; }
     if (g_model)   { llama_model_free(g_model); g_model = nullptr; }
     LOGi("Model unloaded");
@@ -479,6 +551,7 @@ Java_ai_alal_llama_LlamaJni_shutdown(JNIEnv *, jobject) {
     g_think_start.clear();
     g_think_ends.clear();
     g_enable_thinking = true;
+    if (g_batch_ready) { llama_batch_free(g_batch); g_batch_ready = false; }
     if (g_context) { llama_free(g_context); g_context = nullptr; }
     if (g_model)   { llama_model_free(g_model); g_model = nullptr; }
     llama_backend_free();

@@ -70,17 +70,29 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                 var frames = 0L
                 try {
                     t.play()
+                    var trackDead = false
                     for (pcm in audio) {
                         var off = 0
                         while (off < pcm.size && isActive) {
                             val n = t.write(pcm, off, pcm.size - off, AudioTrack.WRITE_BLOCKING)
-                            if (n <= 0) break
+                            if (n <= 0) { trackDead = true; break }
                             off += n
                         }
-                        frames += pcm.size
+                        // Count only what was really written: a dead track (route change,
+                        // Bluetooth drop) would otherwise leave the wait below spinning forever.
+                        frames += off
+                        if (trackDead) break
                     }
                     t.stop() // stream mode: plays out what is buffered
-                    while (isActive && t.playbackHeadPosition < frames) delay(40)
+                    var lastHead = -1
+                    var stalled = 0
+                    while (isActive && t.playbackHeadPosition < frames) {
+                        val head = t.playbackHeadPosition
+                        stalled = if (head == lastHead) stalled + 1 else 0
+                        lastHead = head
+                        if (stalled > 50) break // 2 s without progress: the track is not playing
+                        delay(40)
+                    }
                     completed = true
                 } finally {
                     producer.cancel()

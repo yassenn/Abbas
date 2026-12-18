@@ -68,7 +68,11 @@ internal fun hostOf(url: String): String? = try {
 /** True when [url]'s host belongs to a credible organisation. */
 internal fun isCredibleSource(url: String): Boolean {
     val host = hostOf(ddgResolvedUrl(url)) ?: return false
-    return CREDIBLE_DOMAIN_SUFFIXES.any { host == it.trimStart('.') || host.endsWith(it) }
+    // Match whole labels only: "ft.com" must not make "microsoft.com" credible.
+    return CREDIBLE_DOMAIN_SUFFIXES.any { suffix ->
+        val bare = suffix.trimStart('.')
+        host == bare || host.endsWith(".$bare")
+    }
 }
 
 /**

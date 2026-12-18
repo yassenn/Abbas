@@ -24,7 +24,9 @@ data class PersonalHit(
     val source: String,
     val timestamp: Long,
     val text: String,
-    val score: Double
+    val score: Double,
+    /** Raw BM25 score: the value [ContextPolicy.BM25_THRESHOLD] is defined against. */
+    val bm25: Double = 0.0
 )
 
 /**
@@ -77,7 +79,7 @@ object PersonalIndex {
             rows.map { PersonalRanker.Candidate(it.itemId, it.source, it.timestamp, it.text) },
             k,
             System.currentTimeMillis()
-        ).map { PersonalHit(it.candidate.itemId, it.candidate.source, it.candidate.timestamp, it.candidate.text, it.score) }
+        ).map { PersonalHit(it.candidate.itemId, it.candidate.source, it.candidate.timestamp, it.candidate.text, it.score, it.bm25) }
     }
 }
 

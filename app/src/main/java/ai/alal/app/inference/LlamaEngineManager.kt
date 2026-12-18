@@ -366,8 +366,12 @@ class LlamaEngineManager(private val context: Context) {
                 )
             } catch (t: Throwable) {
                 android.util.Log.e("Llama", "Native load failed", t)
+                // Free whatever the failed load left behind (a mapped multi-GB model);
+                // dropping the reference alone would leak it until the process dies.
+                try { llamaEngine?.shutdown() } catch (_: Throwable) {}
                 llamaEngine = null
                 engineReady = false
+                _currentModel.value = null
                 if (t is OutOfMemoryError) {
                     throw IllegalStateException("Out of memory loading ${model.name} (try a smaller model or lower context window): $pre", t)
                 }

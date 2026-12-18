@@ -58,7 +58,7 @@ class LocalSummaryGenerator(
 
     // ~3 chars per token; keep half the window for scaffolding + answer (as digests do).
     override val charBudget: Int =
-        ((engine.currentModel.value?.contextSize ?: 4096) * 3 / 2).coerceIn(1_500, 12_000)
+        (engine.activeContext() * 3 / 2).coerceIn(1_500, 12_000)
 
     override suspend fun generate(system: String, prompt: String): String {
         val raw = StringBuilder()
