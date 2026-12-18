@@ -261,6 +261,28 @@ class SafWorkspaceFs(private val context: Context, private val store: WorkspaceS
         resolve(path)?.takeIf { !it.isDir }?.let { it.uri to (it.mime ?: mimeFor(it.name)) }
     }
 
+    /**
+     * Copies a (possibly very large) file out of the workspace into app storage, e.g. an image
+     * model the user supplied. [onProgress] gets bytes copied and the total (0 when unknown).
+     */
+    suspend fun copyOut(path: WsPath, dest: java.io.File, onProgress: (Long, Long) -> Unit) = io("copy $path") {
+        val doc = resolve(path)?.takeIf { !it.isDir } ?: throw WsException("no file at $path")
+        val input = resolver.openInputStream(doc.uri) ?: throw WsException("could not open $path")
+        input.use { src ->
+            dest.outputStream().use { out ->
+                val buf = ByteArray(1 shl 20)
+                var done = 0L
+                while (true) {
+                    val n = src.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    done += n
+                    onProgress(done, doc.size)
+                }
+            }
+        }
+    }
+
     // ── Resolution ────────────────────────────────────────────────
 
     private fun rootDoc(name: String): Doc? {

@@ -7,6 +7,7 @@ import ai.alal.app.mcp.AgentStep
 import ai.alal.app.mcp.AgentStepKind
 import ai.alal.app.mcp.AgentStepStatus
 import ai.alal.app.mcp.ComputerTools
+import ai.alal.app.mcp.GenerateImageTool
 import ai.alal.app.mcp.McpTool
 import ai.alal.app.mcp.MemoryTools
 import ai.alal.app.mcp.PersonalTools
@@ -21,7 +22,10 @@ import kotlinx.coroutines.sync.Mutex
 
 /** Every tool an agent run can be given, for interactive and scheduled runs alike. Does I/O. */
 object AgentToolbox {
-    /** [computerUse] is false for unattended runs: nobody is there to watch the screen or press Stop. */
+    /**
+     * [computerUse] is false for unattended runs: nobody is there to watch the screen or press
+     * Stop, and a scheduled run must not swap the chat model out to draw an image.
+     */
     fun tools(context: Context, computerUse: Boolean = true): List<McpTool> {
         val app = context.applicationContext
         val db = AppDatabase.getInstance(app)
@@ -33,6 +37,10 @@ object AgentToolbox {
             (if (granted) workspaceTools(app) else emptyList()) +
             RunCodeTool(if (granted) SafWorkspaceFs(app, workspace) else null) +
             (if (memory.useInAgent) MemoryTools.all(RoomMemorySource(db.agentDao(), memory)) else emptyList()) +
+            // Offered only once an image model is set up and there is a folder to save into.
+            (if (computerUse && granted && ImageGenerator.unavailable(app) == null) {
+                listOf(GenerateImageTool(SafWorkspaceFs(app, workspace), LocalImageBackend(app)))
+            } else emptyList()) +
             // Offered only once the user has allowed at least one app.
             (if (computerUse && ComputerUsePrefs(app).allowed.isNotEmpty()) {
                 ComputerTools.all(AndroidScreenController(app), SessionGate(app), app.packageName)

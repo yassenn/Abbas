@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 rootProject.name = "GemmaAndroidApp"
 include(":app")
 include(":llama")
+include(":imagegen")

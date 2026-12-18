@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.TouchApp
@@ -138,6 +139,7 @@ fun AgentTaskScreen(
                             "skills" -> "Skills"
                             "memory" -> "Memory"
                             "computer" -> "Computer use"
+                            "image" -> "Image"
                             else -> "Agent Tasks"
                         },
                         style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f)
@@ -145,7 +147,7 @@ fun AgentTaskScreen(
                     if (pane == "main") {
                         IconButton(onClick = { pane = "history" }) { Icon(Icons.Filled.List, contentDescription = "Past tasks") }
                         Box {
-                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More: workspace, schedules, skills, memory, computer use") }
+                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More: workspace, schedules, skills, memory, computer use, image") }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(
                                     text = { Text("Workspace") }, onClick = { menuOpen = false; pane = "workspace" },
@@ -167,6 +169,10 @@ fun AgentTaskScreen(
                                     text = { Text("Computer use") }, onClick = { menuOpen = false; pane = "computer" },
                                     leadingIcon = { Icon(Icons.Filled.TouchApp, contentDescription = null) }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Image") }, onClick = { menuOpen = false; pane = "image" },
+                                    leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) }
+                                )
                             }
                         }
                     }
@@ -178,6 +184,11 @@ fun AgentTaskScreen(
                         onOpenRun = { vm.openById(it); pane = "main" },
                         modifier = Modifier.weight(1f)
                     )
+                    return@Column
+                }
+
+                if (pane == "image") {
+                    ImagePane(vm, Modifier.weight(1f))
                     return@Column
                 }
 

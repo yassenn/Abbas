@@ -9,6 +9,8 @@ import ai.alal.app.agent.AgentScheduler
 import ai.alal.app.agent.AgentToolbox
 import ai.alal.app.agent.AndroidScreenController
 import ai.alal.app.agent.ComputerUsePrefs
+import ai.alal.app.agent.ImageGenerator
+import ai.alal.app.agent.ImageProgress
 import ai.alal.app.agent.ComputerUseService
 import ai.alal.app.agent.ComputerUseSession
 import ai.alal.app.agent.MemoryPrefs
@@ -33,6 +35,8 @@ import ai.alal.app.mcp.AgentTurn
 import ai.alal.app.mcp.ApprovalDecision
 import ai.alal.app.mcp.ComputerTools
 import ai.alal.app.mcp.ComputerUsePolicy
+import ai.alal.app.mcp.ImageLimits
+import ai.alal.app.mcp.ImageRequest
 import ai.alal.app.mcp.McpArgException
 import ai.alal.app.mcp.McpToolRegistry
 import ai.alal.app.mcp.MemoryKind
@@ -47,6 +51,7 @@ import ai.alal.app.repository.SafWorkspaceFs
 import ai.alal.app.mcp.UnattendedPolicy
 import ai.alal.app.repository.WorkspaceFolder
 import ai.alal.app.repository.WorkspaceStore
+import ai.alal.imagegen.SdJni
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +81,24 @@ data class AgentUiState(
 )
 
 /** Runs agent tasks on the shared local model and persists every step. Never logs task content. */
+/** A model file found in the workspace. */
+data class ImageModelFile(val path: String, val bytes: Long)
+
+data class ImageUiState(
+    val available: Boolean = true,
+    val modelName: String? = null,
+    val modelBytes: Long = 0,
+    val candidates: List<ImageModelFile> = emptyList(),
+    val searching: Boolean = false,
+    /** 0..1 while a model file is being copied in. */
+    val importing: Float? = null,
+    val running: Boolean = false,
+    val result: android.graphics.Bitmap? = null,
+    val resultPath: String? = null,
+    val resultSeed: Long = 0,
+    val notice: String? = null
+)
+
 /** An installed app as listed on the Computer use screen. */
 data class ComputerApp(val pkg: String, val label: String, val blocked: Boolean)
 
@@ -136,6 +159,117 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
                 "Could not open the file."
             }
         }
+    }
+
+    // ── Image ─────────────────────────────────────────────────────
+
+    private val _image = MutableStateFlow(ImageUiState())
+    val image: StateFlow<ImageUiState> = _image.asStateFlow()
+    val imageProgress: StateFlow<ImageProgress?> = ImageGenerator.progress
+    private var imageJob: Job? = null
+
+    fun loadImage() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val file = ImageGenerator.model(getApplication())
+            _image.update { it.copy(available = SdJni.available(), modelName = file?.name, modelBytes = file?.length() ?: 0) }
+        }
+    }
+
+    /** Model files in the granted folders, at most three levels down. */
+    fun findImageModels() {
+        _image.update { it.copy(searching = true, candidates = emptyList()) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val fs = SafWorkspaceFs(getApplication(), workspace)
+            val found = ArrayList<ImageModelFile>()
+            suspend fun walk(dir: WsPath, depth: Int) {
+                val entries = try { fs.list(dir) } catch (e: WsException) { emptyList() }
+                for (e in entries) {
+                    val child = dir.childOrNull(e.name) ?: continue
+                    if (e.isDir) { if (depth < 3) walk(child, depth + 1) }
+                    else if (e.name.substringAfterLast('.', "").lowercase() in ImageLimits.MODEL_EXTENSIONS && e.size > (50L shl 20)) {
+                        found += ImageModelFile(child.toString(), e.size)
+                    }
+                    if (found.size >= 30) return
+                }
+            }
+            try {
+                workspace.refresh()
+                for (root in fs.roots()) walk(WsPath.parse(root), 1)
+            } catch (e: Exception) {
+                // An unreadable folder just yields fewer results.
+            }
+            _image.update { it.copy(searching = false, candidates = found) }
+        }
+    }
+
+    fun importImageModel(path: String) {
+        if (_image.value.importing != null || _image.value.running) return
+        _image.update { it.copy(importing = 0f, notice = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val error = try {
+                ImageGenerator.importModel(getApplication(), SafWorkspaceFs(getApplication(), workspace), WsPath.parse(path)) { f ->
+                    _image.update { it.copy(importing = f) }
+                }
+            } catch (e: McpArgException) {
+                "That file could not be read."
+            }
+            val file = ImageGenerator.model(getApplication())
+            _image.update { it.copy(importing = null, notice = error, modelName = file?.name, modelBytes = file?.length() ?: 0) }
+        }
+    }
+
+    fun removeImageModel() {
+        viewModelScope.launch(Dispatchers.IO) {
+            ImageGenerator.removeModel(getApplication())
+            _image.update { it.copy(modelName = null, modelBytes = 0) }
+        }
+    }
+
+    fun generateImage(prompt: String, negative: String, size: Int, steps: Int, guidance: Float, seedText: String, folder: String) {
+        if (_image.value.running) return
+        if (_state.value.running) {
+            _image.update { it.copy(notice = "An agent task is running. Wait for it to finish.") }
+            return
+        }
+        val request = ImageRequest(
+            prompt.trim(), negative.trim(), size, size, steps, guidance, seedText.toLongOrNull() ?: ImageLimits.randomSeed()
+        )
+        ImageLimits.problem(request)?.let { p -> _image.update { it.copy(notice = "Check the settings: $p.") }; return }
+        _image.update { it.copy(running = true, notice = null, result = null, resultPath = null) }
+        imageJob = viewModelScope.launch(Dispatchers.Default) {
+            // The chat model is swapped out: no agent task may start meanwhile.
+            if (!AgentBusy.lock.tryLock()) {
+                _image.update { it.copy(running = false, notice = "A scheduled task is running. Try again when it finishes.") }
+                return@launch
+            }
+            try {
+                val bitmap = ImageGenerator.bitmap(ImageGenerator.generate(getApplication(), request))
+                _image.update { it.copy(result = bitmap, resultSeed = request.seed) }
+                val fs = SafWorkspaceFs(getApplication(), workspace)
+                val dir = WsPath.parse(folder)
+                var path = dir.child("image.png")
+                var n = 2
+                while (fs.stat(path) != null && n < 500) path = dir.child("image-${n++}.png")
+                val saved = fs.write(path, ImageGenerator.png(bitmap))
+                _image.update { it.copy(resultPath = dir.child(saved).toString()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: McpArgException) {
+                _image.update { it.copy(notice = (e.message ?: "The image could not be generated.").replaceFirstChar { c -> c.uppercase() }) }
+            } catch (e: WsException) {
+                _image.update { it.copy(notice = "The image was made but could not be saved in that folder.") }
+            } catch (e: Exception) {
+                _image.update { it.copy(notice = "The image could not be generated.") }
+            } finally {
+                AgentBusy.lock.unlock()
+                _image.update { it.copy(running = false) }
+            }
+        }
+    }
+
+    fun cancelImage() {
+        ImageGenerator.cancel()
+        imageJob?.cancel()
     }
 
     // ── Computer use ──────────────────────────────────────────────
@@ -386,6 +520,10 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
     fun start(goal: String) {
         val text = goal.trim()
         if (text.isEmpty() || _state.value.running) return
+        if (_image.value.running) {
+            _state.update { it.copy(outcome = "An image is being generated. Try again when it finishes.") }
+            return
+        }
         if (engine.currentModel.value == null) {
             _state.update { it.copy(outcome = "Load a model first.") }
             return

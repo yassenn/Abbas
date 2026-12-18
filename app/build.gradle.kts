@@ -28,8 +28,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 226
-        versionName = "1.7.2-cpu"
+        versionCode = 227
+        versionName = "1.7.3-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
 
@@ -39,8 +39,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 226
-            versionName = "1.7.2-cpu-bridge"
+            versionCode = 227
+            versionName = "1.7.3-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
@@ -166,6 +166,8 @@ dependencies {
 
     // llama.cpp LLM Local dependency
     implementation(project(":llama"))
+    // stable-diffusion.cpp for on-device image generation (own static ggml, separate library).
+    implementation(project(":imagegen"))
     // Gson for model config parsing
     implementation("com.google.code.gson:gson:2.10.1")
 

@@ -18,6 +18,7 @@ object TaskSummarizer {
     private val PLAN_LINE = Regex("^\\s*(?:\\d{1,2}[.)]|[-*])\\s+(.+)$")
     private val TOOL_TOKEN = Regex("[a-z]+(?:_[a-z]+)+")
     private val REPORT_PATH = Regex("report (.+) \\(\\d+ characters\\)\\.?$")
+    private val IMAGE_PATH = Regex("^Saved image (.+) \\(\\d+x\\d+, seed \\d+\\)\\.?$")
     private val FILE_READERS = setOf("read_file", "list_dir", "search_files")
     private val FILE_WRITERS = setOf("write_file", "create_file", "edit_file")
     private const val MAX_LIST = 30
@@ -72,6 +73,7 @@ object TaskSummarizer {
             when (s.toolName) {
                 in FILE_WRITERS -> args(s)?.optString("path")?.takeIf { it.isNotBlank() }?.let { out += it.trim('/') }
                 "create_report" -> s.resultSnippet?.let { REPORT_PATH.find(it)?.groupValues?.get(1) }?.let { out += it }
+                "generate_image" -> s.resultSnippet?.let { IMAGE_PATH.find(it)?.groupValues?.get(1) }?.let { out += it }
                 "move_file" -> args(s)?.let { a ->
                     val from = a.optString("from").trim('/')
                     val to = a.optString("to").trim('/')
