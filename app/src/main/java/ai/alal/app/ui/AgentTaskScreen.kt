@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
@@ -65,6 +68,7 @@ import ai.alal.app.mcp.AgentStep
 import ai.alal.app.mcp.AgentStepKind
 import ai.alal.app.mcp.AgentStepStatus
 import ai.alal.app.mcp.ApprovalDecision
+import ai.alal.app.mcp.TaskSummarizer
 import ai.alal.app.mcp.ToolRisk
 import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.AgentTaskViewModel
@@ -256,6 +260,10 @@ fun AgentTaskScreen(
                     Text(it, style = MaterialTheme.typography.labelLarge, color = AlalBlue, modifier = Modifier.padding(top = 8.dp))
                 }
 
+                if (state.steps.isNotEmpty()) {
+                    TaskSummaryCard(state.steps, finished = !state.running, vm = vm)
+                }
+
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).padding(top = 8.dp),
@@ -304,6 +312,55 @@ fun AgentTaskScreen(
                             Icon(Icons.Filled.Send, contentDescription = "Send redirect")
                         }
                         TextButton(onClick = vm::stop) { Text("Stop", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Collapsible summary of the task so far: plan progress, sources read and files created (tap to open). */
+@Composable
+private fun TaskSummaryCard(steps: List<AgentStep>, finished: Boolean, vm: AgentTaskViewModel) {
+    val summary = remember(steps, finished) { TaskSummarizer.from(steps, finished) }
+    if (summary.isEmpty) return
+    val notice by vm.summaryNotice.collectAsState()
+    var open by rememberSaveable { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    buildString {
+                        append("Summary")
+                        if (summary.plan.isNotEmpty()) append(" · plan ${summary.plan.count { it.done }}/${summary.plan.size}")
+                        if (summary.sources.isNotEmpty()) append(" · ${summary.sources.size} read")
+                        if (summary.artifacts.isNotEmpty()) append(" · ${summary.artifacts.size} created")
+                    },
+                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { open = !open }) { Text(if (open) "Hide" else "Show") }
+            }
+            if (open) {
+                Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+                    if (summary.plan.isNotEmpty()) {
+                        Text("Plan", style = MaterialTheme.typography.labelMedium, color = AlalBlue)
+                        summary.plan.forEach { item ->
+                            Text(
+                                (if (item.done) "✓ " else "○ ") + item.text, style = MaterialTheme.typography.bodySmall,
+                                color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                    if (summary.sources.isNotEmpty()) {
+                        Text("Read", style = MaterialTheme.typography.labelMedium, color = AlalBlue, modifier = Modifier.padding(top = 8.dp))
+                        summary.sources.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    if (summary.artifacts.isNotEmpty()) {
+                        Text("Created or changed", style = MaterialTheme.typography.labelMedium, color = AlalBlue, modifier = Modifier.padding(top = 8.dp))
+                        summary.artifacts.forEach { path ->
+                            TextButton(onClick = { vm.openArtifact(path) }) { Text("Open $path", maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        }
+                        notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }

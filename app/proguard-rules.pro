@@ -58,3 +58,10 @@
 
 # Rust core JNI surface: native method names must survive R8.
 -keep class ai.alal.app.core.NativeCore { *; }
+
+# Rhino (run_code sandbox): it loads its own classes by name and refers to desktop-only APIs.
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.** { *; }
+-dontwarn org.mozilla.javascript.**
+-dontwarn java.beans.**
+-dontwarn javax.script.**

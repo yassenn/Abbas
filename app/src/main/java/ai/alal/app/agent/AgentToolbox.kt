@@ -10,6 +10,7 @@ import ai.alal.app.mcp.McpTool
 import ai.alal.app.mcp.MemoryTools
 import ai.alal.app.mcp.PersonalTools
 import ai.alal.app.mcp.RoomPersonalDataSource
+import ai.alal.app.mcp.RunCodeTool
 import ai.alal.app.mcp.ToolRisk
 import ai.alal.app.mcp.UnattendedPolicy
 import ai.alal.app.mcp.WorkspaceTools
@@ -28,6 +29,7 @@ object AgentToolbox {
         val memory = MemoryPrefs(app)
         return PersonalTools.all(RoomPersonalDataSource(db.personalDao())) +
             (if (granted) workspaceTools(app) else emptyList()) +
+            RunCodeTool(if (granted) SafWorkspaceFs(app, workspace) else null) +
             (if (memory.useInAgent) MemoryTools.all(RoomMemorySource(db.agentDao(), memory)) else emptyList())
     }
 

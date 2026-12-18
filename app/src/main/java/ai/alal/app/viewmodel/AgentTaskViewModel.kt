@@ -99,6 +99,36 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { SkillStore.ensureBuiltIns(dao) }
     }
 
+    // ── Summary ───────────────────────────────────────────────────
+
+    private val _summaryNotice = MutableStateFlow<String?>(null)
+    val summaryNotice: StateFlow<String?> = _summaryNotice.asStateFlow()
+
+    /** Opens a file the task created in whatever app the user has for it. */
+    fun openArtifact(path: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _summaryNotice.value = try {
+                workspace.refresh()
+                val found = SafWorkspaceFs(getApplication(), workspace).locate(WsPath.parse(path))
+                if (found == null) "That file is no longer there." else {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                        .setDataAndType(found.first, found.second)
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    getApplication<Application>().startActivity(intent)
+                    null
+                }
+            } catch (e: WsException) {
+                "Could not open the file."
+            } catch (e: McpArgException) {
+                "Could not open the file."
+            } catch (e: android.content.ActivityNotFoundException) {
+                "No app on this phone can open that file."
+            } catch (e: SecurityException) {
+                "Could not open the file."
+            }
+        }
+    }
+
     // ── Memory ────────────────────────────────────────────────────
 
     private val memoryPrefs by lazy { MemoryPrefs(getApplication()) }

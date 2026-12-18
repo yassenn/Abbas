@@ -28,8 +28,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 220
-        versionName = "1.6.59-cpu"
+        versionCode = 221
+        versionName = "1.7.0-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
 
@@ -39,8 +39,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 220
-            versionName = "1.6.59-cpu-bridge"
+            versionCode = 221
+            versionName = "1.7.0-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
@@ -168,6 +168,10 @@ dependencies {
     implementation(project(":llama"))
     // Gson for model config parsing
     implementation("com.google.code.gson:gson:2.10.1")
+
+    // JavaScript engine for the agent's sandboxed run_code tool. Pure JVM, interpreted, no network.
+    // 1.7.15.1 is the last line that needs only Java 8 APIs (minSdk 26); 1.8+ needs Java 11 APIs.
+    implementation("org.mozilla:rhino:1.7.15.1")
 
     testImplementation("junit:junit:4.13.2")
     // Real org.json for JVM unit tests (the android.jar copy is a throwing stub).

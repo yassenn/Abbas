@@ -256,6 +256,11 @@ class SafWorkspaceFs(private val context: Context, private val store: WorkspaceS
         if (!DocumentsContract.deleteDocument(resolver, doc.uri)) throw WsException("could not delete $path")
     }
 
+    /** The content URI and type of a file, for handing it to a viewer app when the user taps it. */
+    suspend fun locate(path: WsPath): Pair<Uri, String>? = io("open $path") {
+        resolve(path)?.takeIf { !it.isDir }?.let { it.uri to (it.mime ?: mimeFor(it.name)) }
+    }
+
     // ── Resolution ────────────────────────────────────────────────
 
     private fun rootDoc(name: String): Doc? {
