@@ -71,7 +71,12 @@ private enum class AppTab { CHAT, HUB, DIGEST, DOCS, PROMPTS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(viewModel: ChatViewModel) {
+fun ChatScreen(
+    viewModel: ChatViewModel,
+    /** Set when a scheduled task's notification was tapped: -1 opens Agent Tasks, an id opens that run. */
+    openAgentTask: Long? = null,
+    onAgentTaskOpened: () -> Unit = {}
+) {
     val uiState by viewModel.uiState.collectAsState()
     val sessions by viewModel.sessions.collectAsState()
     val currentSessionId by viewModel.currentSessionId.collectAsState()
@@ -195,8 +200,16 @@ fun ChatScreen(viewModel: ChatViewModel) {
         )
     }
 
+    var agentTaskToOpen by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(openAgentTask) {
+        if (openAgentTask != null) {
+            agentTaskToOpen = openAgentTask
+            showAgentTasks = true
+            onAgentTaskOpened()
+        }
+    }
     if (showAgentTasks) {
-        AgentTaskScreen(onClose = { showAgentTasks = false })
+        AgentTaskScreen(onClose = { showAgentTasks = false; agentTaskToOpen = null }, openTaskId = agentTaskToOpen)
     }
 
     ModalNavigationDrawer(

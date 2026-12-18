@@ -17,9 +17,9 @@ import java.io.File
         DocumentEntity::class, ChunkEntity::class, MessageEntity::class, ChatSessionEntity::class,
         IngestedItemEntity::class, DigestEntity::class, TodoEntity::class, LocationPointEntity::class,
         SummaryLinkEntity::class, SummaryPromptEntity::class, PersonalIndexEntity::class,
-        AgentTaskEntity::class, AgentStepEntity::class
+        AgentTaskEntity::class, AgentStepEntity::class, AgentScheduleEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -147,6 +147,22 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v9 → v10: scheduled agent tasks, and which schedule started a run (additive). */
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `agent_schedules` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goal` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`hour` INTEGER NOT NULL, `minute` INTEGER NOT NULL, `dayOfWeek` INTEGER NOT NULL, " +
+                        "`dayOfMonth` INTEGER NOT NULL, `intervalHours` INTEGER NOT NULL, `onceAt` INTEGER NOT NULL, " +
+                        "`enabled` INTEGER NOT NULL, `allowedTools` TEXT NOT NULL, `maxSteps` INTEGER NOT NULL, " +
+                        "`minBattery` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `nextRunAt` INTEGER, " +
+                        "`lastRunAt` INTEGER, `lastStatus` TEXT, `lastTaskId` INTEGER)"
+                )
+                db.execSQL("ALTER TABLE `agent_tasks` ADD COLUMN `scheduleId` INTEGER")
+            }
+        }
+
         /**
          * Ensures the on-disk DB is one SQLCipher can open with [passphrase].
          *
@@ -206,7 +222,7 @@ abstract class AppDatabase : RoomDatabase() {
                     DB_NAME
                 )
                     .openHelperFactory(factory)
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

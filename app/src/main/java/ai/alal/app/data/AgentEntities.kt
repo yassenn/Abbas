@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 /** One agent task run. [status] is RUNNING, COMPLETED, STEP_LIMIT, REJECTED, FAILED, STOPPED or INTERRUPTED. */
@@ -19,7 +20,9 @@ data class AgentTaskEntity(
     val maxSteps: Int,
     val createdAt: Long,
     val updatedAt: Long,
-    val result: String? = null
+    val result: String? = null,
+    /** The schedule that started this run unattended; null for a run the user started. */
+    val scheduleId: Long? = null
 )
 
 /** One step of a task's log; rewritten in place (same key) as its status changes. */
@@ -37,8 +40,53 @@ data class AgentStepEntity(
     val createdAt: Long
 )
 
+/**
+ * A saved agent task that runs unattended. [kind] is a ScheduleKind name. [allowedTools] is a
+ * comma-separated list of write tools the user pre-approved for it; destructive tools never run
+ * unattended. [minBattery] 0 = run at any battery level. [lastStatus] is a task status or SKIPPED_*.
+ */
+@Entity(tableName = "agent_schedules")
+data class AgentScheduleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goal: String,
+    val kind: String,
+    val hour: Int,
+    val minute: Int,
+    val dayOfWeek: Int,
+    val dayOfMonth: Int,
+    val intervalHours: Int,
+    val onceAt: Long,
+    val enabled: Boolean,
+    val allowedTools: String,
+    val maxSteps: Int,
+    val minBattery: Int,
+    val createdAt: Long,
+    val nextRunAt: Long? = null,
+    val lastRunAt: Long? = null,
+    val lastStatus: String? = null,
+    val lastTaskId: Long? = null
+)
+
 @Dao
 interface AgentDao {
+    @Query("SELECT * FROM agent_schedules ORDER BY createdAt DESC")
+    fun schedules(): Flow<List<AgentScheduleEntity>>
+
+    @Query("SELECT * FROM agent_schedules WHERE id = :id")
+    suspend fun schedule(id: Long): AgentScheduleEntity?
+
+    @Insert
+    suspend fun insertSchedule(schedule: AgentScheduleEntity): Long
+
+    @Update
+    suspend fun updateSchedule(schedule: AgentScheduleEntity)
+
+    @Query("DELETE FROM agent_schedules WHERE id = :id")
+    suspend fun deleteSchedule(id: Long)
+
+    @Query("SELECT * FROM agent_tasks WHERE id = :id")
+    suspend fun taskById(id: Long): AgentTaskEntity?
+
     @Insert
     suspend fun insertTask(task: AgentTaskEntity): Long
 

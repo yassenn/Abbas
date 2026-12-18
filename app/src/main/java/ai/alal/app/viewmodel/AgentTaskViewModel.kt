@@ -4,7 +4,14 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import ai.alal.app.data.AgentStepEntity
+import ai.alal.app.agent.AgentBusy
+import ai.alal.app.agent.AgentScheduler
+import ai.alal.app.agent.AgentToolbox
+import ai.alal.app.agent.ScheduleMath
+import ai.alal.app.agent.spec
+import ai.alal.app.agent.toEntity
+import ai.alal.app.agent.toStep
+import ai.alal.app.data.AgentScheduleEntity
 import ai.alal.app.data.AgentTaskEntity
 import ai.alal.app.data.AppDatabase
 import ai.alal.app.data.GenerationSettings
@@ -13,16 +20,11 @@ import ai.alal.app.mcp.AgentConfig
 import ai.alal.app.mcp.AgentHost
 import ai.alal.app.mcp.AgentRuntime
 import ai.alal.app.mcp.AgentStep
-import ai.alal.app.mcp.AgentStepKind
 import ai.alal.app.mcp.AgentStepStatus
 import ai.alal.app.mcp.AgentTurn
 import ai.alal.app.mcp.ApprovalDecision
 import ai.alal.app.mcp.McpToolRegistry
-import ai.alal.app.mcp.PersonalTools
-import ai.alal.app.mcp.RoomPersonalDataSource
-import ai.alal.app.mcp.ToolRisk
-import ai.alal.app.mcp.WorkspaceTools
-import ai.alal.app.repository.SafWorkspaceFs
+import ai.alal.app.mcp.UnattendedPolicy
 import ai.alal.app.repository.WorkspaceFolder
 import ai.alal.app.repository.WorkspaceStore
 import kotlinx.coroutines.CancellationException
@@ -57,7 +59,6 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
     private val db = AppDatabase.getInstance(app)
     private val dao = db.agentDao()
     private val workspace = WorkspaceStore.get(app)
-    private val workspaceFs = SafWorkspaceFs(app, workspace)
 
     /** Folders the agent may work in (Workspace screen). */
     val folders: StateFlow<List<WorkspaceFolder>> = workspace.folders
@@ -95,12 +96,53 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Built per run: the file tools are only offered while at least one folder is granted. */
-    private fun buildRuntime(): AgentRuntime {
-        val granted = workspace.refresh().any { it.accessible }
-        val tools = PersonalTools.all(RoomPersonalDataSource(db.personalDao())) +
-            if (granted) WorkspaceTools.all(workspaceFs) else emptyList()
-        return AgentRuntime(McpToolRegistry(tools))
+    // ── Schedules ─────────────────────────────────────────────────
+
+    val schedules: StateFlow<List<AgentScheduleEntity>> =
+        dao.schedules().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Write tools a schedule can be allowed to use with nobody approving. */
+    val preApprovableTools: List<String> by lazy {
+        UnattendedPolicy.preApprovable(AgentToolbox.workspaceTools(getApplication())).map { it.name }
+    }
+
+    /** Inserts (id 0) or updates, then queues the next run. */
+    fun saveSchedule(draft: AgentScheduleEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val clean = draft.copy(
+                goal = draft.goal.trim(), enabled = true,
+                maxSteps = draft.maxSteps.coerceIn(1, AgentConfig.HARD_STEP_CAP),
+                allowedTools = UnattendedPolicy.parse(draft.allowedTools).filter { it in preApprovableTools }.sorted().joinToString(",")
+            )
+            if (clean.goal.isEmpty()) return@launch
+            val next = ScheduleMath.nextRun(clean.spec(), System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+            val ready = clean.copy(nextRunAt = next, enabled = next != null)
+            val saved = if (ready.id == 0L) ready.copy(id = dao.insertSchedule(ready)) else ready.also { dao.updateSchedule(it) }
+            AgentScheduler.sync(getApplication(), saved)
+        }
+    }
+
+    fun setScheduleEnabled(schedule: AgentScheduleEntity, on: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = dao.schedule(schedule.id) ?: return@launch
+            val next = if (on) ScheduleMath.nextRun(current.spec(), System.currentTimeMillis(), java.time.ZoneId.systemDefault()) else null
+            val updated = current.copy(enabled = on && next != null, nextRunAt = next)
+            dao.updateSchedule(updated)
+            AgentScheduler.sync(getApplication(), updated)
+        }
+    }
+
+    fun deleteSchedule(schedule: AgentScheduleEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            AgentScheduler.cancel(getApplication(), schedule.id)
+            dao.deleteSchedule(schedule.id)
+        }
+    }
+
+    /** Opens a past run by id (from a schedule or its result notification). */
+    fun openById(taskId: Long) {
+        if (_state.value.running) return
+        viewModelScope.launch(Dispatchers.IO) { dao.taskById(taskId)?.let { open(it) } }
     }
 
     fun setApprovalMode(on: Boolean) = _state.update { it.copy(approvalMode = on) }
@@ -118,33 +160,46 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         synchronized(redirects) { redirects.clear() }
         _state.update { it.copy(goal = text, running = true, steps = emptyList(), pending = null, outcome = null) }
         job = viewModelScope.launch(Dispatchers.Default) {
-            val now = System.currentTimeMillis()
-            val taskId = dao.insertTask(AgentTaskEntity(0, text, "RUNNING", cfg.approvalMode, cfg.maxSteps, now, now))
-            var status = "FAILED"
-            var answer: String? = null
+            // One agent run at a time: a scheduled run may hold the model.
+            if (!AgentBusy.lock.tryLock()) {
+                _state.update { it.copy(running = false, outcome = "A scheduled task is running. Try again when it finishes.") }
+                return@launch
+            }
             try {
-                val runtime = withContext(Dispatchers.IO) { buildRuntime() }
-                val result = runtime.run(text, cfg, Host(taskId))
-                status = result.outcome.name
-                answer = result.answer.ifBlank { null }
-            } catch (e: CancellationException) {
-                status = "STOPPED"
-                throw e
-            } catch (e: Exception) {
-                status = "FAILED"
+                runTask(text, cfg)
             } finally {
-                withContext(NonCancellable) {
-                    val open = _state.value.steps.filter {
-                        it.status == AgentStepStatus.RUNNING || it.status == AgentStepStatus.AWAITING_APPROVAL
-                    }.map { it.copy(status = AgentStepStatus.STOPPED) }
-                    for (s in open) dao.upsertStep(s.toEntity(taskId))
-                    dao.finishTask(taskId, status, answer, System.currentTimeMillis())
-                    _state.update { st ->
-                        st.copy(
-                            running = false, pending = null, outcome = label(status),
-                            steps = st.steps.map { s -> open.firstOrNull { it.index == s.index } ?: s }
-                        )
-                    }
+                AgentBusy.lock.unlock()
+            }
+        }
+    }
+
+    private suspend fun runTask(text: String, cfg: AgentConfig) {
+        val now = System.currentTimeMillis()
+        val taskId = dao.insertTask(AgentTaskEntity(0, text, "RUNNING", cfg.approvalMode, cfg.maxSteps, now, now))
+        var status = "FAILED"
+        var answer: String? = null
+        try {
+            val runtime = AgentRuntime(McpToolRegistry(withContext(Dispatchers.IO) { AgentToolbox.tools(getApplication()) }))
+            val result = runtime.run(text, cfg, Host(taskId))
+            status = result.outcome.name
+            answer = result.answer.ifBlank { null }
+        } catch (e: CancellationException) {
+            status = "STOPPED"
+            throw e
+        } catch (e: Exception) {
+            status = "FAILED"
+        } finally {
+            withContext(NonCancellable) {
+                val open = _state.value.steps.filter {
+                    it.status == AgentStepStatus.RUNNING || it.status == AgentStepStatus.AWAITING_APPROVAL
+                }.map { it.copy(status = AgentStepStatus.STOPPED) }
+                for (s in open) dao.upsertStep(s.toEntity(taskId))
+                dao.finishTask(taskId, status, answer, System.currentTimeMillis())
+                _state.update { st ->
+                    st.copy(
+                        running = false, pending = null, outcome = label(status),
+                        steps = st.steps.map { s -> open.firstOrNull { it.index == s.index } ?: s }
+                    )
                 }
             }
         }
@@ -232,18 +287,4 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         "RUNNING" -> "Running"
         else -> "Failed"
     }
-
-    private fun AgentStep.toEntity(taskId: Long) = AgentStepEntity(
-        taskId, index, kind.name, summary, toolName, argsJson, risk?.name, resultSnippet, status.name,
-        System.currentTimeMillis()
-    )
-
-    private fun AgentStepEntity.toStep() = AgentStep(
-        stepIndex,
-        runCatching { AgentStepKind.valueOf(kind) }.getOrDefault(AgentStepKind.ERROR),
-        summary, toolName, argsJson,
-        risk?.let { r -> runCatching { ToolRisk.valueOf(r) }.getOrNull() },
-        resultSnippet,
-        runCatching { AgentStepStatus.valueOf(status) }.getOrDefault(AgentStepStatus.FAILED)
-    )
 }

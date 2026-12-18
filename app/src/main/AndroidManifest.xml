@@ -191,6 +191,13 @@
             android:name="ai.alal.app.service.DownloadService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />
+
+        <!-- WorkManager's own foreground service, used while a scheduled agent task runs the
+             local model. It needs a type on Android 14+. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
     </application>
 
 </manifest>

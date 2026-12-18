@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
+import ai.alal.app.data.AgentScheduleEntity
 import ai.alal.app.mcp.AgentConfig
 import ai.alal.app.mcp.AgentStep
 import ai.alal.app.mcp.AgentStepKind
@@ -68,14 +70,28 @@ import ai.alal.app.viewmodel.AgentTaskViewModel
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AgentTaskScreen(onClose: () -> Unit, vm: AgentTaskViewModel = viewModel()) {
+fun AgentTaskScreen(
+    onClose: () -> Unit,
+    /** A run to show at once, e.g. from a scheduled task's notification. */
+    openTaskId: Long? = null,
+    vm: AgentTaskViewModel = viewModel()
+) {
     val state by vm.state.collectAsState()
     val history by vm.history.collectAsState()
     var goal by rememberSaveable { mutableStateOf("") }
     var redirect by rememberSaveable { mutableStateOf("") }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showWorkspace by rememberSaveable { mutableStateOf(false) }
-    val back: () -> Unit = { if (showHistory) showHistory = false else if (showWorkspace) showWorkspace = false else onClose() }
+    var showSchedules by rememberSaveable { mutableStateOf(false) }
+    var scheduleDraft by remember { mutableStateOf<AgentScheduleEntity?>(null) }
+    val back: () -> Unit = {
+        if (showHistory) showHistory = false else if (showWorkspace) showWorkspace = false
+        else if (showSchedules) showSchedules = false else onClose()
+    }
+
+    LaunchedEffect(openTaskId) {
+        if (openTaskId != null && openTaskId > 0) vm.openById(openTaskId)
+    }
     var editing by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
@@ -108,13 +124,23 @@ fun AgentTaskScreen(onClose: () -> Unit, vm: AgentTaskViewModel = viewModel()) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
                     }
                     Text(
-                        if (showHistory) "Past tasks" else if (showWorkspace) "Workspace" else "Agent Tasks",
+                        if (showHistory) "Past tasks" else if (showWorkspace) "Workspace" else if (showSchedules) "Schedules" else "Agent Tasks",
                         style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f)
                     )
-                    if (!showHistory && !showWorkspace) {
+                    if (!showHistory && !showWorkspace && !showSchedules) {
+                        IconButton(onClick = { showSchedules = true }) { Icon(Icons.Filled.Schedule, contentDescription = "Schedules") }
                         IconButton(onClick = { showWorkspace = true }) { Icon(Icons.Filled.Folder, contentDescription = "Workspace folders") }
                         IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.List, contentDescription = "Past tasks") }
                     }
+                }
+
+                if (showSchedules) {
+                    SchedulesPane(
+                        vm, scheduleDraft, onDraft = { scheduleDraft = it },
+                        onOpenRun = { vm.openById(it); showSchedules = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    return@Column
                 }
 
                 if (showWorkspace) {
@@ -166,6 +192,10 @@ fun AgentTaskScreen(onClose: () -> Unit, vm: AgentTaskViewModel = viewModel()) {
                         colors = ButtonDefaults.buttonColors(containerColor = AlalBlue),
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Run task") }
+                    OutlinedButton(
+                        onClick = { scheduleDraft = newScheduleDraft(goal.trim()); showSchedules = true },
+                        enabled = goal.isNotBlank(), modifier = Modifier.fillMaxWidth()
+                    ) { Text("Schedule this task") }
                 } else {
                     Text(state.goal, maxLines = 3, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                 }
