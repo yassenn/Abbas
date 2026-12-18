@@ -163,6 +163,15 @@ object SummaryChunker {
     /** Packs [sections] (in order) into chunks of at most [budget] chars; oversize sections are split on line breaks. */
     fun chunk(sections: List<String>, budget: Int): List<String> {
         require(budget > 0)
+        ai.alal.app.core.RustCore.call {
+            ai.alal.app.core.NativeCore.summaryChunk(sections.toTypedArray(), budget)
+        }?.let { return it.asList() }
+        return chunkKotlin(sections, budget)
+    }
+
+    /** Reference implementation and fallback for the Rust core. */
+    internal fun chunkKotlin(sections: List<String>, budget: Int): List<String> {
+        require(budget > 0)
         val pieces = sections.flatMap { split(it, budget) }
         val out = mutableListOf<String>()
         val current = StringBuilder()

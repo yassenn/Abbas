@@ -1,5 +1,7 @@
 package ai.alal.app.personal
 
+import ai.alal.app.core.NativeCore
+import ai.alal.app.core.RustCore
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -17,6 +19,26 @@ object DigestParser {
     private val dueSplit = Regex("\\|?\\s*due\\s*:\\s*", RegexOption.IGNORE_CASE)
 
     fun parse(raw: String): ParsedDigest {
+        RustCore.call { NativeCore.digestParse(raw) }?.let { flat ->
+            // [summaryCount, summary..., task, due, task, due, ...]; dates are parsed here
+            // because the device time zone lives in the Java runtime.
+            val n = flat.firstOrNull()?.toIntOrNull()
+            if (n != null && n >= 0 && 1 + n <= flat.size && (flat.size - 1 - n) % 2 == 0) {
+                val summary = flat.asList().subList(1, 1 + n)
+                val todos = ArrayList<ParsedTodo>((flat.size - 1 - n) / 2)
+                var i = 1 + n
+                while (i < flat.size) {
+                    todos += ParsedTodo(flat[i], parseDate(flat[i + 1]))
+                    i += 2
+                }
+                return ParsedDigest(summary.toList(), todos)
+            }
+        }
+        return parseKotlin(raw)
+    }
+
+    /** Reference implementation and fallback for the Rust core. */
+    internal fun parseKotlin(raw: String): ParsedDigest {
         val text = raw.replace(thinkBlock, "").replace("**", "")
         val summary = mutableListOf<String>()
         val todos = mutableListOf<ParsedTodo>()

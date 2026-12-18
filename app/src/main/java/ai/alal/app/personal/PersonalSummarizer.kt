@@ -274,7 +274,11 @@ object PersonalSummarizer {
             else -> items.sortedBy { it.timestamp }
         }
 
-    private fun normalize(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), "").replace(Regex("\\s+"), " ").trim()
+    private fun normalize(s: String): String =
+        ai.alal.app.core.RustCore.call { ai.alal.app.core.NativeCore.todoNormalize(s) } ?: normalizeKotlin(s)
+
+    /** Reference implementation and fallback for the Rust core. */
+    internal fun normalizeKotlin(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), "").replace(Regex("\\s+"), " ").trim()
 
     private val noisePatterns = listOf(
         Regex("(?i)\\b(otp|one[- ]time (pass)?code|verification code|security code|login code|2fa)\\b"),
@@ -283,8 +287,19 @@ object PersonalSummarizer {
     )
 
     /** One-time codes and similar notices never produce useful summaries or tasks. */
-    internal fun isNoise(item: IngestedItemEntity): Boolean =
-        item.body.length < 300 && noisePatterns.any { it.containsMatchIn(item.body) }
+    internal fun isNoise(item: IngestedItemEntity): Boolean = isNoiseText(item.body)
+
+    internal fun isNoiseText(body: String): Boolean {
+        if (body.length >= 300) return false
+        ai.alal.app.core.RustCore.call {
+            ai.alal.app.core.NativeCore.isNoise(body).takeIf { it >= 0 }
+        }?.let { return it == 1 }
+        return isNoiseKotlin(body)
+    }
+
+    /** Reference implementation and fallback for the Rust core. */
+    internal fun isNoiseKotlin(body: String): Boolean =
+        body.length < 300 && noisePatterns.any { it.containsMatchIn(body) }
 
     internal fun systemPrompt(
         userInstructions: String = "",
