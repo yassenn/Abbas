@@ -19,6 +19,12 @@ data class VoicePack(
     /** For packs whose speakers are read from the pack at runtime (empty [speakers]). */
     val speakerCount: Int = 0,
     val recommended: Boolean = false,
+    /** One line shown under the pack: who it suits, or why it is no longer offered. */
+    val note: String = "",
+    /** Licence of the voice data, as stated on the voice's own model card. */
+    val license: String = "",
+    /** No longer offered for download; listed only while it is installed. */
+    val retired: Boolean = false,
 ) {
     /** Archive file name taken from the URL. */
     val archiveName: String get() = url.substringAfterLast('/')
@@ -29,7 +35,68 @@ data class VoicePack(
 object VoicePacks {
     private const val RELEASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/"
 
+    private const val NON_COMMERCIAL =
+        "No longer offered: its voice data is not licensed for commercial use. Kept because it is on your phone."
+
+    /**
+     * Order matters: the first installed pack is the default voice. Piper voices run faster
+     * than real time on low-end phones; Kokoro sounds more natural but is about 3x slower
+     * than real time there (docs/tts/TTS.md). Licences are the ones on each voice's model card.
+     */
     val all: List<VoicePack> = listOf(
+        VoicePack(
+            id = "vits-piper-en_US-ljspeech-medium",
+            displayName = "Piper English (US) - LJ",
+            engine = NeuralEngineType.PIPER,
+            language = "en-US",
+            approxSizeMb = 64,
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ljspeech-medium.tar.bz2",
+            sha256 = "3dfb4b759d8be032a4903a9538d128b0fda2a06ab1de6cbc2d93a97e2dd83dba",
+            sizeBytes = 67_169_893L,
+            speakers = listOf(VoiceSpeaker(0, "LJ", "US F")),
+            recommended = true,
+            note = "Fast on any phone. Clear, natural reading voice.",
+            license = "Public domain (LJ Speech)",
+        ),
+        VoicePack(
+            id = "vits-piper-en_US-kristin-medium",
+            displayName = "Piper English (US) - Kristin",
+            engine = NeuralEngineType.PIPER,
+            language = "en-US",
+            approxSizeMb = 64,
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-kristin-medium.tar.bz2",
+            sha256 = "c2206f572df2956c50b1ae3367eebce3853c663e890cba8048cd62b1e4dbe6c7",
+            sizeBytes = 67_259_230L,
+            speakers = listOf(VoiceSpeaker(0, "Kristin", "US F")),
+            note = "Fast on any phone.",
+            license = "Public domain (LibriVox)",
+        ),
+        VoicePack(
+            id = "vits-piper-en_US-norman-medium",
+            displayName = "Piper English (US) - Norman",
+            engine = NeuralEngineType.PIPER,
+            language = "en-US",
+            approxSizeMb = 64,
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-norman-medium.tar.bz2",
+            sha256 = "1f32065d480abe9abc7c7f91442125d0b34c1cc065d1e600466cac408eabf3b8",
+            sizeBytes = 67_203_672L,
+            speakers = listOf(VoiceSpeaker(0, "Norman", "US M")),
+            note = "Fast on any phone.",
+            license = "Public domain (LibriVox)",
+        ),
+        VoicePack(
+            id = "vits-piper-en_GB-cori-medium",
+            displayName = "Piper English (GB) - Cori",
+            engine = NeuralEngineType.PIPER,
+            language = "en-GB",
+            approxSizeMb = 64,
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_GB-cori-medium.tar.bz2",
+            sha256 = "49c9a5361bbdd95d7ca9687c4de11e5908481f65e7c7c368960df79949fdac2b",
+            sizeBytes = 67_257_412L,
+            speakers = listOf(VoiceSpeaker(0, "Cori", "UK F")),
+            note = "Fast on any phone.",
+            license = "CC BY 4.0 (Hi-Fi Multi-Speaker English TTS Dataset, NVIDIA)",
+        ),
         VoicePack(
             id = "kokoro-int8-multi-lang-v1_1",
             displayName = "Kokoro multi-language (int8)",
@@ -42,6 +109,8 @@ object VoicePacks {
             // 103 speakers; names are read from the pack's own speaker list when present, else "Voice N".
             speakers = emptyList(),
             speakerCount = 103,
+            note = "Many languages. Needs a fast phone: slower than real time on low-end ones.",
+            license = "Apache-2.0",
         ),
         VoicePack(
             id = "kokoro-en-v0_19",
@@ -52,7 +121,8 @@ object VoicePacks {
             url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2",
             sha256 = "912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7",
             sizeBytes = 319_625_534L,
-            recommended = true,
+            note = "Most natural. Needs a fast phone: about 3x slower than real time on low-end ones.",
+            license = "Apache-2.0",
             speakers = listOf(
                 VoiceSpeaker(0, "Default", "US F"),
                 VoiceSpeaker(1, "Bella", "US F"),
@@ -77,6 +147,9 @@ object VoicePacks {
             sha256 = "9e3febfacf0abf4270172d2958bcec246032b7e88efc2720840cc80c93de334e",
             sizeBytes = 67_230_653L,
             speakers = listOf(VoiceSpeaker(0, "Lessac", "US F")),
+            note = NON_COMMERCIAL,
+            license = "Blizzard 2013 (Lessac) research licence",
+            retired = true,
         ),
         VoicePack(
             id = "vits-piper-en_GB-alan-medium",
@@ -88,8 +161,14 @@ object VoicePacks {
             sha256 = "a48d4017da0f77668b27bed63fe6e04dd64c6397e1fadad4f460efb0ef7c9012",
             sizeBytes = 67_220_121L,
             speakers = listOf(VoiceSpeaker(0, "Alan", "UK M")),
+            note = NON_COMMERCIAL,
+            license = "All rights reserved (Mycroft AI), not for commercial use",
+            retired = true,
         ),
     )
 
     fun byId(id: String?): VoicePack? = all.firstOrNull { it.id == id }
+
+    /** Packs to list: everything on offer, plus retired packs that are still installed. */
+    fun offered(installed: Collection<VoicePack>): List<VoicePack> = all.filter { !it.retired || it in installed }
 }

@@ -49,7 +49,8 @@ add_subdirectory(${LLAMA_SRC} build-llama)
 # --------------------------------------------------------------------------
 
 add_library(${CMAKE_PROJECT_NAME} SHARED
-        llama_jni.cpp)
+        llama_jni.cpp
+        chat_core.cpp)
 
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
         GGML_SYSTEM_ARCH=${GGML_SYSTEM_ARCH}

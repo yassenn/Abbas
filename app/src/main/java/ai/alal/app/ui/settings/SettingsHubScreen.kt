@@ -20,7 +20,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import ai.alal.app.ui.SystemPromptScreen
 import ai.alal.app.ui.WriteAccessSection
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.ChatViewModel
 import ai.alal.app.viewmodel.PersonalViewModel
 import ai.alal.app.voice.SpeechInput
@@ -250,18 +249,18 @@ private fun HubHome(
                     OutlinedCard(
                         modifier = Modifier.fillMaxWidth().height(cardHeight).clip(RoundedCornerShape(16.dp)).clickable { onOpen(system) },
                         shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                     ) {
                         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(system.icon(), contentDescription = null, tint = AlalBlue, modifier = Modifier.size(24.dp))
+                                Icon(system.icon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                                 Spacer(Modifier.weight(1f))
                                 Text(
                                     "${SettingsRegistry.countFor(system)}",
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontSize = 13.sp,
-                                    color = Color.Gray
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Text(
@@ -285,7 +284,7 @@ private fun HubHome(
         } else {
             val results = remember(query) { SettingsSearch.search(query) }
             if (results.isEmpty()) {
-                Text("No settings match \"$query\".", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+                Text("No settings match \"$query\".", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                     items(results.size) { i ->
@@ -293,17 +292,17 @@ private fun HubHome(
                         OutlinedCard(
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onOpen(entry.system) },
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                         ) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(entry.system.icon(), contentDescription = null, tint = AlalBlue)
+                                Icon(entry.system.icon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(entry.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                     Text(
                                         "${entry.system.title} · ${entry.description}",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.Gray
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -343,7 +342,7 @@ fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) 
         Text(
             title,
             style = MaterialTheme.typography.titleSmall,
-            color = AlalBlue,
+            color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 8.dp)
         )
@@ -356,13 +355,13 @@ fun SettingsToggleRow(label: String, description: String, checked: Boolean, enab
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(description, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            Text(description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(
             checked = checked,
             onCheckedChange = onChange,
             enabled = enabled,
-            colors = SwitchDefaults.colors(checkedTrackColor = AlalBlue)
+            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
         )
     }
 }
@@ -371,7 +370,7 @@ fun SettingsToggleRow(label: String, description: String, checked: Boolean, enab
 fun SettingsInfoRow(label: String, description: String) {
     Column(Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(description, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+        Text(description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -380,10 +379,10 @@ fun SettingsActionRow(label: String, description: String, actionLabel: String, d
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(description, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            Text(description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         TextButton(onClick = onClick) {
-            Text(actionLabel, color = if (destructive) MaterialTheme.colorScheme.error else AlalBlue)
+            Text(actionLabel, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -429,7 +428,7 @@ private fun SystemPageHost(
                     ai.alal.app.inference.ModelLoadLog.attach(ai.alal.app.data.SecurityUtils.getEncryptedPrefs(ctx))
                     ai.alal.app.inference.ModelLoadLog.snapshot().asReversed()
                 }
-                Text("Last ${ai.alal.app.inference.ModelLoadLog.MAX} model-load events (no chat or personal data).", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+                Text("Last ${ai.alal.app.inference.ModelLoadLog.MAX} model-load events (no chat or personal data).", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (events.isEmpty()) Text("No model loads recorded yet.", style = MaterialTheme.typography.bodyMedium)
                 events.forEach {
                     Text(
@@ -479,17 +478,17 @@ private fun ModelPage(chatViewModel: ChatViewModel, onBack: () -> Unit, onOpenMo
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val modelDefault = currentModel?.contextSize ?: 4096
             val trained = currentModel?.trainedContext ?: 0
-            val options = ai.alal.app.data.ContextWindow.options(trained)
-            val effective = ai.alal.app.data.ContextWindow.effective(gen.contextWindow, modelDefault, trained)
-            var idx by remember(effective, options) {
-                mutableStateOf(options.indexOf(ai.alal.app.data.ContextWindow.snap(effective, options)).coerceAtLeast(0).toFloat())
-            }
-            val chosen = options[idx.toInt().coerceIn(0, options.lastIndex)]
             val totalRam = remember {
                 val mi = android.app.ActivityManager.MemoryInfo()
                 (ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mi)
                 mi.totalMem
             }
+            val options = ai.alal.app.data.ContextWindow.options(trained)
+            val effective = ai.alal.app.data.ContextWindow.effective(gen.contextWindow, modelDefault, trained, totalRam)
+            var idx by remember(effective, options) {
+                mutableStateOf(options.indexOf(ai.alal.app.data.ContextWindow.snap(effective, options)).coerceAtLeast(0).toFloat())
+            }
+            val chosen = options[idx.toInt().coerceIn(0, options.lastIndex)]
             Text("Context window: $chosen tokens", style = MaterialTheme.typography.bodyMedium)
             androidx.compose.material3.Slider(
                 value = idx,
@@ -502,7 +501,7 @@ private fun ModelPage(chatViewModel: ChatViewModel, onBack: () -> Unit, onOpenMo
                 steps = (options.size - 2).coerceAtLeast(0)
             )
             if (trained > 0) {
-                Text("Model trained up to $trained tokens.", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+                Text("Model trained up to $trained tokens.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (ai.alal.app.data.ContextWindow.kvExceedsRamShare(chosen, totalRam)) {
                 Text(
@@ -511,7 +510,7 @@ private fun ModelPage(chatViewModel: ChatViewModel, onBack: () -> Unit, onOpenMo
                     color = MaterialTheme.colorScheme.error
                 )
             }
-            Text("Model reloads to apply.", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+            Text("Model reloads to apply.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -597,17 +596,18 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
                 onChange = { voice.prefs.setVoiceInputEnabled(it) }
             )
             if (!SpeechInput.isSupported) {
-                Text(SpeechInput.UNSUPPORTED_MESSAGE, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Text(SpeechInput.UNSUPPORTED_MESSAGE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        ConversationSettingsSection(voice)
         SettingsSection("Read aloud") {
             SettingsToggleRow(
-                "Read replies aloud", "Speak each finished reply automatically",
+                "Read replies aloud", "Speak each reply as it is written",
                 checked = autoReadOn, enabled = availability == TtsAvailability.Ready,
                 onChange = { voice.prefs.setAutoRead(it) }
             )
             (availability as? TtsAvailability.Unavailable)?.let {
-                Text(it.message, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Text(it.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("Speech rate: ${"%.1f".format(speechRate)}x", style = MaterialTheme.typography.bodyMedium)
             Slider(value = speechRate, onValueChange = { voice.prefs.setSpeechRate(it); voice.output.updateSettings { s -> s.copy(speed = it) } }, valueRange = 0.5f..2.0f)
@@ -615,13 +615,13 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
             neuralError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
         SettingsSection("Voice picker") {
-            Text("Natural voices need a downloaded voice pack; otherwise the system voice is used.", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            Text("Natural voices need a downloaded voice pack; otherwise the system voice is used.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (installed.isEmpty()) {
                 val rec = VoicePacks.all.firstOrNull { it.recommended }
                 if (rec != null) {
-                    Text("Recommended: ${rec.displayName} (most natural, ~${rec.approxSizeMb} MB)", style = MaterialTheme.typography.bodyMedium)
+                    Text("Recommended: ${rec.displayName} (~${rec.approxSizeMb} MB). ${rec.note}", style = MaterialTheme.typography.bodyMedium)
                     if (progress[rec.id] == null) {
-                        Button(onClick = { install(rec) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = AlalBlue)) {
+                        Button(onClick = { install(rec) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
                             Text("Download ${rec.displayName} (~${rec.approxSizeMb} MB)")
                         }
                     } else {
@@ -664,7 +664,7 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
                         )
                         Column(Modifier.weight(1f)) {
                             Text(sp.name, style = MaterialTheme.typography.bodyMedium)
-                            if (sp.tag.isNotEmpty()) Text(sp.tag, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                            if (sp.tag.isNotEmpty()) Text(sp.tag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val playing = speakingId == "preview:${chosen.id}:${sp.id}"
                         TextButton(onClick = { if (playing) voice.output.stop() else voice.output.preview(chosen, sp.id, sp.name) }) {
@@ -675,8 +675,8 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
             }
         }
         SettingsSection("Voice packs") {
-            Text("Downloads use your Network privacy settings and are checksum-verified.", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-            VoicePacks.all.forEach { pack ->
+            Text("Downloads use your Network privacy settings and are checksum-verified.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            VoicePacks.offered(installed).forEach { pack ->
                 val isInstalled = pack in installed
                 val p = progress[pack.id]
                 Column(Modifier.fillMaxWidth()) {
@@ -685,23 +685,25 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
                             Text(pack.displayName, style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 "${packEngineName(pack)} · ${pack.language} · ~${pack.approxSizeMb} MB",
-                                style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (pack.note.isNotEmpty()) Text(pack.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (pack.license.isNotEmpty()) Text("Voice data: ${pack.license}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         when {
                             p != null -> TextButton(onClick = { jobs[pack.id]?.cancel() }) { Text("Cancel") }
                             isInstalled -> TextButton(onClick = { deleting = pack }) {
                                 Text("Delete", color = MaterialTheme.colorScheme.error)
                             }
-                            pack.sha256.isBlank() -> Text("Unavailable", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                            else -> Button(onClick = { install(pack) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = AlalBlue)) {
+                            pack.sha256.isBlank() -> Text("Unavailable", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            else -> Button(onClick = { install(pack) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
                                 Text("Download")
                             }
                         }
                     }
                     if (p != null) {
                         LinearProgressIndicator(progress = p.progress, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-                        Text(p.status, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                        Text(p.status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -741,7 +743,7 @@ private fun PromptBuilderPresets() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(p.name, style = MaterialTheme.typography.bodyMedium)
-                Text("${p.blockIds.size} blocks", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                Text("${p.blockIds.size} blocks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = { renaming = p }) { Icon(Icons.Outlined.Edit, contentDescription = "Rename preset ${p.name}") }
             IconButton(onClick = { deleting = p }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete preset ${p.name}") }

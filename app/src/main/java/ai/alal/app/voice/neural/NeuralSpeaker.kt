@@ -1,5 +1,6 @@
 package ai.alal.app.voice.neural
 
+import ai.alal.app.voice.SpeechChunk
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -11,34 +12,58 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Streams speech: sentence N+1 is synthesized while sentence N plays, so audio starts after the
- * first sentence. Spoken text is never logged.
+ * Streams speech. Chunks can be queued while earlier ones are still playing (a reply that
+ * is still being written), and chunk N+1 is synthesized while chunk N plays, so audio
+ * starts after the first sentence. Spoken text is never logged.
  */
-private const val PAUSE_MS = 150
-
 class NeuralSpeaker(private val engine: NeuralTtsEngine) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var job: Job? = null
     @Volatile private var track: AudioTrack? = null
+    @Volatile private var queue: Channel<SpeechChunk>? = null
 
+    /** Loudness of what is being played, 0..1, for a speaking indicator. 0 when silent. */
+    private val _level = MutableStateFlow(0f)
+    val level: StateFlow<Float> = _level
+
+    /** Speaks a complete list of chunks. */
     fun speak(
         pack: VoicePack,
         packDir: java.io.File,
-        sentences: List<String>,
+        chunks: List<SpeechChunk>,
+        speakerId: Int,
+        speed: Float,
+        onError: (String) -> Unit = {},
+        onFinished: () -> Unit,
+    ) {
+        if (chunks.isEmpty()) {
+            stop()
+            onFinished()
+            return
+        }
+        begin(pack, packDir, speakerId, speed, onError, onFinished)
+        enqueue(chunks)
+        endInput()
+    }
+
+    /** Opens a session: [enqueue] chunks as they become available, then call [endInput]. */
+    fun begin(
+        pack: VoicePack,
+        packDir: java.io.File,
         speakerId: Int,
         speed: Float,
         onError: (String) -> Unit = {},
         onFinished: () -> Unit,
     ) {
         stop()
-        if (sentences.isEmpty()) {
-            onFinished()
-            return
-        }
+        val input = Channel<SpeechChunk>(Channel.UNLIMITED)
+        queue = input
         job = scope.launch {
             var completed = false
             try {
@@ -49,17 +74,15 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                     onError("model loaded but reports no sample rate")
                     return@launch
                 }
+                // One chunk synthesized ahead of the one being played.
                 val audio = Channel<FloatArray>(capacity = 1)
                 val producer = launch {
                     try {
-                        val gap = FloatArray((rate * PAUSE_MS / 1000).toInt())
-                        for ((i, s) in sentences.withIndex()) {
+                        for (chunk in input) {
                             if (!isActive) break
-                            val pcm = engine.synthesize(s, speakerId, speed)
-                            if (pcm != null && pcm.isNotEmpty()) {
-                                audio.send(pcm)
-                                if (i < sentences.size - 1) audio.send(gap) // short natural pause between sentences
-                            }
+                            val pcm = engine.synthesize(chunk.text, speakerId, speed) ?: continue
+                            if (pcm.isEmpty()) continue
+                            audio.send(PcmShaping.shape(pcm, rate, (chunk.pauseAfterMs / speed.coerceIn(0.5f, 2f)).toInt()))
                         }
                     } finally {
                         audio.close()
@@ -70,11 +93,14 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                 var frames = 0L
                 try {
                     t.play()
+                    val slice = (rate / 20).coerceAtLeast(256) // 50 ms: Stop and the level meter react quickly
                     var trackDead = false
                     for (pcm in audio) {
                         var off = 0
                         while (off < pcm.size && isActive) {
-                            val n = t.write(pcm, off, pcm.size - off, AudioTrack.WRITE_BLOCKING)
+                            val len = minOf(slice, pcm.size - off)
+                            _level.value = PcmShaping.level(pcm, off, len)
+                            val n = t.write(pcm, off, len, AudioTrack.WRITE_BLOCKING)
                             if (n <= 0) { trackDead = true; break }
                             off += n
                         }
@@ -95,6 +121,7 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                     }
                     completed = true
                 } finally {
+                    _level.value = 0f
                     producer.cancel()
                     try { t.pause(); t.flush() } catch (_: Exception) {}
                     t.release()
@@ -113,6 +140,16 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
         }
     }
 
+    fun enqueue(chunks: List<SpeechChunk>) {
+        val q = queue ?: return
+        for (c in chunks) q.trySend(c)
+    }
+
+    /** No more chunks will come: playback finishes once the queue has been spoken. */
+    fun endInput() {
+        queue?.close()
+    }
+
     private fun newTrack(rate: Int): AudioTrack {
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         return AudioTrack.Builder()
@@ -129,19 +166,64 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
-            .setBufferSizeInBytes(maxOf(min, rate * 4))
+            // About 300 ms (4 bytes per sample): short enough that Stop is heard at once.
+            .setBufferSizeInBytes(maxOf(min, rate * 4 * 3 / 10))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
     }
 
     fun stop() {
+        queue?.close()
+        queue = null
         job?.cancel()
         job = null
+        _level.value = 0f
         try { track?.pause(); track?.flush() } catch (_: Exception) {}
     }
 
     fun dispose() {
         stop()
         scope.cancel()
+    }
+}
+
+/** Sample-level touches that make chunked speech sound continuous. Pure Kotlin, unit tested. */
+object PcmShaping {
+    private const val SILENCE = 0.004f
+    private const val KEEP_MS = 25
+    private const val FADE_MS = 6
+
+    /**
+     * Trims the engine's own leading/trailing silence (it varies per sentence, which makes
+     * the rhythm uneven), fades both edges so chunk joins do not click, and appends exactly
+     * [pauseMs] of silence.
+     */
+    fun shape(pcm: FloatArray, rate: Int, pauseMs: Int): FloatArray {
+        val keep = rate * KEEP_MS / 1000
+        var first = 0
+        while (first < pcm.size && kotlin.math.abs(pcm[first]) < SILENCE) first++
+        if (first == pcm.size) return FloatArray((rate.toLong() * pauseMs.coerceAtLeast(0) / 1000).toInt())
+        var last = pcm.size - 1
+        while (last > first && kotlin.math.abs(pcm[last]) < SILENCE) last--
+        val from = (first - keep).coerceAtLeast(0)
+        val to = (last + 1 + keep).coerceAtMost(pcm.size)
+        val voiced = to - from
+        val out = FloatArray(voiced + (rate.toLong() * pauseMs.coerceAtLeast(0) / 1000).toInt())
+        System.arraycopy(pcm, from, out, 0, voiced)
+        val fade = minOf(rate * FADE_MS / 1000, voiced / 2)
+        for (i in 0 until fade) {
+            val g = i.toFloat() / fade
+            out[i] *= g
+            out[voiced - 1 - i] *= g
+        }
+        return out
+    }
+
+    /** Loudness of a slice mapped to 0..1 (RMS, speech at normal level lands around 0.5). */
+    fun level(pcm: FloatArray, offset: Int, length: Int): Float {
+        if (length <= 0) return 0f
+        var sum = 0.0
+        for (i in offset until offset + length) sum += pcm[i] * pcm[i]
+        return (kotlin.math.sqrt(sum / length) * 4.0).toFloat().coerceIn(0f, 1f)
     }
 }

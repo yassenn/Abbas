@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.sp
 import ai.alal.app.data.PromptSuggestion
 import ai.alal.app.data.PromptSuggestions
 import ai.alal.app.data.SystemPromptSettings
-import ai.alal.app.ui.theme.AlalBlue
 
 /**
  * System Prompt tab.
@@ -118,9 +117,9 @@ fun SystemPromptScreen(
                             { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                         } else null,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AlalBlue.copy(alpha = 0.14f),
-                            selectedLabelColor = AlalBlue,
-                            selectedLeadingIconColor = AlalBlue
+                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            selectedLabelColor = MaterialTheme.colorScheme.primary,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.primary
                         )
                     )
                 }
@@ -172,7 +171,7 @@ fun SystemPromptScreen(
             Text(
                 "Prompt preview",
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.Gray,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
             )
             Spacer(Modifier.height(6.dp))
@@ -188,7 +187,7 @@ fun SystemPromptScreen(
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = if (preview.isBlank()) FontFamily.Default else FontFamily.Monospace,
                         fontSize = 12.sp,
-                        color = if (preview.isBlank()) Color.Gray else MaterialTheme.colorScheme.onSurface
+                        color = if (preview.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                     ),
                     modifier = Modifier.padding(12.dp)
                 )
@@ -201,7 +200,7 @@ fun SystemPromptScreen(
                 onClick = { onSave(draft) },
                 enabled = dirty,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AlalBlue)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -220,16 +219,16 @@ fun SystemPromptScreen(
                         onReset()
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.4f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                 ) {
                     Icon(
                         Icons.Outlined.Close,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = Color.Gray
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("Clear all", color = Color.Gray)
+                    Text("Clear all", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -248,14 +247,14 @@ private fun PromptHeader(active: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(AlalBlue.copy(alpha = 0.06f))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.06f))
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Outlined.AutoAwesome,
                 contentDescription = null,
-                tint = AlalBlue,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(Modifier.width(10.dp))
@@ -271,13 +270,13 @@ private fun PromptHeader(active: Boolean) {
                 "message. Mix a persona, a form of speech and a few rules — the " +
                 "assistant follows them for the rest of the conversation.",
             style = MaterialTheme.typography.bodySmall,
-            color = Color.Gray
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
         Text(
             if (active) "Active — applied to new messages" else "Not set — using the default assistant voice",
             style = MaterialTheme.typography.labelMedium,
-            color = if (active) AlalBlue else Color.Gray,
+            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Medium
         )
     }
@@ -291,7 +290,7 @@ private fun SectionHeader(
 ) {
     Column(modifier = Modifier.padding(top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = AlalBlue, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 title,
@@ -303,7 +302,7 @@ private fun SectionHeader(
         Text(
             subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = Color.Gray,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 26.dp)
         )
     }
@@ -322,9 +321,9 @@ private fun PersonaRow(
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) AlalBlue.copy(alpha = 0.08f)
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-        border = if (selected) BorderStroke(1.dp, AlalBlue.copy(alpha = 0.6f)) else null
+        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else null
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -333,7 +332,7 @@ private fun PersonaRow(
             RadioButton(
                 selected = selected,
                 onClick = onClick,
-                colors = RadioButtonDefaults.colors(selectedColor = AlalBlue)
+                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
             )
             Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -341,12 +340,12 @@ private fun PersonaRow(
                     label,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (selected) AlalBlue else MaterialTheme.colorScheme.onSurface
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     description,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -376,13 +375,13 @@ private fun OptionToggle(
             Text(
                 option.description,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.Gray
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AlalBlue)
+            colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = MaterialTheme.colorScheme.primary)
         )
     }
 }

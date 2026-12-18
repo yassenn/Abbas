@@ -16,7 +16,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ai.alal.app.data.GenerationSettings
-import ai.alal.app.ui.theme.AlalBlue
 import kotlin.math.roundToInt
 
 /**
@@ -109,7 +108,7 @@ fun GenerationSettingsDialog(
                         Icon(
                             imageVector = Icons.Outlined.Info,
                             contentDescription = "About Thinking",
-                            tint = if (showThinkingInfo) AlalBlue else Color.Gray.copy(alpha = 0.7f),
+                            tint = if (showThinkingInfo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
                             modifier = Modifier.size(16.dp).clickable { showThinkingInfo = !showThinkingInfo }
                         )
                     }
@@ -132,7 +131,7 @@ fun GenerationSettingsDialog(
                     Icon(
                         imageVector = Icons.Outlined.Info,
                         contentDescription = "About Seed",
-                        tint = if (showSeedInfo) AlalBlue else Color.Gray.copy(alpha = 0.7f),
+                        tint = if (showSeedInfo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
                         modifier = Modifier.size(16.dp).clickable { showSeedInfo = !showSeedInfo }
                     )
                 }
@@ -187,7 +186,7 @@ fun GenerationSettingsDialog(
                         )
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AlalBlue)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Text("Save")
             }
@@ -221,7 +220,7 @@ private fun SliderRow(
                 Icon(
                     imageVector = Icons.Outlined.Info,
                     contentDescription = "About $label",
-                    tint = if (showInfo) AlalBlue else Color.Gray.copy(alpha = 0.7f),
+                    tint = if (showInfo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
                     modifier = Modifier.size(16.dp).clickable { showInfo = !showInfo }
                 )
             }

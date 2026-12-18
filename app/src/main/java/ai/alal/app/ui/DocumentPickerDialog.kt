@@ -20,7 +20,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.alal.app.data.DocumentWithChunkCount
-import ai.alal.app.ui.theme.AlalBlue
 
 /**
  * Lets the user pull documents that already exist in the app into the current chat.
@@ -59,7 +58,7 @@ fun DocumentPickerDialog(
                         "Include documents that already exist in the app. A copy is added to " +
                             "this chat, so the original chat keeps its own.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(10.dp))
                     LazyColumn(
@@ -85,11 +84,11 @@ fun DocumentPickerDialog(
                 onClick = { onPick(selected.toList()) },
                 enabled = selected.isNotEmpty()
             ) {
-                Text("Add", color = AlalBlue)
+                Text("Add", color = MaterialTheme.colorScheme.primary)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = Color.Gray) }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     )
 }
@@ -105,7 +104,7 @@ private fun PickerRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable { onToggle() },
-        color = if (checked) AlalBlue.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        color = if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(
@@ -115,13 +114,13 @@ private fun PickerRow(
             Checkbox(
                 checked = checked,
                 onCheckedChange = { onToggle() },
-                colors = CheckboxDefaults.colors(checkedColor = AlalBlue)
+                colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
             )
             Spacer(Modifier.width(4.dp))
             Icon(
                 Icons.Outlined.Description,
                 contentDescription = null,
-                tint = AlalBlue,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(Modifier.width(10.dp))
@@ -137,14 +136,14 @@ private fun PickerRow(
                     Icon(
                         Icons.Outlined.Chat,
                         contentDescription = null,
-                        tint = Color.Gray,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(11.dp)
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         "${doc.sessionTitle ?: "No chat"} · ${doc.chunkCount} chunk${if (doc.chunkCount == 1) "" else "s"}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.Gray,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

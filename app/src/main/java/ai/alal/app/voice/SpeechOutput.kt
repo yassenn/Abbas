@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
-import ai.alal.app.voice.neural.NeuralSentences
 import ai.alal.app.voice.neural.NeuralSpeaker
 import ai.alal.app.voice.neural.NeuralEngineType
 import ai.alal.app.voice.neural.NeuralTtsEngine
@@ -98,7 +97,7 @@ class SpeechOutput(context: Context) {
         neuralSpeaker.speak(
             pack = pack,
             packDir = packManager.packDir(pack),
-            sentences = listOf(VoiceSpeakers.sample(name)),
+            chunks = listOf(SpeechChunk(VoiceSpeakers.sample(name), 0)),
             speakerId = speakerId,
             speed = _settings.value.speed,
             onError = { neuralFailed(it) },
@@ -189,71 +188,127 @@ class SpeechOutput(context: Context) {
     private val progressListener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) {}
 
-        override fun onDone(utteranceId: String?) {
-            finishIfLast(utteranceId, requireLast = true)
-        }
+        override fun onDone(utteranceId: String?) = utteranceEnded(utteranceId, failed = false)
 
         @Deprecated("Deprecated in Java")
-        override fun onError(utteranceId: String?) {
-            finishIfLast(utteranceId, requireLast = false)
-        }
+        override fun onError(utteranceId: String?) = utteranceEnded(utteranceId, failed = true)
 
-        override fun onStop(utteranceId: String?, interrupted: Boolean) {
-            finishIfLast(utteranceId, requireLast = false)
-        }
+        override fun onStop(utteranceId: String?, interrupted: Boolean) = utteranceEnded(utteranceId, failed = true)
     }
 
-    /** Utterance ids look like "generation:index:total". Stale generations are ignored. */
-    private fun finishIfLast(utteranceId: String?, requireLast: Boolean) {
+    // System-voice queue bookkeeping. Utterance ids look like "generation:index".
+    @Volatile private var sysQueued = 0
+    @Volatile private var sysDone = 0
+    @Volatile private var sysInputEnded = true
+
+    private fun utteranceEnded(utteranceId: String?, failed: Boolean) {
         val parts = utteranceId?.split(":") ?: return
-        if (parts.size != 3) return
-        val gen = parts[0].toIntOrNull() ?: return
+        if (parts.size != 2 || parts[0].toIntOrNull() != generation) return
         val index = parts[1].toIntOrNull() ?: return
-        val total = parts[2].toIntOrNull() ?: return
-        if (gen != generation) return
-        if (!requireLast || index == total - 1) _speakingMessageId.value = null
+        sysDone = maxOf(sysDone, index + 1)
+        if (failed || (sysInputEnded && sysDone >= sysQueued)) _speakingMessageId.value = null
     }
 
+    /** Loudness of the neural voice while it plays (0..1); 0 for the system voice. */
+    val level: StateFlow<Float> get() = neuralSpeaker.level
+
+    private fun isEnglish(pack: VoicePack?): Boolean =
+        if (pack != null) pack.language.startsWith("en") || pack.language == "multi"
+        else (appContext.resources.configuration.locales[0] ?: Locale.getDefault()).language == "en"
+
+    @Volatile private var stream: SpeechStream? = null
+    @Volatile private var streamId: String? = null
+    @Volatile private var streamNeural = false
+
+    /** Speaks a finished text. */
     fun speak(messageId: String, text: String, rate: Float) {
-        if (disposed) return
+        if (!beginStream(messageId, rate)) return
+        endStream(messageId, text)
+    }
+
+    /**
+     * Starts speaking a reply that is still being written. Follow with [feed] each time the
+     * text grows and [endStream] when it is complete. Returns false when nothing can speak.
+     */
+    fun beginStream(messageId: String, rate: Float): Boolean {
+        if (disposed) return false
         val pack = activeNeuralPack()
+        if (pack == null && (tts == null || _availability.value != TtsAvailability.Ready)) return false
+        stop()
+        val gen = ++generation
+        _neuralError.value = null
+        stream = SpeechStream(isEnglish(pack))
+        streamId = messageId
+        streamNeural = pack != null
+        _speakingMessageId.value = messageId
         if (pack != null) {
-            stop()
-            val sentences = NeuralSentences.split(text)
-            if (sentences.isEmpty()) return
-            val gen = ++generation
-            _speakingMessageId.value = messageId
-            _neuralError.value = null
-            neuralSpeaker.speak(
+            neuralSpeaker.begin(
                 pack = pack,
                 packDir = packManager.packDir(pack),
-                sentences = sentences,
                 speakerId = _settings.value.speakerId.coerceAtLeast(0),
                 speed = rate,
                 onError = { neuralFailed(it) },
             ) { if (gen == generation) _speakingMessageId.value = null }
+        } else {
+            sysQueued = 0
+            sysDone = 0
+            sysInputEnded = false
+            tts?.setSpeechRate(rate.coerceIn(0.5f, 2.0f))
+        }
+        return true
+    }
+
+    /** [fullText] is the whole reply so far. Sentences that are complete are queued. */
+    fun feed(messageId: String, fullText: String) {
+        if (streamId != messageId) return
+        val s = stream ?: return
+        queue(s.push(fullText))
+    }
+
+    fun endStream(messageId: String, fullText: String) {
+        if (streamId != messageId) return
+        val s = stream ?: return
+        queue(s.finish(fullText))
+        stream = null
+        streamId = null
+        if (streamNeural) {
+            neuralSpeaker.endInput()
+        } else {
+            sysInputEnded = true
+            if (sysDone >= sysQueued) _speakingMessageId.value = null
+        }
+    }
+
+    /** True while [messageId] is being fed through [feed]. */
+    fun isStreaming(messageId: String): Boolean = streamId == messageId
+
+    private fun queue(chunks: List<SpeechChunk>) {
+        if (chunks.isEmpty()) return
+        if (streamNeural) {
+            neuralSpeaker.enqueue(chunks)
             return
         }
         val engine = tts ?: return
-        if (_availability.value != TtsAvailability.Ready) return
-        stop()
+        val gen = generation
         val maxChunk = (TextToSpeech.getMaxSpeechInputLength() - 1).coerceIn(1, 1500)
-        val chunks = SpeechText.prepare(text, maxChunk)
-        if (chunks.isEmpty()) return
-        val gen = ++generation
-        engine.setSpeechRate(rate.coerceIn(0.5f, 2.0f))
-        _speakingMessageId.value = messageId
-        chunks.forEachIndexed { i, chunk ->
-            val result = engine.speak(chunk, TextToSpeech.QUEUE_ADD, null, "$gen:$i:${chunks.size}")
-            if (result != TextToSpeech.SUCCESS) {
-                stop()
-                return
+        for (chunk in chunks) {
+            for (piece in SpeechText.chunk(chunk.text, maxChunk)) {
+                if (engine.speak(piece, TextToSpeech.QUEUE_ADD, null, "$gen:${sysQueued++}") != TextToSpeech.SUCCESS) {
+                    stop()
+                    return
+                }
+            }
+            if (chunk.pauseAfterMs > 0) {
+                engine.playSilentUtterance(chunk.pauseAfterMs.toLong(), TextToSpeech.QUEUE_ADD, "$gen:${sysQueued++}")
             }
         }
     }
 
     fun stop() {
         generation++
+        stream = null
+        streamId = null
+        sysInputEnded = true
         neuralSpeaker.stop()
         try {
             tts?.stop()

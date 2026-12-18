@@ -62,7 +62,10 @@ class NeuralTtsEngine {
     }
 
     private fun buildConfig(pack: VoicePack, dir: File): OfflineTtsConfig {
-        val threads = minOf(4, Runtime.getRuntime().availableProcessors()).coerceAtLeast(1)
+        // Speech is often synthesized while the language model is still writing the reply on
+        // the fast cores. Piper is faster than real time on two threads; Kokoro needs more.
+        val cores = Runtime.getRuntime().availableProcessors()
+        val threads = (if (pack.engine == NeuralEngineType.PIPER) 2 else 4).coerceAtMost(cores).coerceAtLeast(1)
         val f = NeuralPackFiles.discover(dir, pack.engine)
         val model = when (pack.engine) {
             NeuralEngineType.KOKORO -> {

@@ -26,7 +26,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ai.alal.app.data.EmailAccount
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.PersonalViewModel
 import ai.alal.app.viewmodel.SourceState
 
@@ -34,10 +33,10 @@ import ai.alal.app.viewmodel.SourceState
 @Composable
 internal fun DmCheckCard(viewModel: PersonalViewModel, sources: SourceState, busy: Boolean) {
     if (sources.installedDmApps.isEmpty()) return
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Forum, contentDescription = null, tint = AlalBlue, modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.Forum, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Check DMs & inboxes", fontWeight = FontWeight.SemiBold)
             }
@@ -45,7 +44,7 @@ internal fun DmCheckCard(viewModel: PersonalViewModel, sources: SourceState, bus
                 if (sources.screenAccess) "Alal opens each app's inbox, reads it, comes back and drafts to-dos. Keep the phone unlocked."
                 else "Needs Screen reader switched on in Data access.",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
             )
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -62,7 +61,7 @@ internal fun DmCheckCard(viewModel: PersonalViewModel, sources: SourceState, bus
             Button(
                 onClick = viewModel::checkDms,
                 enabled = !busy && sources.screenAccess && sources.dmApps.any { p -> sources.installedDmApps.any { it.pkg == p } },
-                colors = ButtonDefaults.buttonColors(containerColor = AlalBlue)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) { Text("Check DMs now") }
         }
     }
@@ -99,30 +98,30 @@ internal fun EmailAndImportCard(viewModel: PersonalViewModel, sources: SourceSta
         "outlook" -> OutlookDialog(viewModel, onDismiss = { viewModel.cancelOutlook(); dialog = null })
     }
 
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         ListItem(
             headlineContent = { Text("Give chat my collected data automatically") },
             supportingContent = {
-                Text("Adds a short, relevant summary of your data to each message", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Text("Adds a short, relevant summary of your data to each message", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             },
             trailingContent = {
                 Switch(
                     checked = sources.chatAutoContext,
                     onCheckedChange = viewModel::setChatAutoContext,
-                    colors = SwitchDefaults.colors(checkedTrackColor = AlalBlue)
+                    colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
                 )
             },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         )
     }
     Spacer(Modifier.height(12.dp))
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         Column(Modifier.padding(16.dp)) {
             Text("Context mode", fontWeight = FontWeight.SemiBold)
             Text(
                 "Smart adds data only when your message needs it. Off sends none.",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -150,17 +149,17 @@ internal fun EmailAndImportCard(viewModel: PersonalViewModel, sources: SourceSta
         }
     }
     Spacer(Modifier.height(12.dp))
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         ListItem(
             headlineContent = { Text("Let chat query phone data (on-device tools)") },
             supportingContent = {
-                Text("Read-only lookups, run locally", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Text("Read-only lookups, run locally", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             },
             trailingContent = {
                 Switch(
                     checked = sources.chatTools,
                     onCheckedChange = viewModel::setChatTools,
-                    colors = SwitchDefaults.colors(checkedTrackColor = AlalBlue)
+                    colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
                 )
             },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -168,7 +167,7 @@ internal fun EmailAndImportCard(viewModel: PersonalViewModel, sources: SourceSta
     }
     Spacer(Modifier.height(12.dp))
 
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         Column(Modifier.padding(vertical = 8.dp)) {
             ListItem(
                 headlineContent = { Text("Email") },
@@ -176,16 +175,16 @@ internal fun EmailAndImportCard(viewModel: PersonalViewModel, sources: SourceSta
                     Text(
                         if (sources.emailAccounts.isEmpty()) "Add Gmail, Outlook or IMAP accounts below"
                         else "${sources.emailAccounts.size} account(s) · read-only, nothing is marked read",
-                        style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
-                leadingContent = { Icon(Icons.Outlined.Email, contentDescription = null, tint = AlalBlue) },
+                leadingContent = { Icon(Icons.Outlined.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingContent = {
                     Switch(
                         checked = sources.email && sources.emailAccounts.isNotEmpty(),
                         onCheckedChange = viewModel::setEmail,
                         enabled = sources.emailAccounts.isNotEmpty(),
-                        colors = SwitchDefaults.colors(checkedTrackColor = AlalBlue)
+                        colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
                     )
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -211,7 +210,7 @@ internal fun EmailAndImportCard(viewModel: PersonalViewModel, sources: SourceSta
             Text(
                 "Tuta has no IMAP by design, so Alal reads Tuta through App notifications and Check DMs.",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.Gray,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
 
@@ -222,10 +221,10 @@ internal fun EmailAndImportCard(viewModel: PersonalViewModel, sources: SourceSta
                 supportingContent = {
                     Text(
                         "WhatsApp: open a chat → ⋮ → More → Export chat → Alal. Or pick a Telegram Desktop export or an Instagram / Facebook / X data download (.zip).",
-                        style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
-                leadingContent = { Icon(Icons.Outlined.FileDownload, contentDescription = null, tint = AlalBlue) },
+                leadingContent = { Icon(Icons.Outlined.FileDownload, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent)
             )
             Row(Modifier.padding(start = 48.dp)) {
@@ -240,7 +239,7 @@ internal fun EmailAndImportCard(viewModel: PersonalViewModel, sources: SourceSta
 
 @Composable
 private fun HorizontalDividerCompat() {
-    Divider(Modifier.padding(vertical = 8.dp), color = Color.Gray.copy(alpha = 0.1f))
+    Divider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
 }
 
 @Composable
@@ -263,7 +262,7 @@ private fun PasswordAccountDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(help, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (helpUrl != null) {
                     TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(helpUrl))) }) {
                         Text("Create app password")
@@ -311,7 +310,7 @@ private fun OutlookDialog(viewModel: PersonalViewModel, onDismiss: () -> Unit) {
                 if (state.code == null) {
                     Text(
                         "Microsoft only allows sign-in through its own login. One-time setup: in the Azure portal → App registrations → New registration, choose \"Personal Microsoft accounts only\", turn on \"Allow public client flows\", then paste the Application (client) ID here.",
-                        style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TextButton(onClick = {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade")))
@@ -323,12 +322,12 @@ private fun OutlookDialog(viewModel: PersonalViewModel, onDismiss: () -> Unit) {
                     OutlinedTextField(value = clientId, onValueChange = { clientId = it.trim() }, label = { Text("Application (client) ID") }, singleLine = true)
                 } else {
                     Text("Open the Microsoft page, sign in, and enter this code:")
-                    Text(state.code!!, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Monospace, color = AlalBlue)
+                    Text(state.code!!, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
                     TextButton(onClick = {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(state.url ?: "https://microsoft.com/devicelogin")))
                     }) { Text("Open microsoft.com/devicelogin") }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AlalBlue)
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(8.dp))
                         Text("Waiting for you to finish signing in…", style = MaterialTheme.typography.bodySmall)
                     }
@@ -363,17 +362,17 @@ private val SUMMARY_PRESETS = listOf(
 internal fun SummaryInstructionsCard(viewModel: PersonalViewModel, sources: SourceState) {
     var expanded by remember { mutableStateOf(false) }
     var draft by remember(sources.summaryInstructions) { mutableStateOf(sources.summaryInstructions) }
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.EditNote, contentDescription = null, tint = AlalBlue, modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.EditNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Summary instructions", fontWeight = FontWeight.SemiBold)
                     Text(
                         if (sources.summaryInstructions.isBlank()) "Tell Alal how to summarize: focus, tone, what to ignore"
                         else sources.summaryInstructions.lines().first().take(60) + if (sources.summaryInstructions.length > 60) "…" else "",
-                        style = MaterialTheme.typography.bodySmall, color = Color.Gray, maxLines = 1
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
                     )
                 }
                 TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Close" else "Edit") }
@@ -410,7 +409,7 @@ internal fun SummaryInstructionsCard(viewModel: PersonalViewModel, sources: Sour
                     TextButton(
                         onClick = { viewModel.setSummaryInstructions(draft.trim()); expanded = false },
                         enabled = draft.trim() != sources.summaryInstructions
-                    ) { Text("Save", color = AlalBlue, fontWeight = FontWeight.SemiBold) }
+                    ) { Text("Save", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }
@@ -429,10 +428,10 @@ internal fun SummarySettingsCard(viewModel: PersonalViewModel, sources: SourceSt
     val textDirty = language != o.language || vip != o.vip || mute != o.mute
     var creativity by remember(o.creativity) { mutableStateOf(o.creativity) }
 
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Tune, contentDescription = null, tint = AlalBlue, modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Summary settings", fontWeight = FontWeight.SemiBold)
@@ -441,7 +440,7 @@ internal fun SummarySettingsCard(viewModel: PersonalViewModel, sources: SourceSt
                             label(LENGTHS, o.length), "by " + label(GROUPINGS, o.grouping).lowercase(),
                             label(SCOPES, o.scope).lowercase(), "to-dos " + label(TODO_MODES, o.todoMode).lowercase()
                         ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall, color = Color.Gray, maxLines = 1
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
                     )
                 }
                 TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Close" else "Adjust") }
@@ -450,7 +449,7 @@ internal fun SummarySettingsCard(viewModel: PersonalViewModel, sources: SourceSt
 
             SettingLabel("Model")
             if (sources.summaryModels.isEmpty()) {
-                Text("Download a model in the AI Hub first.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Text("Download a model in the AI Hub first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 val recommended = sources.summaryModels.first()
                 val chosen = sources.summaryModels.firstOrNull { it.first == o.modelId }
@@ -461,7 +460,7 @@ internal fun SummarySettingsCard(viewModel: PersonalViewModel, sources: SourceSt
                 ) { v -> viewModel.updateSummaryOptions { it.copy(modelId = v) } }
                 Text(
                     "Recommended for summaries: ${recommended.second}. Alal switches to it for summaries and back to your chat model afterwards.",
-                    style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -507,9 +506,9 @@ internal fun SummarySettingsCard(viewModel: PersonalViewModel, sources: SourceSt
                 onValueChangeFinished = { viewModel.updateSummaryOptions { it.copy(creativity = creativity) } },
                 valueRange = 0f..1f,
                 steps = 9,
-                colors = SliderDefaults.colors(thumbColor = AlalBlue, activeTrackColor = AlalBlue)
+                colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary)
             )
-            Text("Low sticks to the facts; high reads more between the lines.", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            Text("Low sticks to the facts; high reads more between the lines.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             SettingLabel("People & filters")
             OutlinedTextField(
@@ -528,7 +527,7 @@ internal fun SummarySettingsCard(viewModel: PersonalViewModel, sources: SourceSt
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = {
                         viewModel.updateSummaryOptions { it.copy(language = language.trim(), vip = vip.trim(), mute = mute.trim()) }
-                    }) { Text("Save", color = AlalBlue, fontWeight = FontWeight.SemiBold) }
+                    }) { Text("Save", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
                 }
             }
 
@@ -545,7 +544,7 @@ internal fun SummarySettingsCard(viewModel: PersonalViewModel, sources: SourceSt
             }
 
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = viewModel::resetSummaryOptions) { Text("Reset to defaults", color = Color.Gray) }
+                TextButton(onClick = viewModel::resetSummaryOptions) { Text("Reset to defaults", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
     }
@@ -564,7 +563,7 @@ private fun label(options: List<Pair<String, String>>, value: String) =
 @Composable
 private fun SettingLabel(text: String) {
     Text(
-        text, style = MaterialTheme.typography.labelMedium, color = AlalBlue, fontWeight = FontWeight.SemiBold,
+        text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)
     )
 }
@@ -583,11 +582,11 @@ private fun ToggleLine(text: String, checked: Boolean, enabled: Boolean = true, 
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else Color.Gray
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
         )
         Switch(
             checked = checked && enabled, onCheckedChange = onChange, enabled = enabled,
-            colors = SwitchDefaults.colors(checkedTrackColor = AlalBlue)
+            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
         )
     }
 }
@@ -602,16 +601,16 @@ internal fun NetworkPrivacyCard() {
     var port by remember { mutableStateOf(if (np.route.mode == np.SOCKS) np.route.port.toString() else "1080") }
     val orbotInstalled = remember { context.packageManager.getLaunchIntentForPackage("org.torproject.android") != null }
 
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Shield, contentDescription = null, tint = AlalBlue, modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Network privacy", fontWeight = FontWeight.SemiBold)
             }
             Text(
                 "Web search, page reading, model downloads and mail normally connect directly, so those servers see your IP address. Route them through Tor to hide it.",
-                style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(vertical = 6.dp)
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp)
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(np.OFF to "Direct", np.TOR to "Tor (Orbot)", np.SOCKS to "Custom proxy").forEach { (value, label) ->
@@ -629,7 +628,7 @@ internal fun NetworkPrivacyCard() {
                 Text(
                     if (orbotInstalled) "Open Orbot and connect. While Tor is off, Alal's connections fail instead of going direct."
                     else "Install Orbot (Tor for Android), connect it, then come back. Until then Alal's connections fail instead of going direct.",
-                    style = MaterialTheme.typography.labelSmall, color = AlalBlue, modifier = Modifier.padding(top = 6.dp)
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)
                 )
                 if (!orbotInstalled) {
                     TextButton(onClick = {
@@ -647,7 +646,7 @@ internal fun NetworkPrivacyCard() {
                     TextButton(
                         onClick = { np.save(context, ai.alal.app.net.NetworkPrivacy.Route(np.SOCKS, host, port.toIntOrNull() ?: 1080)) },
                         enabled = host.isNotBlank() && (port.toIntOrNull() ?: 0) in 1..65535
-                    ) { Text("Save", color = AlalBlue, fontWeight = FontWeight.SemiBold) }
+                    ) { Text("Save", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }

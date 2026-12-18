@@ -41,7 +41,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.alal.app.ui.theme.AlalBlue
 
 private const val PREFS_NAME = "prompt_builder"
 private const val KEY_PRESETS = "presets"
@@ -120,9 +119,9 @@ fun PromptBuilderSheet(
                                 { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             } else null,
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AlalBlue.copy(alpha = 0.14f),
-                                selectedLabelColor = AlalBlue,
-                                selectedLeadingIconColor = AlalBlue
+                                selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                selectedLabelColor = MaterialTheme.colorScheme.primary,
+                                selectedLeadingIconColor = MaterialTheme.colorScheme.primary
                             )
                         )
                     }
