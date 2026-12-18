@@ -55,3 +55,6 @@
 
 # Health Connect
 -keep class androidx.health.connect.client.** { *; }
+
+# Rust core JNI surface: native method names must survive R8.
+-keep class ai.alal.app.core.NativeCore { *; }

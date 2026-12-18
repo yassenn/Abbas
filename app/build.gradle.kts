@@ -4,6 +4,21 @@ plugins {
     id("kotlin-kapt")
 }
 
+// Rust core (core-rs): on by default. -PrustCore=false builds without it; the app then runs
+// the Kotlin implementations that every Rust-backed function keeps as its fallback.
+val rustCoreEnabled = project.findProperty("rustCore")?.toString() != "false"
+val rustCrateDir = rootProject.file("core-rs")
+val rustJniLibsDir = layout.buildDirectory.dir("rustJniLibs")
+val rustHostLib = rustCrateDir.resolve(
+    "target/release/" + System.getProperty("os.name").lowercase().let {
+        when {
+            it.contains("mac") -> "libalal_core.dylib"
+            it.contains("win") -> "alal_core.dll"
+            else -> "libalal_core.so"
+        }
+    }
+)
+
 android {
     namespace = "ai.alal.app"
     compileSdk = 34
@@ -13,9 +28,10 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 211
-        versionName = "1.6.50-cpu"
+        versionCode = 212
+        versionName = "1.6.51-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
+        buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
 
         // -PlegacyBridge=true builds a one-time update for the old "Abbas" install
         // (package ai.abbas.app). It is the same app plus ModelShareProvider, so once
@@ -23,8 +39,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 211
-            versionName = "1.6.50-cpu-bridge"
+            versionCode = 212
+            versionName = "1.6.51-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
@@ -69,6 +85,10 @@ android {
 
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.8"
+    }
+
+    if (rustCoreEnabled) {
+        sourceSets["main"].jniLibs.srcDir(rustJniLibsDir)
     }
 
     packaging {
@@ -170,4 +190,40 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// ── Rust core build ────────────────────────────────────────────────────────
+// cargo-ndk builds libalal_core.so for the packaged ABIs; a host build of the same crate
+// lets the JVM unit tests run the Rust path and compare it with the Kotlin one.
+if (rustCoreEnabled) {
+    val rustAbis = buildList {
+        add("arm64-v8a")
+        if (project.findProperty("includeX86")?.toString() == "true") add("x86_64")
+    }
+    val cargoNdkBuild = tasks.register<Exec>("cargoNdkBuild") {
+        group = "rust"
+        description = "Builds the Rust core for Android and the host."
+        inputs.dir(rustCrateDir.resolve("src"))
+        inputs.files(rustCrateDir.resolve("Cargo.toml"), rustCrateDir.resolve("Cargo.lock"))
+        inputs.property("abis", rustAbis)
+        outputs.dir(rustJniLibsDir)
+        outputs.file(rustHostLib)
+        environment("ANDROID_NDK_HOME", android.ndkDirectory.absolutePath)
+        environment("ANDROID_PLATFORM", "26")
+        environment("HOST", "1")
+        commandLine(
+            listOf(rootProject.file("scripts/build-rust-android.sh").absolutePath, rustCrateDir.absolutePath, rustJniLibsDir.get().asFile.absolutePath) + rustAbis
+        )
+    }
+    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach {
+        dependsOn(cargoNdkBuild)
+    }
+    tasks.withType<Test>().configureEach {
+        dependsOn(cargoNdkBuild)
+        inputs.file(rustHostLib) // a changed core must re-run the tests
+        systemProperty("alal.core.lib", rustHostLib.absolutePath)
+        systemProperty("alal.core.required", "true")
+        systemProperty("alal.bench", project.findProperty("bench")?.toString() ?: "false")
+        if (project.findProperty("bench")?.toString() == "true") testLogging.showStandardStreams = true
+    }
 }
