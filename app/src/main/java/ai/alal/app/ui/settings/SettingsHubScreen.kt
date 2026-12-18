@@ -479,17 +479,17 @@ private fun ModelPage(chatViewModel: ChatViewModel, onBack: () -> Unit, onOpenMo
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val modelDefault = currentModel?.contextSize ?: 4096
             val trained = currentModel?.trainedContext ?: 0
-            val options = ai.alal.app.data.ContextWindow.options(trained)
-            val effective = ai.alal.app.data.ContextWindow.effective(gen.contextWindow, modelDefault, trained)
-            var idx by remember(effective, options) {
-                mutableStateOf(options.indexOf(ai.alal.app.data.ContextWindow.snap(effective, options)).coerceAtLeast(0).toFloat())
-            }
-            val chosen = options[idx.toInt().coerceIn(0, options.lastIndex)]
             val totalRam = remember {
                 val mi = android.app.ActivityManager.MemoryInfo()
                 (ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mi)
                 mi.totalMem
             }
+            val options = ai.alal.app.data.ContextWindow.options(trained)
+            val effective = ai.alal.app.data.ContextWindow.effective(gen.contextWindow, modelDefault, trained, totalRam)
+            var idx by remember(effective, options) {
+                mutableStateOf(options.indexOf(ai.alal.app.data.ContextWindow.snap(effective, options)).coerceAtLeast(0).toFloat())
+            }
+            val chosen = options[idx.toInt().coerceIn(0, options.lastIndex)]
             Text("Context window: $chosen tokens", style = MaterialTheme.typography.bodyMedium)
             androidx.compose.material3.Slider(
                 value = idx,

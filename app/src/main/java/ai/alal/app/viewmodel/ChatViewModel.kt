@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.net.Uri
@@ -157,6 +158,7 @@ class ChatViewModel(
             .putStringSet("sys_style_ids", settings.styleIds.toSet())
             .putStringSet("sys_option_ids", settings.optionIds.toSet())
             .apply()
+        warmUpSystemPrompt()
     }
 
     fun resetSystemPromptSettings() = updateSystemPromptSettings(SystemPromptSettings())
@@ -555,6 +557,7 @@ class ChatViewModel(
             if (result.isSuccess) {
                 prefs.edit().putString("last_model_id", model.id).apply()
                 _uiState.value = ChatUiState.Ready
+                warmUpSystemPrompt()
             } else {
                 val exception = result.exceptionOrNull()
                 when (exception) {
@@ -909,8 +912,7 @@ class ChatViewModel(
             }
 
             trace.mark("documents")
-            val currentDate = java.time.LocalDate.now()
-                .format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy"))
+            val currentDate = currentDateLine()
 
             val ctxMode = if (personalSettings.chatAutoContextEnabled) {
                 ContextPolicy.Mode.fromName(personalSettings.contextMode)
@@ -938,7 +940,7 @@ class ChatViewModel(
             trace.mark("phone_data")
 
             val finalContext = buildString {
-                appendLine("Current Date: $currentDate")
+                appendLine(currentDate)
                 if (webContext.isNotBlank()) {
                     appendLine()
                     appendLine(
@@ -1287,6 +1289,41 @@ class ChatViewModel(
         else -> 200L
     }
 
+    private fun currentDateLine(): String = "Current Date: " + java.time.LocalDate.now()
+        .format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy"))
+
+    /** The system turn: persona and rules, then the tool manifest, then retrieved context. */
+    private fun systemContextOf(manifest: String, context: String): String = buildString {
+        val persona = _systemPromptSettings.value.buildPrompt()
+        if (persona.isNotBlank()) {
+            appendLine(persona)
+            appendLine()
+        }
+        if (manifest.isNotBlank()) {
+            appendLine(manifest)
+            appendLine()
+        }
+        append(context.trim())
+    }.trim()
+
+    private var warmUpJob: Job? = null
+
+    /**
+     * Reads the system turn of a plain chat (no web, document or phone context) into the
+     * model's cache in the background, so the first question after loading a model, starting
+     * a new chat or changing the persona does not wait for it. Text never leaves the device.
+     */
+    private fun warmUpSystemPrompt() {
+        warmUpJob?.cancel()
+        warmUpJob = viewModelScope.launch(Dispatchers.Default + exceptionHandler) {
+            delay(400) // settle: several settings toggles in a row warm once
+            if (_uiState.value != ChatUiState.Ready || _generatingMessage.value != null) return@launch
+            val settings = _generationSettings.value
+            val thinking = settings.enableThinking && llmEngineManager.thinkingTags.supported
+            llmEngineManager.warmUp(systemContextOf("", currentDateLine()), thinking)
+        }
+    }
+
     private fun generateInternal(
         query: String,
         sessionId: String,
@@ -1324,18 +1361,7 @@ class ChatViewModel(
                         ""
                     }
                 } else ""
-                val systemContext = buildString {
-                    val persona = _systemPromptSettings.value.buildPrompt()
-                    if (persona.isNotBlank()) {
-                        appendLine(persona)
-                        appendLine()
-                    }
-                    if (manifest.isNotBlank()) {
-                        appendLine(manifest)
-                        appendLine()
-                    }
-                    append(context.trim())
-                }.trim()
+                val systemContext = systemContextOf(manifest, context)
 
                 // Capture the current history to avoid concurrent modification issues.
                 // The current turn's RAW user message may already have been mirrored into
