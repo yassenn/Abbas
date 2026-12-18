@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,7 +55,6 @@ import ai.alal.app.agent.spec
 import ai.alal.app.data.AgentScheduleEntity
 import ai.alal.app.mcp.AgentConfig
 import ai.alal.app.mcp.UnattendedPolicy
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.AgentTaskViewModel
 import java.time.DayOfWeek
 import java.time.Instant
@@ -120,7 +118,7 @@ fun SchedulesPane(
                                 Text(s.goal, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     ScheduleMath.describe(s.spec(), zone),
-                                    style = MaterialTheme.typography.labelMedium, color = AlalBlue
+                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary
                                 )
                             }
                             Switch(checked = s.enabled, onCheckedChange = { vm.setScheduleEnabled(s, it) })
@@ -145,7 +143,6 @@ fun SchedulesPane(
         }
         Button(
             onClick = { onDraft(newScheduleDraft("")) },
-            colors = ButtonDefaults.buttonColors(containerColor = AlalBlue),
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         ) {
             Icon(Icons.Filled.Add, contentDescription = null)

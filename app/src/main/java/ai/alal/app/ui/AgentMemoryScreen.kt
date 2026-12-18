@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -39,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ai.alal.app.mcp.MemoryKind
 import ai.alal.app.mcp.MemoryLimits
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.AgentTaskViewModel
 
 private data class MemoryDraft(val id: Long, val kind: MemoryKind, val text: String)
@@ -125,7 +123,7 @@ fun MemoryPane(vm: AgentTaskViewModel, modifier: Modifier = Modifier) {
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(kind.label, style = MaterialTheme.typography.labelSmall, color = AlalBlue)
+                            Text(kind.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             Text(m.text, style = MaterialTheme.typography.bodyMedium)
                         }
                         IconButton(onClick = { draft = MemoryDraft(m.id, kind, m.text) }) { Icon(Icons.Filled.Edit, contentDescription = "Edit this memory") }
@@ -141,7 +139,7 @@ fun MemoryPane(vm: AgentTaskViewModel, modifier: Modifier = Modifier) {
             }
             Button(
                 onClick = { draft = MemoryDraft(0, MemoryKind.PREFERENCE, "") },
-                colors = ButtonDefaults.buttonColors(containerColor = AlalBlue), modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))

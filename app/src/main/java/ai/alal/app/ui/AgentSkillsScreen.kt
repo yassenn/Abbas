@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.alal.app.mcp.SkillParser
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.AgentTaskViewModel
 
 /**
@@ -61,7 +59,7 @@ fun SkillsPane(vm: AgentTaskViewModel, onUse: (String, String?) -> Unit, modifie
             "A skill is a set of instructions for one kind of task. The agent loads a skill that fits the goal. A skill can limit which tools a run uses; it can never skip an approval.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = AlalBlue) }
+        notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
 
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(skills, key = { it.id }) { skill ->
@@ -107,7 +105,6 @@ fun SkillsPane(vm: AgentTaskViewModel, onUse: (String, String?) -> Unit, modifie
 
         Button(
             onClick = { vm.findSkillFiles(); importing = true },
-            colors = ButtonDefaults.buttonColors(containerColor = AlalBlue),
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         ) {
             Icon(Icons.Filled.Add, contentDescription = null)

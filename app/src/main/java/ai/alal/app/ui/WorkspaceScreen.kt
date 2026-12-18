@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,7 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import ai.alal.app.repository.WorkspaceStore
-import ai.alal.app.ui.theme.AlalBlue
+import ai.alal.app.ui.theme.success
 import ai.alal.app.viewmodel.AgentTaskViewModel
 
 /**
@@ -74,7 +73,7 @@ fun WorkspacePane(vm: AgentTaskViewModel, modifier: Modifier = Modifier) {
             items(folders, key = { it.uri }) { folder ->
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Folder, contentDescription = null, tint = AlalBlue)
+                        Icon(Icons.Filled.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -95,7 +94,6 @@ fun WorkspacePane(vm: AgentTaskViewModel, modifier: Modifier = Modifier) {
         Button(
             onClick = { picker.launch(null) },
             enabled = folders.size < WorkspaceStore.MAX_FOLDERS,
-            colors = ButtonDefaults.buttonColors(containerColor = AlalBlue),
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         ) {
             Icon(Icons.Filled.Add, contentDescription = null)
@@ -108,7 +106,7 @@ fun WorkspacePane(vm: AgentTaskViewModel, modifier: Modifier = Modifier) {
 /** What a pending action would change: added lines green, removed lines red, markers muted. */
 @Composable
 fun ActionPreview(preview: String, modifier: Modifier = Modifier) {
-    val added = Color(0xFF2E7D32)
+    val added = MaterialTheme.colorScheme.success
     val removed = MaterialTheme.colorScheme.error
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val text = buildAnnotatedString {

@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -72,7 +71,8 @@ import ai.alal.app.mcp.AgentStepStatus
 import ai.alal.app.mcp.ApprovalDecision
 import ai.alal.app.mcp.TaskSummarizer
 import ai.alal.app.mcp.ToolRisk
-import ai.alal.app.ui.theme.AlalBlue
+import ai.alal.app.ui.theme.success
+import ai.alal.app.ui.theme.warning
 import ai.alal.app.viewmodel.AgentTaskViewModel
 
 /**
@@ -250,7 +250,7 @@ fun AgentTaskScreen(
                     )
                     state.pinnedSkill?.let { skill ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Text("Skill: $skill", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = AlalBlue)
+                            Text("Skill: $skill", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                             TextButton(onClick = { vm.pinSkill(null) }) { Text("Let the agent choose") }
                         }
                     }
@@ -267,7 +267,6 @@ fun AgentTaskScreen(
                     }
                     Button(
                         onClick = { vm.start(goal) }, enabled = goal.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = AlalBlue),
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Run task") }
                     OutlinedButton(
@@ -279,7 +278,7 @@ fun AgentTaskScreen(
                 }
 
                 state.outcome?.let {
-                    Text(it, style = MaterialTheme.typography.labelLarge, color = AlalBlue, modifier = Modifier.padding(top = 8.dp))
+                    Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
                 }
 
                 if (state.steps.isNotEmpty()) {
@@ -365,7 +364,7 @@ private fun TaskSummaryCard(steps: List<AgentStep>, finished: Boolean, vm: Agent
             if (open) {
                 Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
                     if (summary.plan.isNotEmpty()) {
-                        Text("Plan", style = MaterialTheme.typography.labelMedium, color = AlalBlue)
+                        Text("Plan", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         summary.plan.forEach { item ->
                             Text(
                                 (if (item.done) "✓ " else "○ ") + item.text, style = MaterialTheme.typography.bodySmall,
@@ -374,11 +373,11 @@ private fun TaskSummaryCard(steps: List<AgentStep>, finished: Boolean, vm: Agent
                         }
                     }
                     if (summary.sources.isNotEmpty()) {
-                        Text("Read", style = MaterialTheme.typography.labelMedium, color = AlalBlue, modifier = Modifier.padding(top = 8.dp))
+                        Text("Read", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
                         summary.sources.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
                     if (summary.artifacts.isNotEmpty()) {
-                        Text("Created or changed", style = MaterialTheme.typography.labelMedium, color = AlalBlue, modifier = Modifier.padding(top = 8.dp))
+                        Text("Created or changed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
                         summary.artifacts.forEach { path ->
                             TextButton(onClick = { vm.openArtifact(path) }) { Text("Open $path", maxLines = 2, overflow = TextOverflow.Ellipsis) }
                         }
@@ -411,7 +410,8 @@ private fun StepCard(step: AgentStep) {
                     style = MaterialTheme.typography.labelSmall,
                     color = when (step.status) {
                         AgentStepStatus.FAILED, AgentStepStatus.REJECTED -> MaterialTheme.colorScheme.error
-                        AgentStepStatus.DONE -> AlalBlue
+                        AgentStepStatus.DONE -> MaterialTheme.colorScheme.success
+                        AgentStepStatus.AWAITING_APPROVAL -> MaterialTheme.colorScheme.warning
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                 )

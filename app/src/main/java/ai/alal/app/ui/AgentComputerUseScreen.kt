@@ -35,7 +35,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.AgentTaskViewModel
 import ai.alal.app.viewmodel.ComputerApp
 
@@ -144,7 +143,7 @@ fun ComputerUsePane(vm: AgentTaskViewModel, modifier: Modifier = Modifier) {
         }
         Text(
             "${allowed.size} allowed, ${trusted.size} trusted", style = MaterialTheme.typography.labelSmall,
-            color = AlalBlue, modifier = Modifier.padding(bottom = 8.dp)
+            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp)
         )
     }
 }
