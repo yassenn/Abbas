@@ -1,5 +1,7 @@
 package ai.alal.app.mcp
 
+import ai.alal.app.core.NativeCore
+import ai.alal.app.core.RustCore
 import org.json.JSONObject
 
 /** A tool call the model asked for. [argumentsJson] is a JSON object string. */
@@ -35,6 +37,23 @@ object ToolCallParser {
     }
 
     fun parse(reply: String): ToolParse {
+        RustCore.call { NativeCore.toolParse(reply) }?.let { raw ->
+            // "N", "M<reason>" or "C<name>\n<arguments json>"
+            when {
+                raw == "N" -> return ToolParse.None
+                raw.startsWith("M") -> return ToolParse.Malformed(raw.substring(1))
+                raw.startsWith("C") && raw.indexOf('\n') > 0 -> {
+                    val cut = raw.indexOf('\n')
+                    return ToolParse.Call(ToolCall(raw.substring(1, cut), raw.substring(cut + 1)))
+                }
+                else -> Unit
+            }
+        }
+        return parseKotlin(reply)
+    }
+
+    /** Reference implementation and fallback for the Rust core. */
+    internal fun parseKotlin(reply: String): ToolParse {
         val text = visible(reply)
         if (!text.contains(OPEN)) return ToolParse.None
         // Only the first block counts: exactly one call per round.
@@ -68,6 +87,10 @@ object ToolCallParser {
 
     /** Remove tool_call blocks (and an unterminated one) from a final answer. */
     fun stripCalls(reply: String): String =
+        RustCore.call { NativeCore.toolStrip(reply) } ?: stripCallsKotlin(reply)
+
+    /** Reference implementation and fallback for the Rust core. */
+    internal fun stripCallsKotlin(reply: String): String =
         block.replace(reply, "").let { r -> r.indexOf("<tool_call").let { i -> if (i >= 0) r.substring(0, i) else r } }.trim()
 }
 
