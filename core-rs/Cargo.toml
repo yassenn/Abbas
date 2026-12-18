@@ -1,0 +1,24 @@
+[package]
+name = "alal-core"
+version = "0.1.0"
+edition = "2021"
+description = "Alal on-device core logic (search, smart context, summaries, tool calls). No I/O, no network, no logging."
+publish = false
+
+[lib]
+name = "alal_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = { version = "0.21", default-features = false }
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-gencat", "unicode-case", "unicode-perl"] }
+regex-syntax = { version = "0.8", default-features = false, features = ["unicode-gencat"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+# Unwinding is kept on purpose: every JNI entry point catches panics and makes the
+# Kotlin caller fall back, instead of aborting the app.
+panic = "unwind"
