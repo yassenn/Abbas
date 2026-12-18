@@ -34,6 +34,13 @@ interface McpTool {
     /** The agent runtime pauses for the user before running this tool. Always true for non-read tools. */
     val requiresApproval: Boolean get() = risk != ToolRisk.READ
 
+    /**
+     * What [call] would do with [args], shown to the user in the approval prompt (a diff for an
+     * edit). Must not change anything. Throwing [McpArgException] means the call cannot succeed,
+     * so the user is not asked. Null = nothing to show beyond the arguments.
+     */
+    suspend fun preview(args: JSONObject): String? = null
+
     /** Returns plain text for the model. May throw [McpArgException] for bad arguments. */
     suspend fun call(args: JSONObject): String
 }

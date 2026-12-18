@@ -24,7 +24,9 @@ data class AgentStep(
     val argsJson: String? = null,
     val risk: ToolRisk? = null,
     val resultSnippet: String? = null,
-    val status: AgentStepStatus = AgentStepStatus.RUNNING
+    val status: AgentStepStatus = AgentStepStatus.RUNNING,
+    /** What an action awaiting approval would change (e.g. a diff). Only set while it waits; never stored. */
+    val preview: String? = null
 )
 
 sealed class ApprovalDecision {
@@ -123,11 +125,27 @@ class AgentRuntime(private val registry: McpToolRegistry) {
                     val call = parsed.call
                     val tool = registry.find(call.name)
                     val thought = ToolCallParser.displayText(clean(reply)).trim().take(MAX_THOUGHT)
-                    val needsApproval = tool != null && (tool.requiresApproval || tool.risk != ToolRisk.READ)
+                    val gated = tool != null && (tool.requiresApproval || tool.risk != ToolRisk.READ)
                     var args = call.argumentsJson
+                    // A gated action is described before the user is asked; one that cannot work is not asked about.
+                    var preview: String? = null
+                    var refused: String? = null
+                    if (tool != null && gated) {
+                        try {
+                            preview = tool.preview(JSONObject(args))?.take(MAX_PREVIEW)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: McpArgException) {
+                            refused = "error: " + (e.message ?: "invalid arguments").take(200)
+                        } catch (e: Exception) {
+                            refused = "error: tool execution failed"
+                        }
+                    }
+                    val needsApproval = gated && refused == null
                     var step = AgentStep(
                         index++, AgentStepKind.TOOL, thought, call.name, args.take(MAX_ARGS), tool?.risk,
-                        status = if (needsApproval) AgentStepStatus.AWAITING_APPROVAL else AgentStepStatus.RUNNING
+                        status = if (needsApproval) AgentStepStatus.AWAITING_APPROVAL else AgentStepStatus.RUNNING,
+                        preview = preview
                     )
                     host.onStep(step)
 
@@ -141,6 +159,7 @@ class AgentRuntime(private val registry: McpToolRegistry) {
                                 step = step.copy(argsJson = args.take(MAX_ARGS))
                             }
                         }
+                        step = step.copy(preview = null)
                         if (!rejected) {
                             step = step.copy(status = AgentStepStatus.RUNNING)
                             host.onStep(step)
@@ -148,6 +167,7 @@ class AgentRuntime(private val registry: McpToolRegistry) {
                     }
                     val result = when {
                         tool == null -> "error: unknown tool"
+                        refused != null -> refused
                         rejected -> "error: the user rejected this action. Do not retry it; continue another way or finish."
                         else -> exec(tool, args)
                     }
@@ -233,6 +253,7 @@ class AgentRuntime(private val registry: McpToolRegistry) {
         private const val MAX_THOUGHT = 400
         private const val MAX_ARGS = 1_000
         private const val MAX_SNIPPET = 600
+        private const val MAX_PREVIEW = 6_000
         private const val MAX_REPLY = 2_000
         private const val RESULT_CAP = 3_000
         /** user/assistant pairs kept; the goal and plan live in the system prompt so trimming never drops them. */

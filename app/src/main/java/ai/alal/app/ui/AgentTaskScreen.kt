@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -73,6 +74,8 @@ fun AgentTaskScreen(onClose: () -> Unit, vm: AgentTaskViewModel = viewModel()) {
     var goal by rememberSaveable { mutableStateOf("") }
     var redirect by rememberSaveable { mutableStateOf("") }
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var showWorkspace by rememberSaveable { mutableStateOf(false) }
+    val back: () -> Unit = { if (showHistory) showHistory = false else if (showWorkspace) showWorkspace = false else onClose() }
     var editing by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
@@ -95,22 +98,28 @@ fun AgentTaskScreen(onClose: () -> Unit, vm: AgentTaskViewModel = viewModel()) {
     }
 
     Dialog(
-        onDismissRequest = { if (showHistory) showHistory = false else onClose() },
+        onDismissRequest = back,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.systemBarsPadding().imePadding().padding(horizontal = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { if (showHistory) showHistory = false else onClose() }) {
+                    IconButton(onClick = back) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
                     }
                     Text(
-                        if (showHistory) "Past tasks" else "Agent Tasks",
+                        if (showHistory) "Past tasks" else if (showWorkspace) "Workspace" else "Agent Tasks",
                         style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f)
                     )
-                    if (!showHistory) {
+                    if (!showHistory && !showWorkspace) {
+                        IconButton(onClick = { showWorkspace = true }) { Icon(Icons.Filled.Folder, contentDescription = "Workspace folders") }
                         IconButton(onClick = { showHistory = true }) { Icon(Icons.Filled.List, contentDescription = "Past tasks") }
                     }
+                }
+
+                if (showWorkspace) {
+                    WorkspacePane(vm, Modifier.weight(1f))
+                    return@Column
                 }
 
                 if (showHistory) {
@@ -190,6 +199,7 @@ fun AgentTaskScreen(onClose: () -> Unit, vm: AgentTaskViewModel = viewModel()) {
                                 else "Allow ${p.toolName} (${(p.risk ?: ToolRisk.WRITE).name.lowercase()})?",
                                 fontWeight = FontWeight.SemiBold
                             )
+                            p.preview?.let { ActionPreview(it, Modifier.padding(top = 8.dp)) }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                                 Button(onClick = { vm.decide(ApprovalDecision.Approve) }) { Text("Approve") }
                                 if (p.kind == AgentStepKind.PLAN) {

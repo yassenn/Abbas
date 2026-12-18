@@ -1,6 +1,7 @@
 package ai.alal.app.viewmodel
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.alal.app.data.AgentStepEntity
@@ -16,8 +17,14 @@ import ai.alal.app.mcp.AgentStepKind
 import ai.alal.app.mcp.AgentStepStatus
 import ai.alal.app.mcp.AgentTurn
 import ai.alal.app.mcp.ApprovalDecision
-import ai.alal.app.mcp.PersonalMcp
+import ai.alal.app.mcp.McpToolRegistry
+import ai.alal.app.mcp.PersonalTools
+import ai.alal.app.mcp.RoomPersonalDataSource
 import ai.alal.app.mcp.ToolRisk
+import ai.alal.app.mcp.WorkspaceTools
+import ai.alal.app.repository.SafWorkspaceFs
+import ai.alal.app.repository.WorkspaceFolder
+import ai.alal.app.repository.WorkspaceStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +56,14 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = LlamaEngineManager.shared(app)
     private val db = AppDatabase.getInstance(app)
     private val dao = db.agentDao()
-    private val runtime by lazy { AgentRuntime(PersonalMcp.registry(db.personalDao())) }
+    private val workspace = WorkspaceStore.get(app)
+    private val workspaceFs = SafWorkspaceFs(app, workspace)
+
+    /** Folders the agent may work in (Workspace screen). */
+    val folders: StateFlow<List<WorkspaceFolder>> = workspace.folders
+
+    private val _workspaceNotice = MutableStateFlow<String?>(null)
+    val workspaceNotice: StateFlow<String?> = _workspaceNotice.asStateFlow()
 
     private val _state = MutableStateFlow(AgentUiState())
     val state: StateFlow<AgentUiState> = _state.asStateFlow()
@@ -64,6 +78,29 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Runs left RUNNING by a killed process can never resume.
         viewModelScope.launch(Dispatchers.IO) { dao.markInterrupted(System.currentTimeMillis()) }
+        viewModelScope.launch(Dispatchers.IO) { workspace.refresh() }
+    }
+
+    fun addFolder(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _workspaceNotice.value =
+                if (workspace.add(uri)) null else "That folder could not be added. Pick a folder in the phone's own storage."
+        }
+    }
+
+    fun removeFolder(uri: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            workspace.remove(uri)
+            _workspaceNotice.value = null
+        }
+    }
+
+    /** Built per run: the file tools are only offered while at least one folder is granted. */
+    private fun buildRuntime(): AgentRuntime {
+        val granted = workspace.refresh().any { it.accessible }
+        val tools = PersonalTools.all(RoomPersonalDataSource(db.personalDao())) +
+            if (granted) WorkspaceTools.all(workspaceFs) else emptyList()
+        return AgentRuntime(McpToolRegistry(tools))
     }
 
     fun setApprovalMode(on: Boolean) = _state.update { it.copy(approvalMode = on) }
@@ -86,6 +123,7 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
             var status = "FAILED"
             var answer: String? = null
             try {
+                val runtime = withContext(Dispatchers.IO) { buildRuntime() }
                 val result = runtime.run(text, cfg, Host(taskId))
                 status = result.outcome.name
                 answer = result.answer.ifBlank { null }
