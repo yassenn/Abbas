@@ -1,7 +1,8 @@
 package ai.alal.app.voice
 
+import androidx.compose.material3.MaterialTheme
+
 import ai.alal.app.personal.PhoneActionParser
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.ChatMessage
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -105,21 +106,29 @@ fun MicButton(isListening: Boolean, onClick: () -> Unit) {
         animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
         label = "mic-alpha"
     )
+    // 36dp disc inside a 44dp touch area, like the other composer controls.
     Box(
         modifier = Modifier
-            .size(32.dp)
-            .then(if (isListening) Modifier.scale(pulse).alpha(glow) else Modifier)
+            .size(44.dp)
             .clip(CircleShape)
-            .background(if (isListening) Color.Red.copy(alpha = 0.85f) else Color.LightGray.copy(alpha = 0.3f))
-            .clickable { onClick() },
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            Icons.Default.Mic,
-            contentDescription = if (isListening) "Stop listening" else "Voice input",
-            tint = if (isListening) Color.White else AlalBlue,
-            modifier = Modifier.size(20.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .then(if (isListening) Modifier.scale(pulse).alpha(glow) else Modifier)
+                .clip(CircleShape)
+                .background(if (isListening) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Transparent),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.Mic,
+                contentDescription = if (isListening) "Stop listening" else "Dictate a message",
+                tint = if (isListening) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 
@@ -131,16 +140,15 @@ fun SpeakerButton(messageId: String, text: String) {
     if (availability != TtsAvailability.Ready) return
     val speakingId by voice.output.speakingMessageId.collectAsState()
     val speaking = speakingId == messageId
-    Spacer(modifier = Modifier.width(8.dp))
     IconButton(
         onClick = { if (speaking) voice.stopSpeaking() else voice.speak(messageId, text) },
-        modifier = Modifier.size(24.dp)
+        modifier = Modifier.size(40.dp)
     ) {
         Icon(
             if (speaking) Icons.Outlined.Stop else Icons.Default.VolumeUp,
             contentDescription = if (speaking) "Stop reading" else "Read aloud",
-            modifier = Modifier.size(16.dp),
-            tint = if (speaking) AlalBlue else Color.Gray
+            modifier = Modifier.size(18.dp),
+            tint = if (speaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

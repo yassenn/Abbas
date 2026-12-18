@@ -1,5 +1,7 @@
 package ai.alal.app.ui
 
+import ai.alal.app.ui.theme.AlalBlue
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -23,7 +25,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.alal.app.repository.IngestedDocument
-import ai.alal.app.ui.theme.AlalBlue
 
 /**
  * Horizontal strip of documents attached to the current chat, shown directly above the
@@ -53,7 +54,7 @@ private fun AttachmentChip(doc: IngestedDocument, onDetach: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
     ) {
         Row(
             modifier = Modifier.padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
@@ -86,15 +87,15 @@ private fun AttachmentChip(doc: IngestedDocument, onDetach: () -> Unit) {
                 Text(
                     "${doc.chunkCount} chunk${if (doc.chunkCount == 1) "" else "s"}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(Modifier.width(2.dp))
-            IconButton(onClick = onDetach, modifier = Modifier.size(24.dp)) {
+            IconButton(onClick = onDetach, modifier = Modifier.size(32.dp)) {
                 Icon(
                     Icons.Default.Close,
                     contentDescription = "Remove document from chat",
-                    tint = Color.Gray.copy(alpha = 0.8f),
+                    tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f),
                     modifier = Modifier.size(14.dp)
                 )
             }
