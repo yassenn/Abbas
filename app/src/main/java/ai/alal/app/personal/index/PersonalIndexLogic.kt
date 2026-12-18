@@ -1,5 +1,7 @@
 package ai.alal.app.personal.index
 
+import ai.alal.app.core.NativeCore
+import ai.alal.app.core.RustCore
 import ai.alal.app.data.PersonalSource
 import ai.alal.app.repository.Bm25
 import java.text.SimpleDateFormat
@@ -26,6 +28,22 @@ object PersonalIndexText {
         zone: TimeZone = TimeZone.getDefault()
     ): String {
         val label = PersonalSource.values().firstOrNull { it.name == source }?.label ?: source
+        RustCore.call {
+            NativeCore.indexText(label, timestamp, zone.getOffset(timestamp), sender, title, app, body)
+        }?.let { return it }
+        return buildKotlin(label, timestamp, sender, title, app, body, zone)
+    }
+
+    /** Reference implementation and fallback for the Rust core. [label] is already resolved. */
+    internal fun buildKotlin(
+        label: String,
+        timestamp: Long,
+        sender: String?,
+        title: String?,
+        app: String?,
+        body: String,
+        zone: TimeZone = TimeZone.getDefault()
+    ): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = zone }
         val head = buildList {
             add("[$label] ${fmt.format(java.util.Date(timestamp))}")
@@ -59,7 +77,31 @@ object PersonalRanker {
         relativeFloor: Double = 0.2
     ): List<Ranked> {
         if (k <= 0 || candidates.isEmpty()) return emptyList()
-        val hits = Bm25.rank(
+        RustCore.call {
+            NativeCore.personalRank(
+                query,
+                Array(candidates.size) { candidates[it].text },
+                LongArray(candidates.size) { candidates[it].timestamp },
+                k, now, recencyWeight, halfLifeDays, relativeFloor
+            )
+        }?.let { flat ->
+            return List(flat.size / 3) { i -> Ranked(candidates[flat[3 * i].toInt()], flat[3 * i + 1], flat[3 * i + 2]) }
+        }
+        return rankKotlin(query, candidates, k, now, recencyWeight, halfLifeDays, relativeFloor)
+    }
+
+    /** Reference implementation and fallback for the Rust core. */
+    internal fun rankKotlin(
+        query: String,
+        candidates: List<Candidate>,
+        k: Int,
+        now: Long,
+        recencyWeight: Double = 0.25,
+        halfLifeDays: Double = 30.0,
+        relativeFloor: Double = 0.2
+    ): List<Ranked> {
+        if (k <= 0 || candidates.isEmpty()) return emptyList()
+        val hits = Bm25.rankKotlin(
             query,
             candidates.map { Bm25.Doc(it.itemId, it.text) },
             candidates.size,
