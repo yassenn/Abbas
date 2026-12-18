@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -598,6 +599,7 @@ fun ChatScreen(viewModel: ChatViewModel) {
                             ModelLoadScreen(
                                 models = state.models.filter { downloadedModelIds.contains(it.id) },
                                 onInitialize = viewModel::initModel,
+                                tooBigReason = { m -> if (viewModel.isModelCapable(m)) null else viewModel.modelTooBigReason(m) },
                                 onOpenHub = { currentTab = AppTab.HUB },
                                 onCancel = if (currentModel != null) { { viewModel.onCancelModelSelection() } } else null
                             )
@@ -871,6 +873,8 @@ fun ModelDropdown(
 fun ModelLoadScreen(
     models: List<ModelConfig>,
     onInitialize: (ModelConfig) -> Unit,
+    /** Null when the model fits this phone; otherwise the reason it is greyed out. */
+    tooBigReason: (ModelConfig) -> String? = { null },
     onOpenHub: () -> Unit,
     onCancel: (() -> Unit)? = null
 ) {
@@ -932,16 +936,20 @@ fun ModelLoadScreen(
                 ) {
                     items(models, key = { it.id }) { model ->
                         val isSelected = model.id == selectedModel?.id
+                        // Too big for this phone: shown greyed out with the reason, not selectable.
+                        val blockedReason = remember(model.id) { tooBigReason(model) }
 
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { selectedModel = model },
+                                .alpha(if (blockedReason == null) 1f else 0.45f)
+                                .clickable(enabled = blockedReason == null) { selectedModel = model },
                             colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected)
-                                    AlalBlue.copy(alpha = 0.08f)
-                                else
-                                    MaterialTheme.colorScheme.surface
+                                containerColor = when {
+                                    blockedReason != null -> Color.Gray.copy(alpha = 0.12f)
+                                    isSelected -> AlalBlue.copy(alpha = 0.08f)
+                                    else -> MaterialTheme.colorScheme.surface
+                                }
                             ),
                             border = if (isSelected) BorderStroke(1.dp, AlalBlue) else null,
                             shape = RoundedCornerShape(12.dp)
@@ -957,6 +965,13 @@ fun ModelLoadScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Color.Gray
                                     )
+                                    blockedReason?.let {
+                                        Text(
+                                            "Too big for this phone. $it.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFB26A00)
+                                        )
+                                    }
                                 }
                                 Icon(
                                     Icons.Default.CheckCircle,

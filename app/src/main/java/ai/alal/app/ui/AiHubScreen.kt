@@ -176,6 +176,7 @@ fun AiHubScreen(
                     model = model,
                     isDownloaded = downloadedIds.contains(model.id),
                     isCapable = viewModel.isModelCapable(model),
+                    tooBigReason = if (viewModel.isModelCapable(model)) null else viewModel.modelTooBigReason(model),
                     isActive = currentModel?.id == model.id,
                     downloadState = downloadStates[model.id],
                     onDownload = { viewModel.downloadModel(model) },
@@ -354,6 +355,7 @@ private fun AiHubModelCard(
     model: ModelConfig,
     isDownloaded: Boolean,
     isCapable: Boolean,
+    tooBigReason: String?,
     isActive: Boolean,
     downloadState: ModelDownloadState?,
     onDownload: () -> Unit,
@@ -420,7 +422,7 @@ private fun AiHubModelCard(
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                "Insufficient RAM on this device",
+                                tooBigReason ?: "Insufficient RAM on this device",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFB26A00)
                             )

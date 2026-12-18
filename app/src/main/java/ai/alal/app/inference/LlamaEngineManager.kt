@@ -96,12 +96,21 @@ class LlamaEngineManager(private val context: Context) {
 
     // ── Device capability ──────────────────────────────────────────
 
-    fun isDeviceCapable(model: ModelConfig): Boolean {
+    /** Installed RAM. It never changes, so it is read once (it is asked per model card). */
+    val totalRamBytes: Long by lazy {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val memoryInfo = android.app.ActivityManager.MemoryInfo()
         activityManager.getMemoryInfo(memoryInfo)
-        return memoryInfo.totalMem >= model.estimatedRamBytes
+        memoryInfo.totalMem
     }
+
+    /** False when the model is too big for this phone; the UI then shows it greyed out. */
+    fun isDeviceCapable(model: ModelConfig): Boolean =
+        ai.alal.app.data.ModelFit.fits(model.estimatedRamBytes, totalRamBytes)
+
+    /** Why [model] is greyed out on this phone. */
+    fun tooBigReason(model: ModelConfig): String =
+        ai.alal.app.data.ModelFit.reason(model.estimatedRamBytes, totalRamBytes)
 
     // ── Model file management ──────────────────────────────────────
 

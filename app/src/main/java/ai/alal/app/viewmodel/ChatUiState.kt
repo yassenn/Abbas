@@ -28,6 +28,7 @@ data class OrphanedWeights(val ids: List<String>, val bytes: Long) {
 
 sealed interface ChatUiState {
     object Initializing : ChatUiState
+    /** Every known model; ones too big for this phone are shown greyed out, not hidden. */
     data class SelectingModel(val models: List<ModelConfig>) : ChatUiState
     data class LoadingModel(
         val model: ModelConfig,

@@ -196,6 +196,9 @@ class ChatViewModel(
         return llmEngineManager.isDeviceCapable(model)
     }
 
+    /** Short reason for a greyed-out (too big) model. */
+    fun modelTooBigReason(model: ModelConfig): String = llmEngineManager.tooBigReason(model)
+
     private val _dbMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
     private val _generatingMessage = MutableStateFlow<ChatMessage?>(null)
 
@@ -426,7 +429,7 @@ class ChatViewModel(
                 if (lastModel != null && !isModelAvailable(lastModel)) {
                     prefs.edit().remove("last_model_id").apply()
                 }
-                _uiState.value = ChatUiState.SelectingModel(compatibleModels)
+                _uiState.value = ChatUiState.SelectingModel(currentModels())
             }
         }
     }
@@ -471,7 +474,7 @@ class ChatViewModel(
                 _errors.emit("${model.name} is not downloaded yet. Download it from the AI Hub tab first.")
             }
             val compatibleModels = currentModels().filter { llmEngineManager.isDeviceCapable(it) }
-            _uiState.value = ChatUiState.SelectingModel(compatibleModels)
+            _uiState.value = ChatUiState.SelectingModel(currentModels())
             return
         }
         synchronized(llmHistory) { llmHistory.clear() }
@@ -495,7 +498,7 @@ class ChatViewModel(
 
     fun switchModel() {
         val compatibleModels = currentModels().filter { llmEngineManager.isDeviceCapable(it) }
-        _uiState.value = ChatUiState.SelectingModel(compatibleModels)
+        _uiState.value = ChatUiState.SelectingModel(currentModels())
     }
 
     fun onCancelModelSelection() {
@@ -511,7 +514,7 @@ class ChatViewModel(
     fun exitDonation() {
         _uiState.value = if (llmEngineManager.currentModel.value != null) ChatUiState.Ready else {
             val compatibleModels = currentModels().filter { llmEngineManager.isDeviceCapable(it) }
-            ChatUiState.SelectingModel(compatibleModels)
+            ChatUiState.SelectingModel(currentModels())
         }
     }
 
@@ -692,7 +695,7 @@ class ChatViewModel(
             _downloadedModelIds.update { it - model.id }
             viewModelScope.launch(Dispatchers.Main) {
                 val compatibleModels = currentModels().filter { llmEngineManager.isDeviceCapable(it) }
-                _uiState.value = ChatUiState.SelectingModel(compatibleModels)
+                _uiState.value = ChatUiState.SelectingModel(currentModels())
                 downloadModel(model)
             }
         }
@@ -704,7 +707,7 @@ class ChatViewModel(
             _downloadedModelIds.update { it - model.id }
             viewModelScope.launch(Dispatchers.Main) {
                 val compatibleModels = currentModels().filter { llmEngineManager.isDeviceCapable(it) }
-                _uiState.value = ChatUiState.SelectingModel(compatibleModels)
+                _uiState.value = ChatUiState.SelectingModel(currentModels())
             }
         }
     }
