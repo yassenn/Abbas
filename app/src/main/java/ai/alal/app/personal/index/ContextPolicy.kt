@@ -1,5 +1,7 @@
 package ai.alal.app.personal.index
 
+import ai.alal.app.core.NativeCore
+import ai.alal.app.core.RustCore
 import java.util.Locale
 
 /**
@@ -65,6 +67,27 @@ object ContextPolicy {
         topBm25: Double? = null,
         now: Long = System.currentTimeMillis()
     ): Decision {
+        RustCore.call {
+            NativeCore.contextDecide(message, mode.ordinal, knownContactName, topBm25 ?: Double.NaN)
+        }?.let { raw ->
+            // "<inject>;<hardSkip>;<score>;<reason>"
+            val parts = raw.split(';', limit = 4)
+            val score = parts.getOrNull(2)?.toDoubleOrNull()
+            if (parts.size == 4 && score != null) {
+                return Decision(parts[0] == "1", score, parts[3], hardSkip = parts[1] == "1")
+            }
+        }
+        return decideKotlin(message, mode, knownContactName, topBm25, now)
+    }
+
+    /** Reference implementation and fallback for the Rust core. */
+    internal fun decideKotlin(
+        message: String,
+        mode: Mode,
+        knownContactName: Boolean = false,
+        topBm25: Double? = null,
+        now: Long = System.currentTimeMillis()
+    ): Decision {
         when (mode) {
             Mode.OFF -> return Decision(false, 0.0, "mode-off", hardSkip = true)
             Mode.ALWAYS -> return Decision(true, 1.0, "mode-always")
@@ -83,7 +106,7 @@ object ContextPolicy {
         var score = 0.0
         val reasons = ArrayList<String>()
         if (ChatContextBuilder.parseTimeRange(lower, now) != null) { score += 2.0; reasons += "time" }
-        if (ChatContextBuilder.parseSourceHint(lower) != null) { score += 2.0; reasons += "source" }
+        if (ChatContextBuilder.parseSourceHintKotlin(lower) != null) { score += 2.0; reasons += "source" }
         if (pronounNoun || whoDidMatch) { score += 3.0; reasons += "personal" }
         if (knownContactName) { score += 2.0; reasons += "contact" }
         if (score > 0) return Decision(true, score, reasons.joinToString("+"))
