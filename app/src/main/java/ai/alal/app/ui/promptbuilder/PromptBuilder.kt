@@ -132,6 +132,18 @@ object PromptBuilder {
         // Normalise to catalogue order, drop duplicates by id.
         val ordered = selected.distinctBy { it.id }
             .sortedBy { blk -> catalogue.indexOfFirst { it.id == blk.id }.let { if (it < 0) Int.MAX_VALUE else it } }
+        ai.alal.app.core.RustCore.call {
+            ai.alal.app.core.NativeCore.buildPrompt(
+                draft,
+                Array(ordered.size) { ordered[it].category },
+                Array(ordered.size) { ordered[it].instruction }
+            )
+        }?.let { return it }
+        return composeKotlin(draft, ordered)
+    }
+
+    /** Reference implementation and fallback for the Rust core. [ordered] is de-duplicated, in catalogue order. */
+    internal fun composeKotlin(draft: String, ordered: List<PromptBlock>): String {
 
         val seen = HashSet<String>()
         fun fresh(text: String): Boolean = seen.add(text.trim().lowercase())
