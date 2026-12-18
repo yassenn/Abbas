@@ -366,19 +366,6 @@ fun ChatScreen(viewModel: ChatViewModel) {
                     icon = { Icon(Icons.Outlined.DeleteSweep, contentDescription = null) },
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                 )
-                // Hidden mid-load: exitDonation() can't restore LoadingModel progress.
-                if (uiState != ChatUiState.Initializing && uiState !is ChatUiState.LoadingModel) {
-                    NavigationDrawerItem(
-                        label = { Text("Donate to Support") },
-                        selected = false,
-                        onClick = {
-                            viewModel.enterDonation()
-                            scope.launch { drawerState.close() }
-                        },
-                        icon = { Icon(Icons.Default.Favorite, contentDescription = null, tint = AlalBlue) },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                    )
-                }
                 Spacer(Modifier.height(8.dp))
             }
         }
@@ -392,7 +379,6 @@ fun ChatScreen(viewModel: ChatViewModel) {
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 when {
-                    uiState == ChatUiState.Donating -> Unit
                     currentTab == AppTab.CHAT -> CenterAlignedTopAppBar(
                         title = {
                             ModelDropdown(
@@ -406,16 +392,6 @@ fun ChatScreen(viewModel: ChatViewModel) {
                             }
                         },
                         actions = {
-                            // Hidden mid-load: exitDonation() can't restore LoadingModel progress.
-                            if (uiState != ChatUiState.Initializing && uiState !is ChatUiState.LoadingModel) {
-                                IconButton(onClick = { viewModel.enterDonation() }) {
-                                    Icon(
-                                        Icons.Default.Favorite,
-                                        contentDescription = "Support",
-                                        tint = AlalBlue
-                                    )
-                                }
-                            }
                             IconButton(onClick = { viewModel.newChat() }) {
                                 Icon(Icons.Outlined.Add, contentDescription = "New Chat")
                             }
@@ -545,7 +521,7 @@ fun ChatScreen(viewModel: ChatViewModel) {
             containerColor = MaterialTheme.colorScheme.background
         ) { paddingValues ->
             Box(modifier = Modifier.fillMaxSize()) {
-                if (currentTab == AppTab.HUB && uiState != ChatUiState.Donating) {
+                if (currentTab == AppTab.HUB) {
                     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
                         AiHubScreen(
                             viewModel = viewModel,
@@ -553,21 +529,21 @@ fun ChatScreen(viewModel: ChatViewModel) {
                             onOpenSettings = { settingsPage = "CATALOGUE"; showSettings = true }
                         )
                     }
-                } else if (currentTab == AppTab.DIGEST && uiState != ChatUiState.Donating) {
+                } else if (currentTab == AppTab.DIGEST) {
                     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
                         DigestScreen(
                             viewModel = androidx.lifecycle.viewmodel.compose.viewModel<PersonalViewModel>(),
                             onOpenSettings = { settingsPage = "SUMMARIES"; showSettings = true }
                         )
                     }
-                } else if (currentTab == AppTab.DOCS && uiState != ChatUiState.Donating) {
+                } else if (currentTab == AppTab.DOCS) {
                     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
                         DocumentsScreen(
                             documents = documents,
                             onDelete = viewModel::deleteDocument
                         )
                     }
-                } else if (currentTab == AppTab.PROMPTS && uiState != ChatUiState.Donating) {
+                } else if (currentTab == AppTab.PROMPTS) {
                     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
                         SystemPromptScreen(
                             savedSettings = systemPromptSettings,
@@ -579,7 +555,7 @@ fun ChatScreen(viewModel: ChatViewModel) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(if (uiState == ChatUiState.Donating) PaddingValues(0.dp) else paddingValues)
+                        .padding(paddingValues)
                 ) {
                     when (uiState) {
                         is ChatUiState.Initializing -> {
@@ -627,19 +603,6 @@ fun ChatScreen(viewModel: ChatViewModel) {
                                     color = Color.Gray
                                 )
                             }
-                        }
-                        is ChatUiState.Donating -> {
-                            DonationScreen(
-                                onBack = { viewModel.exitDonation() },
-                                onStripeDonate = { amount, onResult ->
-                                    viewModel.processStripeDonation(amount, onResult)
-                                },
-                                onPayPalDonate = { amount, onResult ->
-                                    viewModel.processPayPalDonation(amount, onResult)
-                                },
-                                stripePaymentEvent = viewModel.stripePaymentEvent,
-                                payPalPaymentEvent = viewModel.payPalPaymentEvent
-                            )
                         }
                         is ChatUiState.Error -> {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -28,8 +28,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 214
-        versionName = "1.6.53-cpu"
+        versionCode = 215
+        versionName = "1.6.54-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
 
@@ -39,8 +39,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 214
-            versionName = "1.6.53-cpu-bridge"
+            versionCode = 215
+            versionName = "1.6.54-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
@@ -163,14 +163,6 @@ dependencies {
     // IMAP for Gmail / Outlook / other mailboxes (read-only)
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
-
-    // Stripe Payment Gateway
-    implementation("com.stripe:stripe-android:20.45.0")
-
-    // PayPal Payment Gateway
-    implementation("com.paypal.android:paypal-web-payments:1.3.0")
-    implementation("com.paypal.android:payment-buttons:1.3.0")
-
 
     // llama.cpp LLM Local dependency
     implementation(project(":llama"))

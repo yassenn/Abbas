@@ -14,8 +14,6 @@ import ai.alal.app.ui.ChatScreen
 import ai.alal.app.ui.theme.GemmaAndroidAppTheme
 import ai.alal.app.viewmodel.ChatViewModel
 import ai.alal.app.viewmodel.ChatViewModelFactory
-import ai.alal.app.data.PaymentConfig
-import com.stripe.android.PaymentConfiguration
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,9 +26,6 @@ class MainActivity : FragmentActivity() {
             WindowManager.LayoutParams.FLAG_SECURE
         )
 
-        // Initialize Stripe SDK
-        PaymentConfiguration.init(applicationContext, PaymentConfig.STRIPE_PUBLISHABLE_KEY)
-        
         enableEdgeToEdge()
         setContent {
             GemmaAndroidAppTheme {

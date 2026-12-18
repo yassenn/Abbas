@@ -191,19 +191,6 @@
             android:name="ai.alal.app.service.DownloadService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />
-
-        <!-- PayPal browser-switch flow activity -->
-        <activity
-            android:name="com.paypal.android.paypalwebpayments.PayPalWebCheckoutActivity"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <!-- Matches the package ID scheme -->
-                <data android:scheme="ai.alal.app" android:host="paypalpay" />
-            </intent-filter>
-        </activity>
     </application>
 
 </manifest>

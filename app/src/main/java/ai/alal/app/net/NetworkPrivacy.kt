@@ -9,7 +9,7 @@ import java.util.Properties
 
 /**
  * Optional anonymising route for every connection Alal makes (web search, page
- * fetches, model downloads, mail, sign-in, donations).
+ * fetches, model downloads, mail, sign-in).
  *
  *  - OFF:   direct connections (sites see the phone's IP).
  *  - TOR:   SOCKS5 to Orbot on 127.0.0.1:9050. Hostnames are resolved by Tor, so

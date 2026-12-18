@@ -21,9 +21,6 @@ import ai.alal.app.data.validateCustomModel
 import ai.alal.app.data.DocumentWithChunkCount
 import ai.alal.app.data.GenerationSettings
 import ai.alal.app.data.SystemPromptSettings
-import ai.alal.app.data.PaymentConfig
-import ai.alal.app.data.StripePaymentConfig
-import ai.alal.app.data.PayPalPaymentConfig
 import ai.alal.app.data.AppDatabase
 import ai.alal.app.repository.IngestedDocument
 import ai.alal.app.repository.KnowledgeRepository
@@ -53,10 +50,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONObject
 import android.net.Uri
 import ai.alal.app.service.DownloadService
 import ai.alal.app.share.LegacyImportState
@@ -504,107 +497,6 @@ class ChatViewModel(
     fun onCancelModelSelection() {
         if (llmEngineManager.currentModel.value != null) {
             _uiState.value = ChatUiState.Ready
-        }
-    }
-
-    fun enterDonation() {
-        _uiState.value = ChatUiState.Donating
-    }
-
-    fun exitDonation() {
-        _uiState.value = if (llmEngineManager.currentModel.value != null) ChatUiState.Ready else {
-            val compatibleModels = currentModels().filter { llmEngineManager.isDeviceCapable(it) }
-            ChatUiState.SelectingModel(currentModels())
-        }
-    }
-
-    private val _stripePaymentEvent = MutableSharedFlow<StripePaymentConfig>()
-    val stripePaymentEvent = _stripePaymentEvent.asSharedFlow()
-
-    private val _payPalPaymentEvent = MutableSharedFlow<PayPalPaymentConfig>()
-    val payPalPaymentEvent = _payPalPaymentEvent.asSharedFlow()
-
-    fun processStripeDonation(amount: Double, onResult: (Boolean, String) -> Unit) {
-        // Never fake a successful payment. If the gateway/backend is not wired
-        // up (placeholder config), fail honestly instead of showing "thank you".
-        if (!PaymentConfig.stripeConfigured) {
-            viewModelScope.launch(Dispatchers.Main) {
-                onResult(false, "Card donations are not available yet — the payment backend is not configured.")
-            }
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
-            try {
-                val config = fetchStripeConfig(amount)
-                _stripePaymentEvent.emit(config)
-                viewModelScope.launch(Dispatchers.Main) { onResult(true, "Stripe ready") }
-            } catch (e: Exception) {
-                viewModelScope.launch(Dispatchers.Main) { onResult(false, "Stripe init failed: ${e.message}") }
-            }
-        }
-    }
-
-    fun processPayPalDonation(amount: Double, onResult: (Boolean, String) -> Unit) {
-        if (!PaymentConfig.paypalConfigured) {
-            viewModelScope.launch(Dispatchers.Main) {
-                onResult(false, "PayPal donations are not available yet — the payment backend is not configured.")
-            }
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
-            try {
-                val orderId = fetchPayPalOrderId(amount)
-                _payPalPaymentEvent.emit(PayPalPaymentConfig(orderId = orderId))
-                viewModelScope.launch(Dispatchers.Main) { onResult(true, "PayPal ready") }
-            } catch (e: Exception) {
-                viewModelScope.launch(Dispatchers.Main) { onResult(false, "PayPal init failed: ${e.message}") }
-            }
-        }
-    }
-
-    suspend fun fetchPayPalOrderId(amount: Double): String = withContext(Dispatchers.IO) {
-        val client = ai.alal.app.net.NetworkPrivacy.client()
-        val mediaType = "application/json; charset=utf-8".toMediaType()
-        val json = JSONObject().apply {
-            put("amount", amount)
-            put("currency", "USD")
-        }
-        val body = json.toString().toRequestBody(mediaType)
-        val request = Request.Builder()
-            .url(PaymentConfig.PAYPAL_BACKEND_URL)
-            .post(body)
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw Exception("Backend error: ${response.code}")
-            val responseData = response.body?.string() ?: throw Exception("Empty response")
-            JSONObject(responseData).getString("orderId")
-        }
-    }
-
-    suspend fun fetchStripeConfig(amount: Double): StripePaymentConfig = withContext(Dispatchers.IO) {
-        val client = ai.alal.app.net.NetworkPrivacy.client()
-        val mediaType = "application/json; charset=utf-8".toMediaType()
-        val json = JSONObject().apply {
-            put("amount", (amount * 100).toInt())
-            put("currency", "usd")
-        }
-        val body = json.toString().toRequestBody(mediaType)
-        val request = Request.Builder()
-            .url(PaymentConfig.STRIPE_BACKEND_URL)
-            .post(body)
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw Exception("Backend error: ${response.code}")
-            val responseData = response.body?.string() ?: throw Exception("Empty response")
-            val jsonResponse = JSONObject(responseData)
-
-            StripePaymentConfig(
-                paymentIntent = jsonResponse.getString("paymentIntent"),
-                ephemeralKey = jsonResponse.getString("ephemeralKey"),
-                customer = jsonResponse.getString("customer")
-            )
         }
     }
 

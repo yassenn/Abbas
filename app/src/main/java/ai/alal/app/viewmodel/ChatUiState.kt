@@ -36,7 +36,6 @@ sealed interface ChatUiState {
         val status: String
     ) : ChatUiState
     object Ready : ChatUiState
-    object Donating : ChatUiState
     object Incompatible : ChatUiState
     data class Error(val message: String) : ChatUiState
     data class Corrupted(val model: ModelConfig, val message: String) : ChatUiState

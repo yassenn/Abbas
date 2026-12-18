@@ -25,7 +25,7 @@
 -keep class androidx.lifecycle.** { *; }
 -keep class androidx.savedstate.** { *; }
 
-# Gson reflected model classes (custom model catalogue, payment config).
+# Gson reflected model classes (custom model catalogue).
 -keep class ai.alal.app.data.** { *; }
 -keepclassmembers,allowobfuscation class * {
     @com.google.gson.annotations.SerializedName <fields>;
