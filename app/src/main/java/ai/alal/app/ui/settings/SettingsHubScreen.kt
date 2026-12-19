@@ -678,7 +678,8 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
                 speakers.forEach { sp ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(
-                            selected = vs.packId == chosen.id && vs.speakerId == sp.id,
+                            // No pack chosen yet means this one is in use: show its voice as selected.
+                            selected = (vs.packId == null || vs.packId == chosen.id) && vs.speakerId == sp.id,
                             onClick = { voice.output.updateSettings { it.copy(engine = VoiceEngineChoice.NEURAL, packId = chosen.id, speakerId = sp.id) } }
                         )
                         Column(Modifier.weight(1f)) {

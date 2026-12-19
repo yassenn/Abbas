@@ -32,6 +32,19 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
     private val _level = MutableStateFlow(0f)
     val level: StateFlow<Float> = _level
 
+    /** Loads the voice ahead of the first reply, so that reply does not wait for it. */
+    fun warmUp(pack: VoicePack, packDir: java.io.File) {
+        scope.launch {
+            try {
+                val t0 = android.os.SystemClock.elapsedRealtime()
+                engine.load(pack, packDir)
+                if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "warm-up: engine ready after ${android.os.SystemClock.elapsedRealtime() - t0} ms")
+            } catch (_: Throwable) {
+                // The first reply loads it again and reports the failure there.
+            }
+        }
+    }
+
     /** Speaks a complete list of chunks. */
     fun speak(
         pack: VoicePack,
@@ -67,7 +80,9 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
         job = scope.launch {
             var completed = false
             try {
+                val t0 = android.os.SystemClock.elapsedRealtime()
                 engine.load(pack, packDir)
+                if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "engine ready after ${android.os.SystemClock.elapsedRealtime() - t0} ms")
                 val rate = engine.sampleRate
                 if (rate <= 0) {
                     ai.alal.app.inference.ModelLoadLog.record("TTS (sherpa-onnx)", 0, false, "model loaded but reports no sample rate")
@@ -80,7 +95,9 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                     try {
                         for (chunk in input) {
                             if (!isActive) break
+                            val ts = android.os.SystemClock.elapsedRealtime()
                             val pcm = engine.synthesize(chunk.text, speakerId, speed) ?: continue
+                            if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "synth ${chunk.text.length} chars in ${android.os.SystemClock.elapsedRealtime() - ts} ms -> ${pcm.size * 1000L / rate} ms of audio, since begin ${android.os.SystemClock.elapsedRealtime() - t0} ms")
                             if (pcm.isEmpty()) continue
                             audio.send(PcmShaping.shape(pcm, rate, (chunk.pauseAfterMs / speed.coerceIn(0.5f, 2f)).toInt()))
                         }
@@ -109,6 +126,7 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                         frames += off
                         if (trackDead) break
                     }
+                    if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "all audio written: ${frames * 1000L / rate} ms, trackDead=$trackDead")
                     t.stop() // stream mode: plays out what is buffered
                     var lastHead = -1
                     var stalled = 0
@@ -119,6 +137,9 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                         if (stalled > 50) break // 2 s without progress: the track is not playing
                         delay(40)
                     }
+                    // The counter is ahead of the loudspeaker: give the last sound time to come
+                    // out before the track is released, or the end of the last word is cut.
+                    if (isActive) delay(TAIL_MS)
                     completed = true
                 } finally {
                     _level.value = 0f
@@ -184,6 +205,10 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
     fun dispose() {
         stop()
         scope.cancel()
+    }
+
+    private companion object {
+        const val TAIL_MS = 180L
     }
 }
 

@@ -18,13 +18,22 @@ private const val IDLE_RELEASE_MS = 60_000L
  * Wraps sherpa-onnx OfflineTts. Loaded lazily on first speak (never at app start) on a background thread,
  * and released after [IDLE_RELEASE_MS] idle so the voice model does not hold RAM the LLM needs.
  */
-class NeuralTtsEngine {
+class NeuralTtsEngine(private val llmOnGpu: () -> Boolean = { false }) {
     private val mutex = Mutex()
     private val idleScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
     @Volatile private var idleJob: kotlinx.coroutines.Job? = null
 
+    /** While held (a voice conversation is open) the voice stays loaded between replies. */
+    @Volatile private var held = false
+
+    fun hold(on: Boolean) {
+        held = on
+        touch()
+    }
+
     private fun touch() {
         idleJob?.cancel()
+        if (held) return
         idleJob = idleScope.launch(Dispatchers.Default) { kotlinx.coroutines.delay(IDLE_RELEASE_MS); release() }
     }
     private var tts: OfflineTts? = null
@@ -65,7 +74,10 @@ class NeuralTtsEngine {
         // Speech is often synthesized while the language model is still writing the reply on
         // the fast cores. Piper is faster than real time on two threads; Kokoro needs more.
         val cores = Runtime.getRuntime().availableProcessors()
-        val threads = (if (pack.engine == NeuralEngineType.PIPER) 2 else 4).coerceAtMost(cores).coerceAtLeast(1)
+        // When the language model runs on the graphics chip the processor is free for the voice.
+        val kokoroThreads = if (llmOnGpu()) cores - 2 else 4
+        val threads = (if (pack.engine == NeuralEngineType.PIPER) 2 else kokoroThreads).coerceAtMost(cores).coerceAtLeast(1)
+        if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "voice engine threads=$threads")
         val f = NeuralPackFiles.discover(dir, pack.engine)
         val model = when (pack.engine) {
             NeuralEngineType.KOKORO -> {

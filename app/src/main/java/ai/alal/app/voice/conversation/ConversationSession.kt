@@ -119,6 +119,7 @@ class ConversationSession(
         if (micJob != null || ended) return
         voice.input.cancel()
         voice.stopSpeaking()
+        voice.output.setConversationOpen(true)
         if (audio.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focusLost = true
         audio.registerAudioDeviceCallback(deviceCallback, main)
         ContextCompat.registerReceiver(
@@ -155,6 +156,7 @@ class ConversationSession(
         ended = true
         timeoutJob?.cancel()
         if (_state.value.phase != ConversationPhase.Listening) stopReply()
+        voice.output.setConversationOpen(false)
         scope.cancel()
         try {
             audio.abandonAudioFocusRequest(focusRequest)
@@ -181,6 +183,7 @@ class ConversationSession(
     private fun dispatch(event: ConversationEvent) {
         if (ended) return
         val step = ConversationMachine.reduce(_state.value, event)
+        if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "event ${event.javaClass.simpleName}${if (event is ConversationEvent.Reply) " gen=${event.generating} speak=${event.speaking}" else ""} -> ${step.state.phase} fx=${step.effects}")
         _state.value = step.state
         snapshot = step.state
         for (fx in step.effects) when (fx) {
