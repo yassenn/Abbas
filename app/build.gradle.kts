@@ -6,6 +6,8 @@ plugins {
 
 // Rust core (core-rs): on by default. -PrustCore=false builds without it; the app then runs
 // the Kotlin implementations that every Rust-backed function keeps as its fallback.
+// -Pgpu=true adds the OpenCL (Adreno GPU) backend; see llama/build.gradle.kts.
+val computeTag = if (project.findProperty("gpu")?.toString() == "true") "gpu" else "cpu"
 val rustCoreEnabled = project.findProperty("rustCore")?.toString() != "false"
 val rustCrateDir = rootProject.file("core-rs")
 val rustJniLibsDir = layout.buildDirectory.dir("rustJniLibs")
@@ -29,7 +31,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = 230
-        versionName = "1.7.6-cpu"
+        versionName = "1.7.6-$computeTag"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
 
@@ -40,7 +42,7 @@ android {
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
             versionCode = 230
-            versionName = "1.7.6-cpu-bridge"
+            versionName = "1.7.6-$computeTag-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
@@ -97,6 +99,8 @@ android {
         // copy, which breaks System.loadLibrary("alal-llama") / backend loading. Module libs win the merge.
         jniLibs {
             pickFirsts += listOf("**/libc++_shared.so", "**/libomp.so")
+            // The phone's own OpenCL library is used at run time.
+            excludes += "**/libOpenCL.so"
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

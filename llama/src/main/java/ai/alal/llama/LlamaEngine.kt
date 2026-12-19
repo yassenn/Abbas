@@ -110,6 +110,13 @@ class LlamaEngine(private val context: Context) {
         val nativeLibDir = context.applicationInfo.nativeLibraryDir
         require(nativeLibDir.isNotBlank()) { "Invalid native library path" }
 
+        // The OpenCL backend (GPU builds) compiles its kernels on first use, which takes tens
+        // of seconds. Keep the compiled programs in the app's cache folder for the next start.
+        try {
+            val dir = java.io.File(context.cacheDir, "opencl-kernels").apply { mkdirs() }
+            android.system.Os.setenv("GGML_OPENCL_KERNEL_CACHE_DIR", dir.absolutePath, true)
+        } catch (_: Exception) {
+        }
         System.loadLibrary("alal-llama")
         LlamaJni.init(nativeLibDir)
         initialized = true
