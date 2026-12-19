@@ -6256,8 +6256,33 @@ static std::vector<ggml_backend_device> ggml_opencl_probe_devices(ggml_backend_r
     cl_context            shared_context;
     cl_context_properties properties[] = { (intptr_t) CL_CONTEXT_PLATFORM, (intptr_t) default_device->platform->id, 0 };
 
-    CL_CHECK(
-        (shared_context = clCreateContext(properties, device_ids.size(), device_ids.data(), NULL, NULL, &err), err));
+    // Alal patch: GGML_OPENCL_PRIORITY=low asks an Adreno driver to schedule this context
+    // below everything else on the GPU (cl_qcom_priority_hint), so compute does not hold up
+    // screen rendering. Without the variable, or without the extension, nothing changes.
+    shared_context = NULL;
+    const char * prio = getenv("GGML_OPENCL_PRIORITY");
+    if (prio && !strcmp(prio, "low")) {
+        size_t ext_size = 0;
+        clGetDeviceInfo(default_device->id, CL_DEVICE_EXTENSIONS, 0, NULL, &ext_size);
+        std::string exts(ext_size + 1, '\0');
+        clGetDeviceInfo(default_device->id, CL_DEVICE_EXTENSIONS, ext_size, &exts[0], NULL);
+        const bool has_qcom = strstr(exts.c_str(), "cl_qcom_priority_hint") != NULL;
+        GGML_LOG_INFO("ggml_opencl: priority hints: cl_qcom_priority_hint=%d cl_khr_priority_hints=%d cl_qcom_perf_hint=%d\n",
+                      has_qcom, strstr(exts.c_str(), "cl_khr_priority_hints") != NULL, strstr(exts.c_str(), "cl_qcom_perf_hint") != NULL);
+        if (has_qcom) {
+            // CL_CONTEXT_PRIORITY_HINT_QCOM = 0x40C9, CL_PRIORITY_HINT_LOW_QCOM = 0x40CC
+            cl_context_properties low[] = { (intptr_t) CL_CONTEXT_PLATFORM, (intptr_t) default_device->platform->id,
+                                            (intptr_t) 0x40C9, (intptr_t) 0x40CC, 0 };
+            shared_context = clCreateContext(low, device_ids.size(), device_ids.data(), NULL, NULL, &err);
+            if (err != CL_SUCCESS) { shared_context = NULL; }
+            GGML_LOG_INFO("ggml_opencl: low-priority context %s\n", shared_context ? "created" : "refused, using the default priority");
+        }
+    }
+
+    if (shared_context == NULL) {
+        CL_CHECK(
+            (shared_context = clCreateContext(properties, device_ids.size(), device_ids.data(), NULL, NULL, &err), err));
+    }
 
     for (auto dev = candidate_devices, dev_end = candidate_devices + n_candidate_devices; dev != dev_end; dev++) {
         GGML_LOG_INFO("\nggml_opencl: device: '%s (%s)'\n", dev->name, dev->version);

@@ -35,13 +35,15 @@ android {
                 // new ones use their faster instructions.
                 arguments += "-DGGML_CPU_ALL_VARIANTS=ON"
                 arguments += "-DGGML_LLAMAFILE=OFF"
-                // -Pgpu=true also builds the OpenCL backend (Adreno GPUs). It is a separate
+                // The OpenCL backend (Adreno GPUs) is built whenever the OpenCL files are present;
+                // -Pgpu=false leaves it out and -Pgpu=true insists on it. It is a separate
                 // library that ggml loads only when the phone has a usable libOpenCL.so, so the
                 // same APK still runs on the CPU elsewhere. -PopenclDir=<dir> must hold
                 // include/CL/*.h and lib/<abi>/libOpenCL.so (link-time only, never packaged).
-                if (project.findProperty("gpu")?.toString() == "true") {
-                    val dir = file(project.findProperty("openclDir")?.toString() ?: "${rootDir}/third_party/opencl")
-                    require(dir.resolve("include/CL/cl.h").isFile) { "OpenCL headers not found in $dir (pass -PopenclDir=<dir>)" }
+                val dir = file(project.findProperty("openclDir")?.toString() ?: "${rootDir}/third_party/opencl")
+                val gpuAsked = project.findProperty("gpu")?.toString()
+                require(gpuAsked != "true" || dir.resolve("include/CL/cl.h").isFile) { "OpenCL headers not found in $dir (pass -PopenclDir=<dir>)" }
+                if (gpuAsked != "false" && dir.resolve("include/CL/cl.h").isFile) {
                     arguments += "-DGGML_OPENCL=ON"
                     arguments += "-DGGML_OPENCL_USE_ADRENO_KERNELS=ON"
                     arguments += "-DOpenCL_INCLUDE_DIR=${dir}/include"

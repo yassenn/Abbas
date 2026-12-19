@@ -8,6 +8,7 @@
 
 #include "chat.h"
 #include "common.h"
+#include "ggml-backend.h"
 #include "llama.h"
 #include "logging.h"
 #include "sampling.h"
@@ -58,6 +59,17 @@ static Checkpoint g_cp_base;
 static Checkpoint g_cp_tail;
 
 static SubmitStats g_stats;
+
+static std::string g_gpu_name; // "" = the model runs on the CPU
+
+static ggml_backend_dev_t first_gpu() {
+    for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        const auto type = ggml_backend_dev_type(dev);
+        if (type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU) return dev;
+    }
+    return nullptr;
+}
 
 // Reasoning delimiters declared by the loaded model's chat template.
 static bool                     g_supports_thinking = false;
@@ -264,12 +276,24 @@ void backend_free() {
     llama_backend_free();
 }
 
-int load_model(const char * path) {
+bool gpu_available() { return first_gpu() != nullptr; }
+
+std::string gpu_in_use() { return g_gpu_name; }
+
+int load_model(const char * path, bool use_gpu) {
     free_all();
     llama_model_params mparams = llama_model_default_params();
+    ggml_backend_dev_t gpu = use_gpu ? first_gpu() : nullptr;
+    // An empty device list keeps llama.cpp off the GPU completely: no driver start-up,
+    // no kernel compilation, no graphics memory.
+    static ggml_backend_dev_t no_devices[] = {nullptr};
+    if (!gpu) mparams.devices = no_devices;
+    g_gpu_name = gpu ? ggml_backend_dev_description(gpu) : "";
+    LOGi("Processor: %s", gpu ? g_gpu_name.c_str() : "CPU");
     g_model = llama_model_load_from_file(path, mparams);
     if (!g_model) {
         LOGe("Failed to load model");
+        g_gpu_name.clear();
         return 1;
     }
     LOGi("Model loaded successfully");

@@ -131,7 +131,7 @@ class ChatViewModel(
         if (ctxChanged) {
             llmEngineManager.contextOverride = settings.contextWindow
             // n_ctx is fixed at context creation, so reload the loaded model to apply it.
-            llmEngineManager.currentModel.value?.let { initializeEngine(it) }
+            llmEngineManager.currentModel.value?.let { initializeEngine(it, reload = true) }
         }
         prefs.edit()
             .putInt("gen_context_window", settings.contextWindow)
@@ -143,6 +143,18 @@ class ChatViewModel(
             .putInt("gen_seed", settings.seed ?: -1)
             .putBoolean("gen_enable_thinking", settings.enableThinking)
             .apply()
+    }
+
+    /** Processor choice: the graphics chip first, the main processor as the fallback. */
+    val useGpu: StateFlow<Boolean> get() = llmEngineManager.computePrefs.useGpu
+    val gpuInUse: StateFlow<String?> get() = llmEngineManager.gpuInUse
+    val cpuReason: StateFlow<String?> get() = llmEngineManager.cpuReason
+
+    fun setUseGpu(on: Boolean) {
+        if (on == llmEngineManager.computePrefs.useGpu.value) return
+        llmEngineManager.computePrefs.setUseGpu(on)
+        // The processor is fixed when the model loads, so reload the loaded model to apply it.
+        llmEngineManager.currentModel.value?.let { initializeEngine(it, reload = true) }
     }
 
     private fun loadGenerationSettings(): GenerationSettings {
@@ -552,9 +564,10 @@ class ChatViewModel(
         }
     }
 
-    private fun initializeEngine(model: ModelConfig) {
+    /** [reload] loads the model again even when it is already loaded (a load-time setting changed). */
+    private fun initializeEngine(model: ModelConfig, reload: Boolean = false) {
         initJob?.cancel()
-        if (llmEngineManager.isReady && llmEngineManager.currentModel.value?.id == model.id) {
+        if (!reload && llmEngineManager.isReady && llmEngineManager.currentModel.value?.id == model.id) {
             prefs.edit().putString("last_model_id", model.id).apply()
             _uiState.value = ChatUiState.Ready
             return

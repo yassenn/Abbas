@@ -34,7 +34,13 @@ void backend_init(const char * backend_dir /* may be null */);
 void backend_free();
 
 // 0 = ok, 1 = failed.
-int load_model(const char * path);
+int load_model(const char * path, bool use_gpu = true);
+
+// Name of the graphics chip the loaded model runs on, or "" when it runs on the CPU.
+std::string gpu_in_use();
+
+// True when this build has a GPU backend and the phone offers a GPU to it.
+bool gpu_available();
 
 // 0 = ok, 1 = no model, 2 = context failed, 3 = chat template failed.
 // n_threads_batch <= 0 uses n_threads.

@@ -27,6 +27,7 @@ object SettingsRegistry {
         // Model & generation
         SettingEntry("model.current", SettingsSystem.MODEL, "Loaded model", "Which model answers your chats", listOf("llm", "switch", "download", "gguf")),
         SettingEntry("model.params", SettingsSystem.MODEL, "Generation parameters", "Temperature, top P, penalties, max tokens, seed", listOf("temperature", "top p", "sampling", "creativity", "max tokens", "seed", "penalty")),
+        SettingEntry("model.processor", SettingsSystem.MODEL, "Processor", "Run models on the graphics chip or the main processor", listOf("gpu", "cpu", "graphics", "speed", "fast", "lag", "adreno", "opencl")),
         SettingEntry("model.thinking", SettingsSystem.MODEL, "Thinking mode", "Let reasoning models think before answering", listOf("reasoning", "think")),
         // Chat & prompts
         SettingEntry("chat.systemPrompt", SettingsSystem.CHAT, "System prompt", "Persona, style and options the assistant follows", listOf("persona", "style", "instructions", "personality")),

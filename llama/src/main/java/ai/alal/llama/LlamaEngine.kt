@@ -115,6 +115,8 @@ class LlamaEngine(private val context: Context) {
         try {
             val dir = java.io.File(context.cacheDir, "opencl-kernels").apply { mkdirs() }
             android.system.Os.setenv("GGML_OPENCL_KERNEL_CACHE_DIR", dir.absolutePath, true)
+            // The screen is drawn on the same GPU: let it go first.
+            android.system.Os.setenv("GGML_OPENCL_PRIORITY", "low", true)
         } catch (_: Exception) {
         }
         System.loadLibrary("alal-llama")
@@ -126,7 +128,7 @@ class LlamaEngine(private val context: Context) {
     /**
      * Load a GGUF model file. Must be called after [init].
      */
-    fun loadModel(modelPath: String) {
+    fun loadModel(modelPath: String, useGpu: Boolean = true) {
         check(initialized) { "Engine not initialized" }
         unload() // clean up any previous model
 
@@ -135,13 +137,19 @@ class LlamaEngine(private val context: Context) {
         require(file.canRead()) { "Cannot read model file: $modelPath" }
 
         Log.i(TAG, "Loading model: $modelPath")
-        val result = LlamaJni.loadModel(modelPath)
+        val result = LlamaJni.loadModel(modelPath, useGpu)
         if (result != 0) {
             throw RuntimeException("Failed to load model (error code $result)")
         }
         modelLoaded = true
         Log.i(TAG, "Model loaded")
     }
+
+    /** True when this build has a GPU backend and the phone offers a GPU to it. */
+    fun gpuAvailable(): Boolean = initialized && LlamaJni.gpuAvailable()
+
+    /** Name of the graphics chip the loaded model runs on, or null on the CPU. */
+    fun gpuInUse(): String? = if (modelLoaded) LlamaJni.gpuInUse().ifBlank { null } else null
 
     /**
      * Create inference context. Must be called after [loadModel].

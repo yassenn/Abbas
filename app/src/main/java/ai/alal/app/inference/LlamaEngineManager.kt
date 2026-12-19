@@ -81,6 +81,21 @@ class LlamaEngineManager(private val context: Context) {
     private val _currentModel = MutableStateFlow<ModelConfig?>(null)
     val currentModel: StateFlow<ModelConfig?> = _currentModel.asStateFlow()
 
+    // ── Processor: graphics chip first, main processor as the fallback ──
+
+    val computePrefs = ComputePrefs(context)
+
+    /** Name of the graphics chip the loaded model runs on; null on the main processor or when nothing is loaded. */
+    private val _gpuInUse = MutableStateFlow<String?>(null)
+    val gpuInUse: StateFlow<String?> = _gpuInUse.asStateFlow()
+
+    /** Why the loaded model is on the main processor; null when it is on the GPU. */
+    private val _cpuReason = MutableStateFlow<String?>(null)
+    val cpuReason: StateFlow<String?> = _cpuReason.asStateFlow()
+
+    /** The GPU refused a model in this run of the app: stop retrying until the next start. */
+    @Volatile private var gpuFailedThisRun = false
+
     /**
      * Reasoning delimiters of the loaded model (from its chat template). Used to
      * route the model's thinking trace to the chat's "Thought" block. Updated on
@@ -357,20 +372,49 @@ class LlamaEngineManager(private val context: Context) {
                 llamaEngine?.unload()
             }
 
-            onProgress(1f, "Loading model into memory...")
             try {
-                llamaEngine?.loadModel(ggufFile.absolutePath)
+                val engine = checkNotNull(llamaEngine)
                 // Threads follow the phone's fast cores instead of a flat "half the cores".
                 val threads = CpuTopology.detect()
-                llamaEngine?.createContext(
-                    nCtx = nCtx,
-                    nThreads = threads.generation,
-                    // Batch size makes no measurable difference to prompt speed (64..1024 within
-                    // 2 % on the host benchmark); 256 halves the scratch memory and lets Stop
-                    // take effect twice as often while a long prompt is being read.
-                    nBatch = 256,
-                    nThreadsBatch = threads.batch
-                )
+                fun loadOn(processor: Processor) {
+                    engine.loadModel(ggufFile.absolutePath, useGpu = processor == Processor.GPU)
+                    engine.createContext(
+                        nCtx = nCtx,
+                        nThreads = threads.generation,
+                        // Batch size makes no measurable difference to prompt speed (64..1024 within
+                        // 2 % on the host benchmark); 256 halves the scratch memory and lets Stop
+                        // take effect twice as often while a long prompt is being read.
+                        nBatch = 256,
+                        nThreadsBatch = threads.batch
+                    )
+                }
+                val wantGpu = computePrefs.useGpu.value
+                val gpuAvailable = engine.gpuAvailable()
+                val deadLoads = computePrefs.deadGpuLoads
+                val first = ComputePolicy.firstChoice(wantGpu, gpuAvailable, deadLoads, gpuFailedThisRun)
+                if (first == Processor.GPU) {
+                    onProgress(1f, "Loading model onto the graphics chip...")
+                    // A driver crash kills the app without an exception. Count the attempt
+                    // before it starts, so the next start can tell and use the CPU instead.
+                    computePrefs.deadGpuLoads = deadLoads + 1
+                    try {
+                        loadOn(Processor.GPU)
+                    } catch (t: Throwable) {
+                        if (t is OutOfMemoryError) throw t
+                        android.util.Log.w("Llama", "GPU load failed, using the CPU: ${t.javaClass.simpleName}")
+                        gpuFailedThisRun = true
+                        onProgress(1f, "Loading model into memory...")
+                        loadOn(Processor.CPU)
+                    } finally {
+                        computePrefs.deadGpuLoads = 0
+                    }
+                } else {
+                    onProgress(1f, "Loading model into memory...")
+                    loadOn(Processor.CPU)
+                }
+                _gpuInUse.value = engine.gpuInUse()
+                _cpuReason.value = if (_gpuInUse.value != null) null
+                    else ComputePolicy.cpuReason(wantGpu, gpuAvailable, deadLoads, gpuFailedThisRun)
                 if (BuildConfig.DEBUG) android.util.Log.i(
                     "Llama",
                     "Threads: generation=${threads.generation} batch=${threads.batch} fastCores=${threads.performanceCores}"

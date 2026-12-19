@@ -48,12 +48,24 @@ Java_ai_alal_llama_LlamaJni_init(JNIEnv *env, jobject, jstring jNativeLibDir) {
 
 extern "C"
 JNIEXPORT jint JNICALL
-Java_ai_alal_llama_LlamaJni_loadModel(JNIEnv *env, jobject, jstring jModelPath) {
+Java_ai_alal_llama_LlamaJni_loadModel(JNIEnv *env, jobject, jstring jModelPath, jboolean jUseGpu) {
     const char *model_path = env->GetStringUTFChars(jModelPath, nullptr);
     LOGi("Loading model from: %s", model_path);
-    const int rc = alal::load_model(model_path);
+    const int rc = alal::load_model(model_path, jUseGpu == JNI_TRUE);
     env->ReleaseStringUTFChars(jModelPath, model_path);
     return rc;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_ai_alal_llama_LlamaJni_gpuAvailable(JNIEnv *, jobject) {
+    return alal::gpu_available() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_ai_alal_llama_LlamaJni_gpuInUse(JNIEnv *env, jobject) {
+    return env->NewStringUTF(alal::gpu_in_use().c_str());
 }
 
 extern "C"

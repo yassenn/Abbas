@@ -6,8 +6,11 @@ plugins {
 
 // Rust core (core-rs): on by default. -PrustCore=false builds without it; the app then runs
 // the Kotlin implementations that every Rust-backed function keeps as its fallback.
-// -Pgpu=true adds the OpenCL (Adreno GPU) backend; see llama/build.gradle.kts.
-val computeTag = if (project.findProperty("gpu")?.toString() == "true") "gpu" else "cpu"
+// The OpenCL (Adreno GPU) backend is built in when its files are present; see llama/build.gradle.kts.
+val openclDir = file(project.findProperty("openclDir")?.toString() ?: "${rootDir}/third_party/opencl")
+val gpuBuild = project.findProperty("gpu")?.toString() != "false" && openclDir.resolve("include/CL/cl.h").isFile
+// A GPU build is the normal one: it also runs on the CPU. Only a CPU-only build is tagged.
+val computeTag = if (gpuBuild) "" else "-cpu"
 val rustCoreEnabled = project.findProperty("rustCore")?.toString() != "false"
 val rustCrateDir = rootProject.file("core-rs")
 val rustJniLibsDir = layout.buildDirectory.dir("rustJniLibs")
@@ -30,8 +33,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 230
-        versionName = "1.7.6-$computeTag"
+        versionCode = 231
+        versionName = "1.7.7$computeTag"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
 
@@ -41,8 +44,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 230
-            versionName = "1.7.6-$computeTag-bridge"
+            versionCode = 231
+            versionName = "1.7.7$computeTag-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
