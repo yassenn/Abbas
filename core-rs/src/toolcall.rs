@@ -350,7 +350,13 @@ pub fn parse(reply: &str) -> ToolParse {
     };
     let mut args = String::new();
     match entries.iter().find(|(k, _)| k == "arguments") {
-        None | Some((_, Json::Null)) => args.push_str("{}"),
+        // Small models often leave out the wrapper: a "parameters" object, or the other
+        // top-level keys, are the arguments then.
+        None => match entries.iter().find(|(k, _)| k == "parameters") {
+            Some((_, v @ Json::Obj(_))) => write(&mut args, v),
+            _ => write(&mut args, &Json::Obj(entries.iter().filter(|(k, _)| k != "name").cloned().collect())),
+        },
+        Some((_, Json::Null)) => args.push_str("{}"),
         Some((_, v @ Json::Obj(_))) => write(&mut args, v),
         Some(_) => return ToolParse::Malformed("\"arguments\" must be an object"),
     }
@@ -382,6 +388,16 @@ mod tests {
         assert_eq!(parse("<tool_call> {\"name\":\"a\"} </tool_call> tail"), call("a", "{}"));
         assert_eq!(parse("<tool_call>{\"name\":\"a\",\"arguments\":null}</tool_call>"), call("a", "{}"));
         assert_eq!(parse("just an answer"), ToolParse::None);
+    }
+
+    #[test]
+    fn accepts_calls_without_the_arguments_wrapper() {
+        assert_eq!(parse("<tool_call>{\"name\":\"run_code\",\"code\":\"12 * 8\"}\n</tool_call>"), call("run_code", "{\"code\":\"12 * 8\"}"));
+        assert_eq!(parse("<tool_call>{\"code\":\"1\",\"name\":\"a\",\"input\":\"x\"}</tool_call>"), call("a", "{\"code\":\"1\",\"input\":\"x\"}"));
+        assert_eq!(parse("<tool_call>{\"name\":\"a\",\"parameters\":{\"q\":1}}</tool_call>"), call("a", "{\"q\":1}"));
+        assert_eq!(parse("<tool_call>{\"name\":\"a\",\"parameters\":7}</tool_call>"), call("a", "{\"parameters\":7}"));
+        // An explicit wrapper still wins over stray keys.
+        assert_eq!(parse("<tool_call>{\"name\":\"a\",\"code\":\"1\",\"arguments\":{\"q\":2}}</tool_call>"), call("a", "{\"q\":2}"));
     }
 
     #[test]

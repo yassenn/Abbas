@@ -193,7 +193,10 @@ class RustCoreParityTest {
             "text <tool_call>{\"name\":\"a\"}</tool_call> more <tool_call>{\"name\":\"b\"}",
             "<tool_result><tool_call>{\"name\":\"x\"}</tool_call></tool_result>",
             "<tool_call>{\"name\":\"a\",\"arguments\":{\"k\":1,\"k\":[1,{\"z\":null}]}}</tool_call>",
-            "<tool_call>{\"name\":\"a\",\"arguments\":7}</tool_call>", "<tool_call>oops", "nothing"
+            "<tool_call>{\"name\":\"a\",\"arguments\":7}</tool_call>", "<tool_call>oops", "nothing",
+            "<tool_call>{\"name\":\"run_code\",\"code\":\"12 * 8\"}\n</tool_call>",
+            "<tool_call>{\"k\":1,\"name\":\"a\",\"parameters\":{\"q\":[1,null]}}</tool_call>",
+            "<tool_call>{\"name\":\"a\",\"parameters\":7,\"z\":{}}</tool_call>"
         )
         val inputs = fixed + List(3_000) { List(r.nextInt(14)) { parts[r.nextInt(parts.size)] }.joinToString("") }
         for (s in inputs) {

@@ -44,6 +44,8 @@ object ContextPolicy {
         "^\\s*(what is|what are|who was|who is|explain|define|translate|how does|how do|why is|why do|capital of|tell me a joke|write a (poem|story|essay))\\b",
         RegexOption.IGNORE_CASE
     )
+    /** A general question that is about a person ("who is Ana"), so a contact's name still counts. */
+    private val aboutPerson = Regex("^\\s*who (is|was)\\b", RegexOption.IGNORE_CASE)
     private val personal = Regex("\\b(my|mine|me|i|i'm|i've|our)\\b", RegexOption.IGNORE_CASE)
     private val dataNouns = Regex(
         "\\b(messages?|texts?|sms|calls?|calling|emails?|mails?|steps|sleep|notifications?|calendar|meetings?|appointments?|" +
@@ -109,7 +111,11 @@ object ContextPolicy {
         if (ChatContextBuilder.parseSourceHintKotlin(lower) != null) { score += 2.0; reasons += "source" }
         if (pronounNoun || whoDidMatch) { score += 3.0; reasons += "personal" }
         if (knownContactName) { score += 2.0; reasons += "contact" }
-        if (score > 0) return Decision(true, score, reasons.joinToString("+"))
+        // A name that happens to match a contact ("capital of France") does not make a
+        // general-knowledge question a personal one.
+        val contactOnly = reasons.size == 1 && knownContactName
+        val generalNotPersonal = contactOnly && general.containsMatchIn(lower) && !aboutPerson.containsMatchIn(lower)
+        if (score > 0 && !generalNotPersonal) return Decision(true, score, reasons.joinToString("+"))
 
         if (general.containsMatchIn(lower)) return Decision(false, 0.0, "general-knowledge", hardSkip = topBm25 == null)
         if (topBm25 != null && topBm25 >= BM25_THRESHOLD) return Decision(true, topBm25, "bm25")

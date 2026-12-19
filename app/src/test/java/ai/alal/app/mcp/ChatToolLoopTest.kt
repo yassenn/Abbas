@@ -25,6 +25,20 @@ class ChatToolLoopTest {
     }
 
     @Test
+    fun callWithoutArgumentsWrapperKeepsItsArguments() {
+        fun args(reply: String) = (ToolCallParser.parse(reply) as ToolParse.Call).call.argumentsJson
+        // What Qwen 2B wrote on a phone for run_code.
+        val flat = "I will use run_code.\n\n<tool_call>{\"name\":\"run_code\",\"code\":\"12 * 8\"}\n</tool_call>"
+        assertEquals("run_code", (ToolCallParser.parse(flat) as ToolParse.Call).call.name)
+        assertEquals("""{"code":"12 * 8"}""", args(flat))
+        assertEquals("""{"q":1}""", args("""<tool_call>{"name":"a","parameters":{"q":1}}</tool_call>"""))
+        assertEquals("""{"q":2}""", args("""<tool_call>{"name":"a","code":"1","arguments":{"q":2}}</tool_call>"""))
+        for (s in listOf(flat, """<tool_call>{"x":[1],"name":"a","parameters":7}</tool_call>""")) {
+            assertEquals(ToolCallParser.parseKotlin(s), ToolCallParser.parse(s))
+        }
+    }
+
+    @Test
     fun plainTextIsNone() {
         assertTrue(ToolCallParser.parse("Here is your answer.") is ToolParse.None)
     }

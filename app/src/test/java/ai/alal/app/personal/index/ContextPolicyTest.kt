@@ -36,6 +36,23 @@ class ContextPolicyTest {
         assertTrue(smart("anything new from Alice", known = true).inject)
     }
 
+    @Test fun contactNameAloneDoesNotMakeAGeneralQuestionPersonal() {
+        for (decide in listOf<(String, Boolean, Double?) -> ContextPolicy.Decision>(
+            { m, k, b -> smart(m, k, b) },
+            { m, k, b -> ContextPolicy.decideKotlin(m, ContextPolicy.Mode.SMART, k, b, now) }
+        )) {
+            val d = decide("What is the capital of France?", true, null)
+            assertFalse(d.inject)
+            assertTrue(d.hardSkip)
+            assertEquals("general-knowledge", d.reason)
+            assertFalse(decide("Explain how Jordan became a country", true, 9.0).inject)
+            // Questions about the person, or with another personal signal, still get phone data.
+            assertTrue(decide("Who is Ana?", true, null).inject)
+            assertTrue(decide("what is Ana's email", true, null).inject)
+            assertTrue(decide("what did France text yesterday", true, null).inject)
+        }
+    }
+
     @Test fun bm25ThresholdInjects() {
         assertFalse(smart("tell me about the plan", bm25 = 1.0).inject)
         assertTrue(smart("tell me about the plan", bm25 = ContextPolicy.BM25_THRESHOLD + 1).inject)
