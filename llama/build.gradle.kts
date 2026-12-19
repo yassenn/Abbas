@@ -30,8 +30,10 @@ android {
                 arguments += "-DLLAMA_OPENSSL=OFF"
                 arguments += "-DGGML_NATIVE=OFF"
                 arguments += "-DGGML_BACKEND_DL=ON"
-                arguments += "-DGGML_CPU_ALL_VARIANTS=OFF"
-                arguments += "-DGGML_CPU_ARM_ARCH=armv8-a"
+                // One CPU backend per instruction set (baseline, dotprod, fp16, i8mm, SVE2, SME).
+                // ggml loads the best one the phone supports, so old phones keep working and
+                // new ones use their faster instructions.
+                arguments += "-DGGML_CPU_ALL_VARIANTS=ON"
                 arguments += "-DGGML_LLAMAFILE=OFF"
             }
         }

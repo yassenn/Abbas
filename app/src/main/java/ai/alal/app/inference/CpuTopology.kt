@@ -44,7 +44,9 @@ object CpuTopology {
         val fast = known.count { it > slowest * 11 / 10 }
         // Two fast cores alone are slower than four mixed threads on most 6+2 chips, so
         // never go below 2, and top up to 4 only when the slow cluster is not much slower.
-        val closeClusters = slowest * 10 >= fastest * 8
+        // 75 %: Snapdragon 8 Elite has six 3.5 GHz and two 4.5 GHz cores (79 %); on a Galaxy S25,
+        // 4 threads write twice as fast as the 2 prime cores alone.
+        val closeClusters = slowest * 100 >= fastest * 75
         val generation = when {
             fast >= 4 -> fast.coerceAtMost(MAX_THREADS)
             closeClusters -> minOf(4, n)
