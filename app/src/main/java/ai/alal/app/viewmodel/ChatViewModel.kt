@@ -1094,7 +1094,7 @@ class ChatViewModel(
         if (stats.isEmpty()) return@withContext AutoData("", false)
         val now = System.currentTimeMillis()
         val knownName = runCatching {
-            namesIn(query).any { ai.alal.app.personal.ContactsDirectory.find(context, it, limit = 1).isNotEmpty() }
+            namesIn(query).any { contactsNamed(it, limit = 1).isNotEmpty() }
         }.getOrDefault(false)
         val pre = ContextPolicy.decide(query, mode, knownName, null, now)
         if (pre.hardSkip) return@withContext AutoData("", false)
@@ -1247,16 +1247,23 @@ class ChatViewModel(
         "I", "What", "When", "Where", "Who", "How", "Can", "Send", "Tell", "Text", "Email", "Call", "Remind", "Set",
         "Add", "Please", "Summarize", "Show", "Is", "Do", "Did", "My", "WhatsApp", "Telegram", "Instagram", "Facebook",
         "Gmail", "Outlook", "Tuta", "Signal", "Check", "Any", "The", "Today", "Yesterday", "Monday", "Tuesday",
-        "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Hey", "Hi", "Give", "List"
+        "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Hey", "Hi", "Give", "List",
+        "Say", "Write", "Calculate", "Explain", "Make", "Could", "Would", "Does", "Are", "Why", "Which", "Translate",
+        "Describe", "Help", "Let", "If", "And", "But", "So", "It", "This", "That", "Yes", "No", "Okay", "Ok", "Alal"
     )
 
     private fun namesIn(query: String): List<String> =
         Regex("\\b[A-Z][a-zA-Z]{1,}\\b").findAll(query).map { it.value }
             .filter { it !in notNames }.distinct().take(3).toList()
 
+    /** Contacts that have [word] as a whole word of their name (the lookup itself matches any part). */
+    private fun contactsNamed(word: String, limit: Int) =
+        ai.alal.app.personal.ContactsDirectory.find(context, word, limit = 25)
+            .filter { ContextPolicy.namesContact(word, it.name) }.take(limit)
+
     private fun contactContext(query: String): String {
         val names = namesIn(query)
-        val found = names.flatMap { ai.alal.app.personal.ContactsDirectory.find(context, it, limit = 2) }.distinctBy { it.name }
+        val found = names.flatMap { contactsNamed(it, limit = 2) }.distinctBy { it.name }
         if (found.isEmpty()) return ""
         return "Contacts:\n" + found.joinToString("\n") { c ->
             "- ${c.name}" + (if (c.phones.isNotEmpty()) " · ${c.phones.take(2).joinToString()}" else "") +

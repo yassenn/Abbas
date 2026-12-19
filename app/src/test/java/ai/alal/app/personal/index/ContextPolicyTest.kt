@@ -99,4 +99,13 @@ class ContextPolicyTest {
         assertTrue(m.isNew(1L))
         assertFalse(m.inventoryShown)
     }
+
+    @Test fun onlyAWholeWordOfAContactNameCounts() {
+        assertTrue(ContextPolicy.namesContact("Ana", "Ana Lopez"))
+        assertTrue(ContextPolicy.namesContact("lopez", "Ana Lopez"))
+        assertTrue(ContextPolicy.namesContact("Mom", "Mom's dentist"))
+        assertFalse(ContextPolicy.namesContact("Say", "Sayed Ali"))
+        assertFalse(ContextPolicy.namesContact("Art", "Martha"))
+        assertFalse(ContextPolicy.namesContact("A", "A B"))
+    }
 }

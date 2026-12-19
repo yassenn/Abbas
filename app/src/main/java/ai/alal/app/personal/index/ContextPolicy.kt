@@ -122,6 +122,16 @@ object ContextPolicy {
         return Decision(false, 0.0, "no-signal")
     }
 
+    /**
+     * True when [word] from a question is one whole word of [contactName]. "Say" is not the
+     * contact "Sayed" and "Art" is not "Martha": only a whole word counts as naming someone.
+     */
+    fun namesContact(word: String, contactName: String): Boolean {
+        val w = word.trim()
+        if (w.length < 2) return false
+        return contactName.split(Regex("[^\\p{L}\\p{N}]+")).any { it.equals(w, ignoreCase = true) }
+    }
+
     /** Character budget of the data block: [percent]% of n_ctx tokens at 4 chars/token, capped; 0 when n_ctx is small. */
     fun budgetChars(nCtx: Int, percent: Int = DEFAULT_BUDGET_PERCENT): Int {
         if (nCtx < MIN_NCTX_FOR_DATA) return 0

@@ -33,8 +33,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 233
-        versionName = "1.7.9$computeTag"
+        versionCode = 234
+        versionName = "1.7.10$computeTag"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
 
@@ -44,8 +44,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 233
-            versionName = "1.7.9$computeTag-bridge"
+            versionCode = 234
+            versionName = "1.7.10$computeTag-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
