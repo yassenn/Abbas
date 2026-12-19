@@ -136,7 +136,7 @@ class ConversationSession(
     /** Cut the reply short and listen. */
     fun interrupt() = dispatch(ConversationEvent.BargeIn)
 
-    fun setMuted(on: Boolean) = dispatch(ConversationEvent.Mute(on))
+    fun setMuted(on: Boolean) = dispatch(ConversationEvent.Mute(on, if (on) _partial.value else ""))
 
     /** The screen went off or the app left the foreground: the microphone is released. */
     fun setInBackground(on: Boolean) {
@@ -185,7 +185,11 @@ class ConversationSession(
         snapshot = step.state
         for (fx in step.effects) when (fx) {
             ConversationEffect.Send -> {
-                val text = (event as ConversationEvent.Heard).text
+                val text = when (event) {
+                    is ConversationEvent.Heard -> event.text
+                    is ConversationEvent.Mute -> event.heard
+                    else -> ""
+                }
                 onSend(text)
                 timeoutJob?.cancel()
                 timeoutJob = scope.launch {

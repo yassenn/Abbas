@@ -162,4 +162,25 @@ class ConversationMachineTest {
         assertEquals("joiner-epoch-99-avg-1.int8.onnx", f.joiner)
         assertNull(SttPackFiles.pick(listOf("encoder.onnx", "tokens.txt")))
     }
+
+    @Test fun mutingMidSentenceSendsWhatWasHeardSoFar() {
+        val (s, fx) = run(ConversationEvent.Mute(true, "What is the weather"))
+        assertEquals(ConversationPhase.Thinking, s.phase)
+        assertTrue(s.muted)
+        assertEquals(listOf(ConversationEffect.Send), fx)
+    }
+
+    @Test fun mutingWithNothingSaidOnlyTurnsTheMicrophoneOff() {
+        val (s, fx) = run(ConversationEvent.Mute(true, ""))
+        assertEquals(ConversationPhase.Listening, s.phase)
+        assertTrue(s.muted)
+        assertTrue(fx.isEmpty())
+    }
+
+    @Test fun theReplyToAMutedTurnPlaysAndTheMicrophoneStaysOff() {
+        val (s, _) = run(ConversationEvent.Mute(true, "hello there"), reply(true, true), reply(false, false))
+        assertEquals(ConversationPhase.Listening, s.phase)
+        assertTrue(s.muted)
+        assertTrue(!s.micOpen)
+    }
 }
