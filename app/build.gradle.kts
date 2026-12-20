@@ -28,8 +28,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 228
-        versionName = "1.7.4-cpu"
+        versionCode = 250
+        versionName = "1.9.0-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
 
@@ -39,9 +39,20 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 228
-            versionName = "1.7.4-cpu-bridge"
+            versionCode = 250
+            versionName = "1.9.0-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
+        }
+
+        // -PsideId=<name> installs the build next to the real app as "Alal <Name>"
+        // (ai.alal.app.<name>) with its own storage, so on-device tests never touch the real
+        // app's chats, models or settings. Two installed apps cannot declare the same
+        // permission, so the side install gets its own.
+        manifestPlaceholders["sharePermission"] = "ai.alal.permission.SHARE_MODELS"
+        project.findProperty("sideId")?.toString()?.takeIf { it.matches(Regex("[a-z]{2,12}")) }?.let { side ->
+            applicationIdSuffix = ".$side"
+            manifestPlaceholders["appLabel"] = "Alal ${side.replaceFirstChar { it.uppercase() }}"
+            manifestPlaceholders["sharePermission"] = "ai.alal.$side.permission.SHARE_MODELS"
         }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

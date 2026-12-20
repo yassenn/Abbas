@@ -1,16 +1,21 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package ai.alal.app.ui.settings
 
 import ai.alal.app.inference.DownloadProgress
 import ai.alal.app.voice.VoiceController
+import ai.alal.app.voice.VoiceLanguage
 import ai.alal.app.voice.conversation.MicCapture
 import ai.alal.app.voice.stt.SttPackManager
 import ai.alal.app.voice.stt.SttPacks
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,9 +40,10 @@ import kotlinx.coroutines.launch
 fun ConversationSettingsSection(voice: VoiceController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val pack = SttPacks.default
+    val language by voice.prefs.conversationLanguage.collectAsState()
+    val pack = SttPacks.forLanguage(language)
     val manager = remember { SttPackManager(context.applicationContext) }
-    var installed by remember { mutableStateOf(manager.isInstalled(pack)) }
+    var installed by remember(pack.id) { mutableStateOf(manager.isInstalled(pack)) }
     var progress by remember { mutableStateOf<DownloadProgress?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -65,6 +71,25 @@ fun ConversationSettingsSection(voice: VoiceController) {
             "Talk with Alal hands-free from the chat screen. Speech is recognised on this phone.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Text("Language", style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VoiceLanguage.values().forEach { option ->
+                FilterChip(
+                    selected = option == language,
+                    enabled = progress == null,
+                    onClick = { voice.prefs.setConversationLanguage(option) },
+                    label = { Text(option.label) },
+                )
+            }
+        }
+        if (language == VoiceLanguage.DARIJA) {
+            Text(
+                "Alal listens and answers in Moroccan Darija. It needs the Darija speech model below and the " +
+                    "Piper Darija voice from Voice packs. Text appears when you pause, after a short wait. " +
+                    "How good the answers are depends on the chat model you have loaded.",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(pack.displayName, style = MaterialTheme.typography.bodyMedium)

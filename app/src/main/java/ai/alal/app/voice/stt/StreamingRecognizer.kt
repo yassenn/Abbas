@@ -15,7 +15,9 @@ import java.io.File
  * text comes out while the person is still talking. Nothing leaves the phone, and neither
  * audio nor text is logged. Use from one thread.
  */
-class StreamingRecognizer(dir: File) {
+class StreamingRecognizer(dir: File) : TurnRecognizer {
+    override val streaming: Boolean = true
+
     private val recognizer: OnlineRecognizer
     private var stream: OnlineStream
 
@@ -48,19 +50,25 @@ class StreamingRecognizer(dir: File) {
     }
 
     /** Feeds audio (16 kHz mono, -1..1) and returns the text heard so far in this turn. */
-    fun accept(samples: FloatArray, count: Int = samples.size): String {
+    override fun accept(samples: FloatArray, count: Int): String {
         stream.acceptWaveform(if (count == samples.size) samples else samples.copyOf(count), SAMPLE_RATE)
         while (recognizer.isReady(stream)) recognizer.decode(stream)
         return recognizer.getResult(stream).text
     }
 
     /** True once the speaker has paused long enough for the turn to be over. */
-    fun turnEnded(): Boolean = recognizer.isEndpoint(stream)
+    override fun turnEnded(): Boolean = recognizer.isEndpoint(stream)
+
+    override fun finish(): String {
+        val text = recognizer.getResult(stream).text
+        recognizer.reset(stream)
+        return text
+    }
 
     /** Forgets the current turn. */
-    fun reset() = recognizer.reset(stream)
+    override fun reset() = recognizer.reset(stream)
 
-    fun release() {
+    override fun release() {
         try {
             stream.release()
             recognizer.release()

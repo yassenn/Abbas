@@ -254,14 +254,20 @@ static void free_all() {
 
 // ── API ──────────────────────────────────────────────────────────────────
 
+// Chat and speech recognition share the backends: whoever comes first sets them up.
+static bool g_backend_ready = false;
+
 void backend_init(const char * backend_dir) {
+    if (g_backend_ready) return;
     if (backend_dir != nullptr) ggml_backend_load_all_from_path(backend_dir);
     llama_backend_init();
+    g_backend_ready = true;
 }
 
 void backend_free() {
     free_all();
     llama_backend_free();
+    g_backend_ready = false;
 }
 
 int load_model(const char * path) {

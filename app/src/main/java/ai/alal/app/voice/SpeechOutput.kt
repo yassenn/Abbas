@@ -97,7 +97,7 @@ class SpeechOutput(context: Context) {
         neuralSpeaker.speak(
             pack = pack,
             packDir = packManager.packDir(pack),
-            chunks = listOf(SpeechChunk(VoiceSpeakers.sample(name), 0)),
+            chunks = listOf(SpeechChunk(if (isArabicPack(pack)) VoiceSpeakers.SAMPLE_DARIJA else VoiceSpeakers.sample(name), 0)),
             speakerId = speakerId,
             speed = _settings.value.speed,
             onError = { neuralFailed(it) },
@@ -107,10 +107,29 @@ class SpeechOutput(context: Context) {
     /** The pack to speak with, or null when system TTS should be used (engine choice or nothing installed). */
     private fun activeNeuralPack(): VoicePack? {
         val s = _settings.value
+        languagePack()?.let { return it }
         if (s.engine != VoiceEngineChoice.NEURAL) return null
         val chosen = VoicePacks.byId(s.packId)?.takeIf { packManager.isInstalled(it) }
         return chosen ?: packManager.installed().firstOrNull()
     }
+
+    /**
+     * Set while a voice conversation is held in a language that has its own voice ("ary"):
+     * that voice then speaks, whatever voice is chosen for reading aloud. Null otherwise.
+     */
+    @Volatile var languageHint: String? = null
+        set(value) {
+            field = value
+            refreshAvailability()
+        }
+
+    private fun languagePack(code: String? = languageHint): VoicePack? =
+        code?.let { VoicePacks.forLanguage(it) }?.takeIf { packManager.isInstalled(it) }
+
+    /** True when the voice for [code] is installed. */
+    fun hasVoiceFor(code: String): Boolean = languagePack(code) != null
+
+    private fun isArabicPack(pack: VoicePack?): Boolean = pack != null && pack.language.startsWith("ar")
 
     /** Call after installing/deleting a voice pack so availability reflects it. */
     fun refreshAvailability() {
@@ -222,7 +241,9 @@ class SpeechOutput(context: Context) {
 
     /** Speaks a finished text. */
     fun speak(messageId: String, text: String, rate: Float) {
-        if (!beginStream(messageId, rate)) return
+        // Arabic text read with an English voice is noise: use the Darija voice when it is installed.
+        val arabic = if (languageHint == null && ArabicScript.isMostlyArabic(text)) languagePack("ary") else null
+        if (!beginStream(messageId, rate, arabic)) return
         endStream(messageId, text)
     }
 
@@ -230,14 +251,14 @@ class SpeechOutput(context: Context) {
      * Starts speaking a reply that is still being written. Follow with [feed] each time the
      * text grows and [endStream] when it is complete. Returns false when nothing can speak.
      */
-    fun beginStream(messageId: String, rate: Float): Boolean {
+    fun beginStream(messageId: String, rate: Float, forcePack: VoicePack? = null): Boolean {
         if (disposed) return false
-        val pack = activeNeuralPack()
+        val pack = forcePack ?: activeNeuralPack()
         if (pack == null && (tts == null || _availability.value != TtsAvailability.Ready)) return false
         stop()
         val gen = ++generation
         _neuralError.value = null
-        stream = SpeechStream(isEnglish(pack))
+        stream = SpeechStream(isEnglish(pack), isArabicPack(pack))
         streamId = messageId
         streamNeural = pack != null
         _speakingMessageId.value = messageId
@@ -245,7 +266,7 @@ class SpeechOutput(context: Context) {
             neuralSpeaker.begin(
                 pack = pack,
                 packDir = packManager.packDir(pack),
-                speakerId = _settings.value.speakerId.coerceAtLeast(0),
+                speakerId = if (pack.id == _settings.value.packId) _settings.value.speakerId.coerceAtLeast(0) else 0,
                 speed = rate,
                 onError = { neuralFailed(it) },
             ) { if (gen == generation) _speakingMessageId.value = null }

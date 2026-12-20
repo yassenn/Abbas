@@ -21,6 +21,15 @@ class VoicePrefs(context: Context) {
     private val _bargeInOnSpeaker = MutableStateFlow(prefs.getBoolean(KEY_BARGE_IN, true))
     val bargeInOnSpeaker: StateFlow<Boolean> = _bargeInOnSpeaker
 
+    /** The language the hands-free voice conversation is held in. */
+    private val _conversationLanguage = MutableStateFlow(VoiceLanguage.byCode(prefs.getString(KEY_LANGUAGE, null)))
+    val conversationLanguage: StateFlow<VoiceLanguage> = _conversationLanguage
+
+    fun setConversationLanguage(v: VoiceLanguage) {
+        _conversationLanguage.value = v
+        prefs.edit().putString(KEY_LANGUAGE, v.code).apply()
+    }
+
     fun setBargeInOnSpeaker(v: Boolean) {
         _bargeInOnSpeaker.value = v
         prefs.edit().putBoolean(KEY_BARGE_IN, v).apply()
@@ -47,6 +56,7 @@ class VoicePrefs(context: Context) {
         const val KEY_AUTO_READ = "auto_read_replies"
         const val KEY_RATE = "speech_rate"
         const val KEY_BARGE_IN = "barge_in_on_speaker"
+        const val KEY_LANGUAGE = "conversation_language"
     }
 }
 

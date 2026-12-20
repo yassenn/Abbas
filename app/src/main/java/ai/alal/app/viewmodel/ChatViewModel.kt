@@ -1306,11 +1306,27 @@ class ChatViewModel(
     private fun currentDateLine(): String = "Current Date: " + java.time.LocalDate.now()
         .format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy"))
 
+    /**
+     * Set while a voice conversation is held in a language of its own (Moroccan Darija):
+     * an instruction to answer in that language. Empty otherwise.
+     */
+    @Volatile private var replyLanguageInstruction: String = ""
+
+    fun setReplyLanguage(instruction: String) {
+        if (replyLanguageInstruction == instruction) return
+        replyLanguageInstruction = instruction
+        warmUpSystemPrompt()
+    }
+
     /** The system turn: persona and rules, then the tool manifest, then retrieved context. */
     private fun systemContextOf(manifest: String, context: String): String = buildString {
         val persona = _systemPromptSettings.value.buildPrompt()
         if (persona.isNotBlank()) {
             appendLine(persona)
+            appendLine()
+        }
+        if (replyLanguageInstruction.isNotBlank()) {
+            appendLine(replyLanguageInstruction)
             appendLine()
         }
         if (manifest.isNotBlank()) {

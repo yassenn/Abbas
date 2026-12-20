@@ -99,6 +99,7 @@ object VoiceSpeakers {
         return (0 until pack.speakerCount.coerceAtLeast(1)).map { VoiceSpeaker(it, "Voice $it") }
     }
 
+    const val SAMPLE_DARIJA = "السلام عليكم. هكا غادي نقرا ليك الأجوبة."
     const val PREVIEW_PREFIX = "Hi, I'm "
     fun sample(name: String): String = "$PREVIEW_PREFIX$name. This is how I'll read your replies."
 }

@@ -695,7 +695,7 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
                             isInstalled -> TextButton(onClick = { deleting = pack }) {
                                 Text("Delete", color = MaterialTheme.colorScheme.error)
                             }
-                            pack.sha256.isBlank() -> Text("Unavailable", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            !pack.downloadable -> Text("Unavailable", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             else -> Button(onClick = { install(pack) }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
                                 Text("Download")
                             }

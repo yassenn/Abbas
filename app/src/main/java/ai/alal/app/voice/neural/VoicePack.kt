@@ -25,7 +25,15 @@ data class VoicePack(
     val license: String = "",
     /** No longer offered for download; listed only while it is installed. */
     val retired: Boolean = false,
+    /**
+     * For a Piper voice published as plain files instead of one ready-made archive: the
+     * model, its JSON description and the phoneme data, each with its own checksum. The pack
+     * is put together on the phone ([PiperVoiceAssembler]). [url] and [sha256] are then unused.
+     */
+    val files: List<ai.alal.app.voice.stt.PackFile> = emptyList(),
 ) {
+    val downloadable: Boolean get() = if (files.isEmpty()) sha256.isNotBlank() else files.all { it.sha256.isNotBlank() }
+
     /** Archive file name taken from the URL. */
     val archiveName: String get() = url.substringAfterLast('/')
     val baseUrl: String get() = url.substringBeforeLast('/') + "/"
@@ -34,6 +42,10 @@ data class VoicePack(
 /** Catalogue of downloadable voice packs (NOT the signed model catalogue). */
 object VoicePacks {
     private const val RELEASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/"
+
+    const val DARIJA_ID = "piper-ary_MA-darija_m1-medium-v2"
+    private const val DARIJA_REPO =
+        "https://huggingface.co/maromoya/piper-darija/resolve/9fa37c6957d4bb2aee84ef39fe4806dde15f3056/"
 
     private const val NON_COMMERCIAL =
         "No longer offered: its voice data is not licensed for commercial use. Kept because it is on your phone."
@@ -96,6 +108,39 @@ object VoicePacks {
             speakers = listOf(VoiceSpeaker(0, "Cori", "UK F")),
             note = "Fast on any phone.",
             license = "CC BY 4.0 (Hi-Fi Multi-Speaker English TTS Dataset, NVIDIA)",
+        ),
+        VoicePack(
+            id = DARIJA_ID,
+            displayName = "Piper Darija (Morocco) - M1",
+            engine = NeuralEngineType.PIPER,
+            language = "ary-MA",
+            approxSizeMb = 71,
+            url = "",
+            sha256 = "",
+            sizeBytes = 63_516_051L + 5_214L + 7_252_012L,
+            speakers = listOf(VoiceSpeaker(0, "M1", "MA M")),
+            note = "Moroccan Darija in Arabic letters. Used for voice conversation in Darija.",
+            license = "CC BY 4.0 (maromoya; data: DODa / AtlasIA, Jip7e)",
+            files = listOf(
+                ai.alal.app.voice.stt.PackFile(
+                    name = PiperVoiceAssembler.MODEL_FILE,
+                    url = DARIJA_REPO + "ary_MA-darija_m1-medium-v2.onnx",
+                    sha256 = "c73cc15a9c34746c8a17347a5e8a6fb03ba4f7f0681c34c36d3a42eb7279778b",
+                    sizeBytes = 63_516_051L,
+                ),
+                ai.alal.app.voice.stt.PackFile(
+                    name = PiperVoiceAssembler.CONFIG_FILE,
+                    url = DARIJA_REPO + "ary_MA-darija_m1-medium-v2.onnx.json",
+                    sha256 = "582170a9ea75a63db14983f38629358a168d1b16e93f82ab2db0374acd446503",
+                    sizeBytes = 5_214L,
+                ),
+                ai.alal.app.voice.stt.PackFile(
+                    name = PiperVoiceAssembler.ESPEAK_ARCHIVE,
+                    url = RELEASE + "espeak-ng-data.tar.bz2",
+                    sha256 = "4135ccf82e1f40613491c0874d4945ae9e9c7840933d8e25a6f9e003d9ebf533",
+                    sizeBytes = 7_252_012L,
+                ),
+            ),
         ),
         VoicePack(
             id = "kokoro-int8-multi-lang-v1_1",
@@ -168,6 +213,9 @@ object VoicePacks {
     )
 
     fun byId(id: String?): VoicePack? = all.firstOrNull { it.id == id }
+
+    /** The voice for a conversation language code ("ary"), when one is on offer. */
+    fun forLanguage(code: String): VoicePack? = all.firstOrNull { !it.retired && it.language.startsWith(code) }
 
     /** Packs to list: everything on offer, plus retired packs that are still installed. */
     fun offered(installed: Collection<VoicePack>): List<VoicePack> = all.filter { !it.retired || it in installed }

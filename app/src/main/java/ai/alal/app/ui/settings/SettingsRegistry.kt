@@ -39,6 +39,7 @@ object SettingsRegistry {
         SettingEntry("voice.rate", SettingsSystem.VOICE, "Speech rate", "How fast replies are spoken", listOf("speed", "slow", "fast")),
         SettingEntry("voice.engine", SettingsSystem.VOICE, "Voice engine", "Natural (neural) or system voice", listOf("neural", "natural", "system", "kokoro", "piper", "sherpa")),
         SettingEntry("voice.speaker", SettingsSystem.VOICE, "Speaker", "Which voice of the installed pack speaks", listOf("voice", "pack", "accent")),
+        SettingEntry("voice.language", SettingsSystem.VOICE, "Conversation language", "Talk with Alal in English or Moroccan Darija", listOf("arabic", "darija", "moroccan", "language", "عربية", "دارجة")),
         SettingEntry("voice.packs", SettingsSystem.VOICE, "Voice packs", "Download or delete natural voice packs", listOf("download", "delete", "kokoro", "piper", "install")),
         // Phone data
         SettingEntry("phone.sources", SettingsSystem.PHONE, "Collection sources", "Messages, calls, notifications, files, calendar and more", listOf("sms", "calls", "notifications", "calendar", "health", "location", "usage", "screen", "permissions")),
