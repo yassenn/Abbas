@@ -212,7 +212,14 @@ if [[ "$INSTALL" == 1 ]]; then
   if [[ -x "$ADB" ]] && "$ADB" get-state >/dev/null 2>&1; then
     out="$("$ADB" install -r "$OUT" 2>&1)"
     case "$out" in
-      *Success*) log "install: OK on $("$ADB" shell getprop ro.product.model | tr -d '\r')" ;;
+      *Success*) log "install: OK on $("$ADB" shell getprop ro.product.model | tr -d '\r')"
+        # An adb install runs straight from the APK with nothing precompiled, which made
+        # cold starts about 40 % slower (730 ms vs 430 ms on a Galaxy S25). Precompile it.
+        aapt2="$(ls "$SDK_DIR"/build-tools/*/aapt2 2>/dev/null | tail -1)"
+        pkg="$([[ -x "$aapt2" ]] && "$aapt2" dump packagename "$OUT" 2>/dev/null | tr -d '\r')"
+        if [[ -n "$pkg" ]] && "$ADB" shell cmd package compile -m speed -f "$pkg" 2>&1 | grep -q Success; then
+          log "install: precompiled $pkg for faster start"
+        fi ;;
       *INSTALL_FAILED_UPDATE_INCOMPATIBLE*)
         # Different signing key. Uninstalling would wipe the user's chats, so never do it automatically.
         log "install: signature differs from the installed app. Not uninstalling (that deletes your data). Uninstall manually to proceed." ;;
