@@ -114,7 +114,7 @@ downloader as voice packs.
 |---|---|---|---|
 | Speech to text | sherpa-onnx streaming Zipformer, English, 20M, int8 encoder and joiner | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile.tar.bz2 (107,569,151 bytes, sha256 753a5362…e40fd), downloaded on first use; about 36 MB kept after the unused files are removed |
 | Voice detection | Silero VAD | MIT | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx (643,854 bytes, sha256 9e2449e1…1fd6), bundled in `app/src/main/assets/vad/` |
-| Runtime | sherpa-onnx 1.12.21 (already used for the voices) | Apache-2.0 | vendored AAR |
+| Runtime | sherpa-onnx 1.13.8 (already used for the voices) | Apache-2.0 | vendored AAR |
 
 How a turn works (`voice/conversation/`):
 
@@ -139,3 +139,38 @@ How a turn works (`voice/conversation/`):
 Limits: English only (the recognizer writes plain words without punctuation); the phone's
 own microphone is used even when a Bluetooth headset is connected; replies are spoken
 through the normal media route.
+
+## Faster voices, measured (v1.7.14)
+
+Runtime moved from sherpa-onnx 1.12.21 to **1.13.8** (AAR from the GitHub release, sha256
+b22c3fc1…5471, pinned in the Makefile). 1.13.8 is the last release with the built-in
+espeak-ng phonemizer. **2.0 removed it**: on 2.0.4 every Piper, Kokoro, Kitten and Matcha
+pack loads and then produces no audio ("no frontend available"); only Supertonic speaks.
+Moving to 2.x needs a separate phonemizer first.
+
+Galaxy S25 (Snapdragon 8 Elite), `scripts/phone-speed-bench.sh`, one voice per run. "First
+clause" is the time to synthesize a short opening clause, which is what delays the start of a
+spoken reply. Real-time factor below 1 is faster than speech. Raw files: `docs/perf/`.
+
+| Voice | Threads | First clause | First sentence | Real-time factor | Voices | Download |
+|---|---|---|---|---|---|---|
+| Piper LJ (medium) | 2 | 0.23 to 0.27 s | 0.34 to 0.42 s | 0.10 to 0.13 | 1 | 67 MB |
+| Matcha LJ + Vocos | 2 | 0.30 s | 0.50 s | 0.13 | 1 | 77 + 54 MB |
+| Supertonic 3 int8 (5 steps) | 4 | 0.58 to 0.79 s | 0.90 to 1.44 s | 0.24 to 0.38 | 10 | 129 MB |
+| Kitten nano v0.8 int8 | 4 | 0.73 to 1.12 s | 1.14 to 1.78 s | 0.32 to 0.50 | 8 | 31 MB |
+| Kokoro English v0.19 | 4 | 1.16 to 1.22 s | 1.59 to 1.66 s | 0.59 to 0.62 | 11 | 320 MB |
+| Kitten mini v0.8 | 4 | 1.34 to 2.00 s | 1.85 to 2.72 s | 0.63 to 0.93 | 8 | 68 MB |
+| Kokoro multi-language int8 v1.1 | 4 | 1.94 to 3.17 s | 2.92 to 4.53 s | 1.17 to 1.82 | 103 | 147 MB |
+
+Ranges are the spread between a cool phone and one warmed by earlier runs. Kokoro int8 does
+not speed up with more threads (2, 4, 6, 8 all within 10 %). Sound quality was not judged
+here: listen to each in Settings before choosing.
+
+Licences, read from each pack and model card on 2026-12-20:
+
+| Voice | Model weights | Code | Notes |
+|---|---|---|---|
+| Kitten mini / nano v0.8 | Apache-2.0 (LICENSE in the pack; model card KittenML/kitten-tts-mini-0.8) | Apache-2.0 | Pack contains espeak-ng-data (GPL-3.0) |
+| Supertonic 3 | **OpenRAIL-M** (model card Supertone/supertonic-3): use is allowed, including commercial, under use restrictions that have to be passed on to users | MIT (the LICENSE file inside the pack is this one) | No espeak-ng data. Fixed to English in the app for now (`lang` is sent per request) |
+| Matcha icefall LJ | **No licence file in the pack.** Trained on LJ Speech (public domain) with icefall (Apache-2.0); Matcha-TTS itself is MIT | Apache-2.0 / MIT | Vocoder `vocos-22khz-univ.onnx`: Vocos code is MIT, no licence stated for these weights. Pack contains espeak-ng-data (GPL-3.0) |
+| sherpa-onnx 1.13.8 | n/a | Apache-2.0 | 1.x links espeak-ng (GPL-3.0) into the library. This was already true on 1.12.21 and is still an open decision for a closed-source release |

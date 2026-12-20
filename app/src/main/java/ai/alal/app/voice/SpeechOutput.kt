@@ -82,8 +82,8 @@ class SpeechOutput(context: Context) {
         _activeVoice.value = if (pack == null) "System voice" else {
             val speakers = VoiceSpeakers.forPack(pack, packManager.packDir(pack))
             val name = speakers.firstOrNull { it.id == _settings.value.speakerId }?.name ?: "Voice ${_settings.value.speakerId}"
-            val engineName = if (pack.engine == NeuralEngineType.KOKORO) "Kokoro" else "Piper"
-            if (pack.speakers.size == 1 && pack.engine == NeuralEngineType.PIPER) "$engineName · ${pack.speakers[0].name}" else "$engineName · $name"
+            val engineName = pack.engine.label
+            if (pack.speakers.size == 1 && pack.engine != NeuralEngineType.KOKORO) "$engineName · ${pack.speakers[0].name}" else "$engineName · $name"
         }
     }
 

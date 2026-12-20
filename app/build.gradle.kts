@@ -28,8 +28,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 237
-        versionName = "1.7.13-cpu"
+        versionCode = 238
+        versionName = "1.7.14-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["sharePermission"] = "ai.alal.permission.SHARE_MODELS"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
@@ -40,8 +40,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 237
-            versionName = "1.7.13-cpu-bridge"
+            versionCode = 238
+            versionName = "1.7.14-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
@@ -123,10 +123,10 @@ android {
 }
 
 // Single place to change the on-device neural TTS runtime version.
-val sherpaOnnxVersion = "1.12.21"
+val sherpaOnnxVersion = "1.13.8"
 
 dependencies {
-    // sherpa-onnx (Apache-2.0): on-device neural TTS (Kokoro / Piper). Not on Maven Central, so the AAR is
+    // sherpa-onnx (Apache-2.0): on-device neural TTS (Kokoro, Piper, Matcha, Kitten, Supertonic). Not on Maven Central, so the AAR is
     // vendored in app/libs (git-ignored; fetch with `make vendor-sherpa`). arm64-v8a is kept in abiFilters.
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-$sherpaOnnxVersion.aar"))
     // Apache-2.0: extracts .tar.bz2 voice packs (pure Java).

@@ -185,6 +185,7 @@ class SpeedBenchTest {
             var t = System.nanoTime()
             tts.load(pack, voices.packDir(pack))
             report("tts_load_ms$tag", ms(t))
+            report("tts_voices$tag", tts.speakerCount)
             val speaker = pack.speakers.firstOrNull()?.id ?: 0
             tts.synthesize("Hello.", speaker, 1f) // first call pays one-off set-up
             t = System.nanoTime()

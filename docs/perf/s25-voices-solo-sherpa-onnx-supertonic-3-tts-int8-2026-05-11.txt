@@ -1,0 +1,17 @@
+label=solo-sherpa-onnx-supertonic-3-tts-int8-2026-05-11
+device=SM-S931B
+app_version=1.7.14-cpu
+battery_temp_c=35.7
+voice_packs=sherpa-onnx-supertonic-3-tts-int8-2026-05-11
+stt_pack=streaming-zipformer-en-20M
+tts_threads=app default
+tts_load_ms=665
+tts_voices=10
+tts_first_sentence_ms=903
+tts_audio_ms=3837
+tts_realtime_factor=0.24
+tts_first_clause_ms=583
+stt_load_ms=171
+stt_decode_ms=69
+stt_realtime_factor=0.02
+stt_end_of_turn_wait_ms=500

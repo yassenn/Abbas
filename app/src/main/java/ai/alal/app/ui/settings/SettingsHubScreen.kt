@@ -387,7 +387,7 @@ fun SettingsActionRow(label: String, description: String, actionLabel: String, d
     }
 }
 
-private fun packEngineName(p: VoicePack) = if (p.engine == NeuralEngineType.KOKORO) "Kokoro" else "Piper"
+private fun packEngineName(p: VoicePack) = p.engine.label
 
 @Composable
 private fun SystemPageHost(

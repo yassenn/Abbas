@@ -1,0 +1,17 @@
+label=solo-kokoro-en-v0_19
+device=SM-S931B
+app_version=1.7.14-cpu
+battery_temp_c=35.5
+voice_packs=kokoro-en-v0_19
+stt_pack=streaming-zipformer-en-20M
+tts_threads=app default
+tts_load_ms=1142
+tts_voices=11
+tts_first_sentence_ms=1590
+tts_audio_ms=2686
+tts_realtime_factor=0.59
+tts_first_clause_ms=1157
+stt_load_ms=168
+stt_decode_ms=50
+stt_realtime_factor=0.02
+stt_end_of_turn_wait_ms=1000

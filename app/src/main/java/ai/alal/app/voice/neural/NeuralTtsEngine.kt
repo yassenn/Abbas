@@ -1,9 +1,13 @@
 package ai.alal.app.voice.neural
 
+import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsKittenModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsMatchaModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -22,6 +26,9 @@ class NeuralTtsEngine {
     companion object {
         /** Set by the on-device speed benchmark to try other thread counts; null in normal use. */
         @Volatile var threadOverride: Int? = null
+
+        /** Denoising steps for Supertonic: more is cleaner and slower. */
+        const val SUPERTONIC_STEPS = 5
     }
 
     private val mutex = Mutex()
@@ -34,6 +41,10 @@ class NeuralTtsEngine {
     }
     private var tts: OfflineTts? = null
     private var loadedId: String? = null
+    private var supertonic = false
+
+    /** Voices in the loaded pack, or 0 when nothing is loaded. */
+    val speakerCount: Int get() = tts?.numSpeakers() ?: 0
 
     val sampleRate: Int get() = tts?.sampleRate() ?: 0
 
@@ -44,6 +55,7 @@ class NeuralTtsEngine {
             tts = null
             loadedId = null
             tts = OfflineTts(config = buildConfig(pack, dir))
+            supertonic = pack.engine == NeuralEngineType.SUPERTONIC
             loadedId = pack.id
         }
         touch()
@@ -54,7 +66,16 @@ class NeuralTtsEngine {
         withContext(Dispatchers.Default) {
             mutex.withLock {
                 val engine = tts ?: return@withLock null
-                engine.generate(text = text, sid = speakerId, speed = speed.coerceIn(0.5f, 2.0f)).samples
+                val rate = speed.coerceIn(0.5f, 2.0f)
+                if (supertonic) {
+                    // Supertonic takes its language and step count per request.
+                    engine.generateWithConfig(
+                        text,
+                        GenerationConfig(sid = speakerId, speed = rate, numSteps = SUPERTONIC_STEPS, extra = mapOf("lang" to "en")),
+                    ).samples
+                } else {
+                    engine.generate(text = text, sid = speakerId, speed = rate).samples
+                }
             }.also { touch() }
         }
 
@@ -70,7 +91,10 @@ class NeuralTtsEngine {
         // Speech is often synthesized while the language model is still writing the reply on
         // the fast cores. Piper is faster than real time on two threads; Kokoro needs more.
         val cores = Runtime.getRuntime().availableProcessors()
-        val threads = (threadOverride ?: if (pack.engine == NeuralEngineType.PIPER) 2 else 4).coerceAtMost(cores).coerceAtLeast(1)
+        // Measured on a Galaxy S25: Piper, Kitten and Matcha are far faster than real time on
+        // two threads; Kokoro and Supertonic use four.
+        val light = pack.engine == NeuralEngineType.PIPER || pack.engine == NeuralEngineType.MATCHA
+        val threads = (threadOverride ?: if (light) 2 else 4).coerceAtMost(cores).coerceAtLeast(1)
         val f = NeuralPackFiles.discover(dir, pack.engine)
         val model = when (pack.engine) {
             NeuralEngineType.KOKORO -> {
@@ -88,6 +112,42 @@ class NeuralTtsEngine {
                     provider = "cpu",
                 )
             }
+            NeuralEngineType.KITTEN -> OfflineTtsModelConfig(
+                kitten = OfflineTtsKittenModelConfig(
+                    model = f.model,
+                    voices = f.voices.orEmpty(),
+                    tokens = f.tokens,
+                    dataDir = f.espeakData,
+                ),
+                numThreads = threads,
+                debug = false,
+                provider = "cpu",
+            )
+            NeuralEngineType.MATCHA -> OfflineTtsModelConfig(
+                matcha = OfflineTtsMatchaModelConfig(
+                    acousticModel = f.model,
+                    vocoder = f.vocoder.orEmpty(),
+                    tokens = f.tokens,
+                    dataDir = f.espeakData,
+                ),
+                numThreads = threads,
+                debug = false,
+                provider = "cpu",
+            )
+            NeuralEngineType.SUPERTONIC -> OfflineTtsModelConfig(
+                supertonic = OfflineTtsSupertonicModelConfig(
+                    durationPredictor = f.parts.getValue("duration"),
+                    textEncoder = f.parts.getValue("text"),
+                    vectorEstimator = f.parts.getValue("vector"),
+                    vocoder = f.parts.getValue("vocoder"),
+                    ttsJson = f.parts.getValue("json"),
+                    unicodeIndexer = f.parts.getValue("indexer"),
+                    voiceStyle = f.parts.getValue("voice"),
+                ),
+                numThreads = threads,
+                debug = false,
+                provider = "cpu",
+            )
             NeuralEngineType.PIPER -> OfflineTtsModelConfig(
                 vits = OfflineTtsVitsModelConfig(
                     model = f.model,

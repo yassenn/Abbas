@@ -33,6 +33,52 @@ class NeuralPackFilesTest {
         assertEquals(null, f.dictDir)
     }
 
+    @Test fun kittenNeedsVoices() {
+        val d = tmp()
+        d.touch("model.onnx", "voices.bin", "tokens.txt", "espeak-ng-data/a")
+        assertTrue(NeuralPackFiles.discover(d, NeuralEngineType.KITTEN).voices!!.endsWith("voices.bin"))
+        File(d, "voices.bin").delete()
+        try {
+            NeuralPackFiles.discover(d, NeuralEngineType.KITTEN)
+            fail("expected failure")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("voices.bin"))
+        }
+    }
+
+    @Test fun matchaSeparatesTheVocoderFromTheVoice() {
+        val d = tmp()
+        d.touch("model-steps-3.onnx", "vocos-22khz-univ.onnx", "tokens.txt", "espeak-ng-data/a")
+        val f = NeuralPackFiles.discover(d, NeuralEngineType.MATCHA)
+        assertTrue(f.model.endsWith("model-steps-3.onnx"))
+        assertTrue(f.vocoder!!.endsWith("vocos-22khz-univ.onnx"))
+        File(d, "vocos-22khz-univ.onnx").delete()
+        try {
+            NeuralPackFiles.discover(d, NeuralEngineType.MATCHA)
+            fail("expected failure")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("vocoder"))
+        }
+    }
+
+    @Test fun supertonicFindsItsPartsWithoutTokensOrEspeak() {
+        val d = tmp()
+        d.touch(
+            "duration_predictor.int8.onnx", "text_encoder.int8.onnx", "vector_estimator.int8.onnx",
+            "vocoder.int8.onnx", "tts.json", "unicode_indexer.bin", "voice.bin",
+        )
+        val f = NeuralPackFiles.discover(d, NeuralEngineType.SUPERTONIC)
+        assertEquals(7, f.parts.size)
+        assertTrue(f.parts.getValue("vector").endsWith("vector_estimator.int8.onnx"))
+        File(d, "tts.json").delete()
+        try {
+            NeuralPackFiles.discover(d, NeuralEngineType.SUPERTONIC)
+            fail("expected failure")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("json"))
+        }
+    }
+
     @Test fun missingFilesGiveReadableError() {
         val d = tmp()
         d.touch("model.onnx", "tokens.txt")

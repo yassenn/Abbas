@@ -1,6 +1,14 @@
 package ai.alal.app.voice.neural
 
-enum class NeuralEngineType { KOKORO, PIPER }
+enum class NeuralEngineType(val label: String) {
+    KOKORO("Kokoro"), PIPER("Piper"), MATCHA("Matcha"), KITTEN("Kitten"), SUPERTONIC("Supertonic")
+}
+
+/** A file a pack needs that is published apart from its archive (Matcha's vocoder). */
+data class PackExtra(val url: String, val sha256: String, val sizeBytes: Long) {
+    val fileName: String get() = url.substringAfterLast('/')
+    val baseUrl: String get() = url.substringBeforeLast('/') + "/"
+}
 
 data class VoiceSpeaker(val id: Int, val name: String, val tag: String = "")
 
@@ -25,6 +33,8 @@ data class VoicePack(
     val license: String = "",
     /** No longer offered for download; listed only while it is installed. */
     val retired: Boolean = false,
+    /** Downloaded and checked after the archive, then placed next to its files. */
+    val extraFiles: List<PackExtra> = emptyList(),
 ) {
     /** Archive file name taken from the URL. */
     val archiveName: String get() = url.substringAfterLast('/')
@@ -96,6 +106,69 @@ object VoicePacks {
             speakers = listOf(VoiceSpeaker(0, "Cori", "UK F")),
             note = "Fast on any phone.",
             license = "CC BY 4.0 (Hi-Fi Multi-Speaker English TTS Dataset, NVIDIA)",
+        ),
+        // Timings below: first clause of a reply on a Galaxy S25 (docs/perf).
+        VoicePack(
+            id = "kitten-mini-en-v0_8",
+            displayName = "Kitten mini English",
+            engine = NeuralEngineType.KITTEN,
+            language = "en",
+            approxSizeMb = 75,
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kitten-mini-en-v0_8.tar.bz2",
+            sha256 = "518f9b130320f690d5b5476df77bde4215fca67773cda16710318e5081234b9d",
+            sizeBytes = 67_547_594L,
+            speakers = emptyList(),
+            speakerCount = 8,
+            note = "Expressive. Eight voices. About 1.3 s to start speaking on a recent phone.",
+            license = "Apache-2.0",
+        ),
+        VoicePack(
+            id = "kitten-nano-en-v0_8-int8",
+            displayName = "Kitten nano English",
+            engine = NeuralEngineType.KITTEN,
+            language = "en",
+            approxSizeMb = 35,
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kitten-nano-en-v0_8-int8.tar.bz2",
+            sha256 = "6fa5be852612ce761094ba74ee6123b4fc4acfefa79bf64dc63acae4a83af2fd",
+            sizeBytes = 31_220_690L,
+            speakers = emptyList(),
+            speakerCount = 8,
+            note = "Smallest download. Eight voices. About 0.7 s to start speaking on a recent phone.",
+            license = "Apache-2.0",
+        ),
+        VoicePack(
+            id = "matcha-icefall-en_US-ljspeech",
+            displayName = "Matcha English (US) - LJ",
+            engine = NeuralEngineType.MATCHA,
+            language = "en-US",
+            approxSizeMb = 130,
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/matcha-icefall-en_US-ljspeech.tar.bz2",
+            sha256 = "717def62b56028ff489cbc84c769b177c861467ee79684982901a784d539260c",
+            sizeBytes = 76_739_781L,
+            extraFiles = listOf(
+                PackExtra(
+                    url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos-22khz-univ.onnx",
+                    sha256 = "0574a135aa1db2de6e181050db2ec528496cacd4a4701fc5d7faf9f9804c0081",
+                    sizeBytes = 53_884_024L,
+                ),
+            ),
+            speakers = listOf(VoiceSpeaker(0, "LJ", "US F")),
+            note = "As fast as Piper (about 0.3 s to start speaking), one voice.",
+            license = "LJ Speech data is public domain; training code Apache-2.0; no licence file with the weights",
+        ),
+        VoicePack(
+            id = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+            displayName = "Supertonic 3",
+            engine = NeuralEngineType.SUPERTONIC,
+            language = "multi",
+            approxSizeMb = 135,
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+            sha256 = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+            sizeBytes = 128_774_318L,
+            speakers = emptyList(),
+            speakerCount = 10,
+            note = "Natural and quick: about 0.6 s to start speaking on a recent phone. Ten voices. Reads English for now.",
+            license = "OpenRAIL-M (model, use restrictions apply); MIT (code)",
         ),
         VoicePack(
             id = "kokoro-int8-multi-lang-v1_1",
