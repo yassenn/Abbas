@@ -1034,24 +1034,25 @@ fun MessageList(
     val lastMessage = messages.lastOrNull()
     val lastMessageId = lastMessage?.id
 
-    // True while the newest message is fully visible. Reading this state inside
-    // the effect (not during composition) matters: reading listState values in
-    // composition makes the whole list recompose on every scroll frame, which
-    // is what made scrolling stutter.
-    val isAtBottom by remember {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            val lastVisible = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf true
-            lastVisible.index == info.totalItemsCount - 1 &&
-                lastVisible.offset + lastVisible.size <= info.viewportEndOffset + 8
+    // Whether the list follows the answer as it grows. Only the reader changes it: when a
+    // scroll ends, the list follows if it ended at the very bottom and stops following if
+    // it ended anywhere else. (Checking "is the bottom visible" on every new word failed:
+    // a new line pushes the bottom off screen before the check runs.)
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) follow = !listState.canScrollForward
         }
     }
+    // A new message (sent or received) always brings the list back to the bottom.
+    LaunchedEffect(messages.size) { follow = true }
 
-    // Follow the answer while it streams, but only when the user hasn't
-    // scrolled away to read something.
-    LaunchedEffect(lastMessageId, lastMessage?.text, messages.size) {
-        if (messages.isNotEmpty() && isAtBottom) {
-            listState.scrollToItem(messages.lastIndex)
+    // Follow the answer while it streams. The offset puts the END of the newest message at
+    // the bottom of the screen; scrolling to the item alone showed its first line, which
+    // threw the reader back to the top of a long answer on every new word.
+    LaunchedEffect(lastMessageId, lastMessage?.text, lastMessage?.thought, messages.size) {
+        if (messages.isNotEmpty() && follow) {
+            listState.scrollToItem(messages.lastIndex, Int.MAX_VALUE / 2)
         }
     }
 
