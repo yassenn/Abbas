@@ -104,6 +104,33 @@ class ChatViewModel(
         _isWebSearchEnabled.value = !_isWebSearchEnabled.value
     }
 
+    // ── Cloud models (opt-in) ────────────────────────────────────────
+    // Off by default. Even with cloud set up, every app start begins on-device: the
+    // user switches a cloud model on from the composer, and a banner shows it is on.
+    private val cloudSettings = ai.alal.app.cloud.CloudSettings(context)
+    private val _cloudAvailable = MutableStateFlow(cloudSettings.target() != null)
+    /** True when cloud is enabled in Settings with a key and a model chosen. */
+    val cloudAvailable: StateFlow<Boolean> = _cloudAvailable.asStateFlow()
+    private val _cloudLabel = MutableStateFlow<String?>(null)
+    /** "Provider · model" while replies go to the cloud; null while they stay on the phone. */
+    val cloudLabel: StateFlow<String?> = _cloudLabel.asStateFlow()
+    @Volatile private var cloudJob: Job? = null
+
+    /** The cloud model for the next reply, or null to answer on the phone. */
+    private fun activeCloud(): ai.alal.app.cloud.CloudTarget? =
+        if (_cloudLabel.value == null) null else cloudSettings.target()
+
+    fun toggleCloud() {
+        _cloudLabel.value = if (_cloudLabel.value != null) null else cloudSettings.target()?.label
+    }
+
+    /** Re-reads the cloud settings after they change. Turning cloud off takes effect at once. */
+    fun refreshCloud() {
+        val target = cloudSettings.target()
+        _cloudAvailable.value = target != null
+        if (_cloudLabel.value != null) _cloudLabel.value = target?.label
+    }
+
     // Agent memory in chat: recalled as background unless switched off for a chat.
     private val memoryPrefs = ai.alal.app.agent.MemoryPrefs(context)
     private val _chatsWithoutMemory = MutableStateFlow(memoryPrefs.chatsWithoutMemory)
@@ -529,7 +556,8 @@ class ChatViewModel(
                             thought = entity.thought,
                             thoughtTimeMs = entity.thoughtTimeMs,
                             generationTimeMs = entity.generationTimeMs,
-                            tokensPerSecond = entity.tokensPerSecond?.toFloat()
+                            tokensPerSecond = entity.tokensPerSecond?.toFloat(),
+                            cloudModel = entity.cloudModel
                         )
                     }
                 }
@@ -840,7 +868,9 @@ class ChatViewModel(
             messageDao.deleteMessage(lastMessage.id)
         }
 
-        generateInternal(lastUserMessage.text, sessionId, context = lastUserMessage.context ?: "")
+        val cloud = activeCloud()
+        // A cloud regenerate carries no retrieved context: phone data never leaves the phone.
+        generateInternal(lastUserMessage.text, sessionId, context = if (cloud != null) currentDateLine() else lastUserMessage.context ?: "", cloud = cloud)
     }
 
     fun sendMessage(text: String) {
@@ -860,13 +890,17 @@ class ChatViewModel(
         )
         _dbMessages.value = _dbMessages.value + userMessage
 
+        // Decided once per message, so a reply never changes route half-way.
+        val cloud = activeCloud()
+
         // --- SHOW "THINKING" PLACEHOLDER IMMEDIATELY (so user knows something is happening) ---
         generatingSessionId = sessionId
         _generatingMessage.value = ChatMessage(
             id = botMessageId,
             text = "",
             isUser = false,
-            isGenerating = true
+            isGenerating = true,
+            cloudModel = cloud?.label
         )
 
         // Save user message to DB in background (no .join() — don't block feedback)
@@ -916,7 +950,8 @@ class ChatViewModel(
 
             trace.mark("web")
             val ctxSize = llmEngineManager.activeContext()
-            val contextChunks = knowledgeRepository.search(
+            // Cloud replies: files attached to this chat are only quoted when the user allowed it.
+            val contextChunks = if (cloud != null && !cloudSettings.shareDocuments) emptyList() else knowledgeRepository.search(
                 searchQuery, topK = if (ctxSize >= 8192) 6 else 4, sessionId = sessionId
             )
             val localContext = if (contextChunks.isNotEmpty()) {
@@ -931,7 +966,9 @@ class ChatViewModel(
             val ctxMode = if (personalSettings.chatAutoContextEnabled) {
                 ContextPolicy.Mode.fromName(personalSettings.contextMode)
             } else ContextPolicy.Mode.OFF
-            val auto = try {
+            // Collected phone data (messages, calls, notifications, health, location) is
+            // never added to a cloud chat, and a cloud model gets no phone actions.
+            val auto = if (cloud != null) AutoData("", false) else try {
                 buildAutoPhoneData(text, sessionId, ctxMode, ctxSize)
             } catch (e: CancellationException) {
                 throw e
@@ -941,7 +978,7 @@ class ChatViewModel(
             }
             val autoPhoneData = auto.text
             lastGateFired = auto.gate
-            val phoneContext = try {
+            val phoneContext = if (cloud != null) "" else try {
                 buildPhoneContext(text, skipRecent = autoPhoneData.isNotBlank())
             } catch (e: CancellationException) {
                 throw e
@@ -950,7 +987,7 @@ class ChatViewModel(
                 ""
             }
             val actionInstructions =
-                if (PhoneActionParser.looksLikeActionRequest(text)) PhoneActionParser.instructions(personalSettings.writeCapabilities()) else ""
+                if (cloud == null && PhoneActionParser.looksLikeActionRequest(text)) PhoneActionParser.instructions(personalSettings.writeCapabilities()) else ""
             trace.mark("phone_data")
 
             val finalContext = buildString {
@@ -1007,7 +1044,7 @@ class ChatViewModel(
             // Stop (or a chat switch) during retrieval removed the placeholder: do not start
             // generating an answer the user already cancelled.
             if (_generatingMessage.value?.id != botMessageId) return@launch
-            generateInternal(text, sessionId, botMessageId, finalContext, trace)
+            generateInternal(text, sessionId, botMessageId, finalContext, trace, cloud)
         }
     }
 
@@ -1024,6 +1061,7 @@ class ChatViewModel(
 
     fun stopGeneration() {
         llmEngineManager.stopGeneration()
+        cloudJob?.cancel()
         // The chat the reply was asked in, which may no longer be the one on screen.
         val sessionId = generatingSessionId ?: _currentSessionId.value ?: return
         val currentGenMsg = _generatingMessage.value
@@ -1043,7 +1081,8 @@ class ChatViewModel(
                     thought = updated.thought,
                     thoughtTimeMs = updated.thoughtTimeMs,
                     generationTimeMs = updated.generationTimeMs,
-                    tokensPerSecond = updated.tokensPerSecond?.toDouble()
+                    tokensPerSecond = updated.tokensPerSecond?.toDouble(),
+                    cloudModel = updated.cloudModel
                 ))
             }
         }
@@ -1343,16 +1382,17 @@ class ChatViewModel(
         sessionId: String,
         botMessageId: String? = null,
         context: String = "",
-        trace: ai.alal.app.perf.PerfTrace = ai.alal.app.perf.PerfTrace()
+        trace: ai.alal.app.perf.PerfTrace = ai.alal.app.perf.PerfTrace(),
+        cloud: ai.alal.app.cloud.CloudTarget? = null
     ) {
         val effectiveId = botMessageId ?: UUID.randomUUID().toString()
         generatingSessionId = sessionId
         // Only set generating message if not already showing (e.g. from regenerate which doesn't pre-set it)
         if (_generatingMessage.value?.id != effectiveId) {
-            _generatingMessage.value = ChatMessage(id = effectiveId, text = "", isUser = false, isGenerating = true)
+            _generatingMessage.value = ChatMessage(id = effectiveId, text = "", isUser = false, isGenerating = true, cloudModel = cloud?.label)
         }
 
-        viewModelScope.launch(Dispatchers.Default + exceptionHandler) {
+        val job = viewModelScope.launch(Dispatchers.Default + exceptionHandler) {
             val startTimeMs = System.currentTimeMillis()
             var thoughtEndTimeMs: Long? = null
             var tokenCount = 0
@@ -1363,7 +1403,8 @@ class ChatViewModel(
                 // old wrapper bled scaffolding into replies and confused small models.
                 // The user's persona / tone rules come first so the retrieved context
                 // is read in the voice the user asked for.
-                val toolServer = if (personalSettings.chatToolsEnabled) phoneToolServer else null
+                // Cloud replies get no phone-data tools and no agent memory: only the chat itself.
+                val toolServer = if (cloud == null && personalSettings.chatToolsEnabled) phoneToolServer else null
                 val manifest = if (toolServer != null &&
                     ContextPolicy.toolsAllowed(lastGateFired, llmEngineManager.activeContext())
                 ) {
@@ -1377,7 +1418,7 @@ class ChatViewModel(
                 } else ""
                 // Remembered preferences, corrections and relevant facts. Last, so the fixed
                 // start of the system prompt stays the same from turn to turn.
-                val memory = if (sessionId in _chatsWithoutMemory.value) "" else try {
+                val memory = if (cloud != null || sessionId in _chatsWithoutMemory.value) "" else try {
                     withContext(Dispatchers.IO) {
                         ai.alal.app.agent.MemoryRecall.block(ai.alal.app.data.AppDatabase.getInstance(this@ChatViewModel.context).agentDao(), query)
                     }
@@ -1412,7 +1453,7 @@ class ChatViewModel(
                 // Thinking only where the model supports it, and with room left for the answer:
                 // reasoning traces from small models often eat the whole token budget.
                 val requested = _generationSettings.value
-                val thinking = requested.enableThinking && llmEngineManager.thinkingTags.supported
+                val thinking = cloud == null && requested.enableThinking && llmEngineManager.thinkingTags.supported
                 val effective = requested.copy(
                     enableThinking = thinking,
                     maxTokens = if (thinking) maxOf(requested.maxTokens, 3072) else requested.maxTokens
@@ -1432,7 +1473,13 @@ class ChatViewModel(
                     fullContent = ""
                     streamed.setLength(0)
                     lastUiUpdateTime = 0L
-                    llmEngineManager.generateResponse(turnPrompt, turnHistory, effective, systemContext).collect { chunk ->
+                    val stream = if (cloud != null) {
+                        ai.alal.app.cloud.CloudLlm.chat(
+                            cloud, systemContext, turnHistory.map { it.role to it.content }, turnPrompt,
+                            effective.temperature, effective.topP, effective.maxTokens
+                        )
+                    } else llmEngineManager.generateResponse(turnPrompt, turnHistory, effective, systemContext)
+                    stream.collect { chunk ->
                         streamed.append(chunk)
                         tokenCount += 1
                         if (firstTokenMs == null) {
@@ -1445,7 +1492,7 @@ class ChatViewModel(
                         // the UI thread keeps up on slow phones.
                         if (currentTime - lastUiUpdateTime > uiIntervalMs(streamed.length)) {
                             fullContent = streamed.toString()
-                            val split = splitThinking(toUi(fullContent))
+                            val split = splitThinking(toUi(fullContent), cloud != null)
                             if (thoughtEndTimeMs == null && split.closed && split.thought != null) thoughtEndTimeMs = currentTime
 
                             // Id-checked: after Stop + a quick re-send, this (older) turn must
@@ -1503,12 +1550,12 @@ class ChatViewModel(
 
                 // Final update to ensure all tokens are rendered and the trace/answer
                 // split reflects the complete output.
-                val finalSplit = splitThinking(fullContent)
+                val finalSplit = splitThinking(fullContent, cloud != null)
                 updateGenerating(effectiveId) { it.copy(text = finalSplit.text.trimStart(), thought = finalSplit.thought) }
 
                 val endTimeMs = System.currentTimeMillis()
                 val totalTimeMs = endTimeMs - startTimeMs
-                if (ai.alal.app.perf.PerfTrace.enabled) {
+                if (ai.alal.app.perf.PerfTrace.enabled && cloud == null) {
                     // Durations and token counts only: never the question or the answer.
                     llmEngineManager.lastSubmitStats?.let { st ->
                         trace.put("prompt_tok", st.promptTokens.toLong())
@@ -1559,7 +1606,8 @@ class ChatViewModel(
                             thought = updated.thought,
                             thoughtTimeMs = updated.thoughtTimeMs,
                             generationTimeMs = generateTimeMs,
-                            tokensPerSecond = updated.tokensPerSecond?.toDouble()
+                            tokensPerSecond = updated.tokensPerSecond?.toDouble(),
+                            cloudModel = updated.cloudModel
                         ))
                         messageDao.updateSession(sessionId, updated.text.take(30), updated.text.take(100), System.currentTimeMillis())
                     }
@@ -1584,11 +1632,13 @@ class ChatViewModel(
                         sessionId = sessionId,
                         text = errorText,
                         isUser = false,
-                        thought = failed.thought
+                        thought = failed.thought,
+                        cloudModel = failed.cloudModel
                     ))
                 }
             }
         }
+        if (cloud != null) cloudJob = job
     }
 
     // ── Thinking / answer splitting ──────────────────────────────────
@@ -1598,7 +1648,9 @@ class ChatViewModel(
      * reasoning trace lands in the "Thought" block and only the final answer is
      * shown in the message body. See [ai.alal.app.viewmodel.splitThinking].
      */
-    private fun splitThinking(full: String): ThinkingSplit {
+    private fun splitThinking(full: String, cloud: Boolean = false): ThinkingSplit {
+        // Cloud replies are not framed by the loaded model's template: only literal tags count.
+        if (cloud) return ai.alal.app.viewmodel.splitThinking(full)
         val tags = llmEngineManager.thinkingTags
         return ai.alal.app.viewmodel.splitThinking(
             full, tags.start, tags.ends, tags.supported,

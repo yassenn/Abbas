@@ -13,7 +13,9 @@ data class ChatMessage(
     val tokensPerSecond: Float? = null,
     val context: String? = null,
     /** Time from Send to the first token, for the reply just generated (not stored). */
-    val firstTokenMs: Long? = null
+    val firstTokenMs: Long? = null,
+    /** "Provider · model" when a cloud model wrote (or is writing) this reply. */
+    val cloudModel: String? = null
 )
 
 data class ModelDownloadState(
