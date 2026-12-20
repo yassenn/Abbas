@@ -42,9 +42,9 @@
     <!-- Lets installs signed with the same key share downloaded model weights
          (see ModelShareProvider). Survives package renames, e.g. Abbas -> Alal. -->
     <permission
-        android:name="ai.alal.permission.SHARE_MODELS"
+        android:name="${sharePermission}"
         android:protectionLevel="signature" />
-    <uses-permission android:name="ai.alal.permission.SHARE_MODELS" />
+    <uses-permission android:name="${sharePermission}" />
 
     <!-- Earlier package names to import models from (ModelImporter.LEGACY_PACKAGES). -->
     <queries>
@@ -122,7 +122,7 @@
             android:name="ai.alal.app.share.ModelShareProvider"
             android:authorities="${applicationId}.modelshare"
             android:exported="true"
-            android:permission="ai.alal.permission.SHARE_MODELS" />
+            android:permission="${sharePermission}" />
 
         <!-- Reads incoming notifications (WhatsApp, Telegram, mail…) once the user
              grants Notification access in system settings. -->

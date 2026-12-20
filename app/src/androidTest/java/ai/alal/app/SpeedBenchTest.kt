@@ -1,0 +1,232 @@
+package ai.alal.app
+
+import android.content.Context
+import android.os.Bundle
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import ai.alal.app.data.GenerationSettings
+import ai.alal.app.data.ModelConfig
+import ai.alal.app.data.builtInModels
+import ai.alal.app.inference.CpuTopology
+import ai.alal.app.inference.LlamaEngineManager
+import ai.alal.app.inference.ModelCatalog
+import ai.alal.app.voice.neural.NeuralTtsEngine
+import ai.alal.app.voice.neural.VoicePackManager
+import ai.alal.app.voice.stt.StreamingRecognizer
+import ai.alal.app.voice.stt.SttPackManager
+import ai.alal.app.voice.stt.SttPacks
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * On-device speed benchmark. Runs the app's own engine code inside the app's process, with
+ * no screen input at all, on the models and voice packs already on the phone.
+ *
+ * Every number is written as `key=value` to logcat tag AlalBench and to the instrumentation
+ * status; scripts/phone-speed-bench.sh collects them. The prompts are fixed filler text and
+ * only timings and token counts are reported: no user data is read and nothing leaves the phone.
+ *
+ * Arguments (adb shell am instrument -e name value): model = model folder id (default: the
+ * smallest downloaded model), tokens = tokens to generate per turn (default 96), threads and
+ * batch_threads = thread counts to try instead of the app's own choice.
+ */
+@RunWith(AndroidJUnit4::class)
+class SpeedBenchTest {
+
+    private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val args: Bundle get() = InstrumentationRegistry.getArguments()
+
+    private fun report(key: String, value: Any) {
+        Log.i(TAG, "$key=$value")
+        InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString(key, value.toString()) })
+    }
+
+    private fun ms(sinceNanos: Long): Long = (System.nanoTime() - sinceNanos) / 1_000_000
+
+    /** The model to measure: the one asked for, else the smallest one on the phone. */
+    private fun pickModel(): ModelConfig? {
+        val root = File(context.getExternalFilesDir(null), "model")
+        val known = (ModelCatalog.models + ModelCatalog.retired + builtInModels).distinctBy { it.id }
+        val wanted = args.getString("model")
+        val onDisk = known.mapNotNull { m ->
+            val f = File(root, "${m.id}/${m.ggufFile}")
+            if (f.isFile && f.length() > 100L * 1024 * 1024) m to f.length() else null
+        }
+        report("models_on_phone", onDisk.joinToString(",") { it.first.id }.ifEmpty { "none" })
+        return if (wanted != null) onDisk.firstOrNull { it.first.id == wanted }?.first
+        else onDisk.minByOrNull { it.second }?.first
+    }
+
+    /** Generates up to [maxTokens]; returns (ms to first token, tokens, ms from first to last token). */
+    private suspend fun turn(
+        engine: LlamaEngineManager,
+        prompt: String,
+        history: List<LlamaEngineManager.ChatMessage>,
+        maxTokens: Int,
+        out: StringBuilder
+    ): Triple<Long, Int, Long> {
+        val settings = GenerationSettings(temperature = 0.7f, seed = 7, maxTokens = maxTokens, enableThinking = false)
+        val start = System.nanoTime()
+        var first = -1L
+        var firstAt = 0L
+        var n = 0
+        engine.generateResponse(prompt, history, settings, SYSTEM).takeWhile { n < maxTokens }.collect { piece ->
+            if (first < 0) { first = ms(start); firstAt = System.nanoTime() }
+            n += 1
+            out.append(piece)
+        }
+        engine.stopGeneration()
+        return Triple(first, n, if (n > 1) ms(firstAt) else 0L)
+    }
+
+    @Test
+    fun llm() = runBlocking {
+        val model = pickModel()
+        assumeTrue("No downloaded model on the phone", model != null)
+        model!!
+        val maxTokens = args.getString("tokens")?.toIntOrNull() ?: 96
+        val engine = LlamaEngineManager.shared(context)
+        args.getString("threads")?.toIntOrNull()?.let { n ->
+            CpuTopology.override = CpuTopology.ThreadPlan(n, args.getString("batch_threads")?.toIntOrNull() ?: n, 0)
+        }
+        val threads = CpuTopology.detect()
+        report("model", model.id)
+        report("threads_generation", threads.generation)
+        report("threads_batch", threads.batch)
+        report("fast_cores", threads.performanceCores)
+
+        var t = System.nanoTime()
+        val loaded = engine.initializeEngine(model) { _, _ -> }
+        check(loaded.isSuccess) { "Model failed to load: ${loaded.exceptionOrNull()?.message}" }
+        report("model_load_ms", ms(t))
+        report("context_tokens", engine.activeContext())
+
+        // Turn 1, nothing cached: the whole system prompt has to be read first.
+        val a1 = StringBuilder()
+        val (cold, n1, gen1) = turn(engine, Q1, emptyList(), maxTokens, a1)
+        report("ttft_cold_ms", cold)
+        engine.lastSubmitStats?.let { st ->
+            report("prompt_tokens", st.promptTokens)
+            report("prompt_eval_ms", st.prefillMs)
+            if (st.prefillMs > 0) report("prompt_tokens_per_s", "%.1f".format(st.evaluatedTokens * 1000f / st.prefillMs))
+            report("render_ms", st.renderMs)
+        }
+        if (gen1 > 0) report("tokens_per_s", "%.1f".format((n1 - 1) * 1000f / gen1))
+        report("generated_tokens", n1)
+
+        // Turn 2 of the same chat: only the new words are read.
+        val history = listOf(
+            LlamaEngineManager.ChatMessage("user", Q1),
+            LlamaEngineManager.ChatMessage("assistant", a1.toString())
+        )
+        val (follow, n2, gen2) = turn(engine, Q2, history, maxTokens, StringBuilder())
+        report("ttft_followup_ms", follow)
+        engine.lastSubmitStats?.let { report("followup_reused_tokens", it.reusedTokens); report("followup_evaluated_tokens", it.evaluatedTokens) }
+        if (gen2 > 0) report("tokens_per_s_followup", "%.1f".format((n2 - 1) * 1000f / gen2))
+
+        // New chat after the app warmed the system prompt, as it does when a chat opens.
+        t = System.nanoTime()
+        engine.warmUp(SYSTEM, false)
+        report("warmup_ms", ms(t))
+        val (warm, _, _) = turn(engine, Q3, emptyList(), 16, StringBuilder())
+        report("ttft_warm_ms", warm)
+        engine.lastSubmitStats?.let { report("warm_evaluated_tokens", it.evaluatedTokens) }
+
+        // Time until the first full sentence exists: what voice mode waits for before speaking.
+        val s = StringBuilder()
+        val sentenceStart = System.nanoTime()
+        var sentenceMs = -1L
+        val settings = GenerationSettings(seed = 7, maxTokens = 80, enableThinking = false)
+        var k = 0
+        engine.generateResponse(Q2, emptyList(), settings, SYSTEM).takeWhile { sentenceMs < 0 && k < 80 }.collect { piece ->
+            k += 1
+            s.append(piece)
+            if (s.length > 12 && s.trimEnd().lastOrNull()?.let { it == '.' || it == '!' || it == '?' } == true) sentenceMs = ms(sentenceStart)
+        }
+        engine.stopGeneration()
+        if (sentenceMs >= 0) report("first_sentence_ms", sentenceMs)
+        engine.release()
+        CpuTopology.override = null
+    }
+
+    @Test
+    fun voice() = runBlocking {
+        val voices = VoicePackManager(context)
+        val pack = voices.installed().firstOrNull()
+        val sttManager = SttPackManager(context)
+        val stt = SttPacks.default
+        report("voice_pack", pack?.id ?: "none")
+        report("stt_pack", if (sttManager.isInstalled(stt)) stt.id else "none")
+        assumeTrue("No voice pack on the phone", pack != null)
+        pack!!
+
+        NeuralTtsEngine.threadOverride = args.getString("tts_threads")?.toIntOrNull()
+        report("tts_threads", NeuralTtsEngine.threadOverride ?: "app default")
+        val tts = NeuralTtsEngine()
+        var t = System.nanoTime()
+        tts.load(pack, voices.packDir(pack))
+        report("tts_load_ms", ms(t))
+        val speaker = pack.speakers.firstOrNull()?.id ?: 0
+        tts.synthesize("Hello.", speaker, 1f) // first call pays one-off set-up
+        t = System.nanoTime()
+        val pcm = tts.synthesize(SPOKEN, speaker, 1f)
+        val synthMs = ms(t)
+        check(pcm != null && pcm.isNotEmpty()) { "Voice produced no audio" }
+        val rate = tts.sampleRate
+        val audioMs = pcm!!.size * 1000L / rate
+        report("tts_first_sentence_ms", synthMs)
+        report("tts_audio_ms", audioMs)
+        report("tts_realtime_factor", "%.2f".format(synthMs.toFloat() / audioMs))
+        // A short opening clause: what the app speaks first so a reply starts sooner.
+        t = System.nanoTime()
+        tts.synthesize(CLAUSE, speaker, 1f)
+        report("tts_first_clause_ms", ms(t))
+
+        if (sttManager.isInstalled(stt)) {
+            // The voice's own audio, resampled to 16 kHz, stands in for a spoken question.
+            val step = rate.toDouble() / StreamingRecognizer.SAMPLE_RATE
+            val speech = FloatArray((pcm.size / step).toInt()) { i -> pcm[(i * step).toInt()] }
+            t = System.nanoTime()
+            val rec = StreamingRecognizer(sttManager.packDir(stt))
+            report("stt_load_ms", ms(t))
+            val chunk = StreamingRecognizer.SAMPLE_RATE / 10
+            t = System.nanoTime()
+            var off = 0
+            while (off < speech.size) {
+                val n = minOf(chunk, speech.size - off)
+                rec.accept(speech.copyOfRange(off, off + n))
+                off += n
+            }
+            val sttMs = ms(t)
+            report("stt_decode_ms", sttMs)
+            report("stt_realtime_factor", "%.2f".format(sttMs.toFloat() / (speech.size * 1000L / StreamingRecognizer.SAMPLE_RATE)))
+            // After the last word the recogniser waits this long before it calls the turn over.
+            val silence = FloatArray(chunk)
+            var waited = 0
+            t = System.nanoTime()
+            while (!rec.turnEnded() && waited < 5000) { rec.accept(silence); waited += 100 }
+            report("stt_end_of_turn_wait_ms", waited)
+            report("stt_end_of_turn_cpu_ms", ms(t))
+            rec.release()
+        }
+        tts.release()
+        NeuralTtsEngine.threadOverride = null
+    }
+
+    companion object {
+        const val TAG = "AlalBench"
+        // Fixed, synthetic text of about the size of the app's own system prompt.
+        val SYSTEM: String = "You are a helpful assistant running privately on the user's phone. " +
+            "Answer clearly and briefly. " + "Keep answers accurate, practical and easy to follow. ".repeat(18)
+        const val Q1 = "Explain in a few sentences why the sky is blue."
+        const val Q2 = "Give me three short tips for sleeping better."
+        const val Q3 = "What is the capital of France?"
+        const val CLAUSE = "Sure, here are three tips,"
+        const val SPOKEN = "Give me three short tips for sleeping better tonight."
+    }
+}

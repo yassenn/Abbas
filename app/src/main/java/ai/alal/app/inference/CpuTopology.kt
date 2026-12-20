@@ -24,6 +24,7 @@ object CpuTopology {
     )
 
     private const val MAX_THREADS = 6
+    private const val ALL_BIG_MIN_KHZ = 3_000_000L
 
     /**
      * @param maxFreqsKhz highest frequency of every core in kHz (0 or missing = unknown)
@@ -45,6 +46,13 @@ object CpuTopology {
         // Two fast cores alone are slower than four mixed threads on most 6+2 chips, so
         // never go below 2, and top up to 4 only when the slow cluster is not much slower.
         val closeClusters = slowest * 10 >= fastest * 8
+        // No efficiency cores at all (Snapdragon 8 Elite: 6 cores at 3.5 GHz + 2 at 4.5 GHz).
+        // Efficiency cores top out near 2.4 GHz, so a "slow" cluster at 3 GHz or more is made
+        // of big cores. Measured on a Galaxy S25 with a 2B model: 2 threads 12.7 tokens/s,
+        // 4 threads 27.4, 6 threads 27.8, 8 threads 16.0; prompt reading is fastest at 6.
+        if (slowest >= ALL_BIG_MIN_KHZ) {
+            return ThreadPlan(minOf(4, n), minOf(MAX_THREADS, n), fast)
+        }
         val generation = when {
             fast >= 4 -> fast.coerceAtMost(MAX_THREADS)
             closeClusters -> minOf(4, n)
@@ -66,7 +74,11 @@ object CpuTopology {
             }
         }
 
+    /** Set by the on-device speed benchmark to try other thread counts; null in normal use. */
+    @Volatile var override: ThreadPlan? = null
+
     fun detect(): ThreadPlan {
+        override?.let { return it }
         val cores = Runtime.getRuntime().availableProcessors()
         return plan(readMaxFreqsKhz(cores), cores)
     }

@@ -32,4 +32,7 @@ class CpuTopologyTest {
 
     @Test fun sixLittleTwoMuchFasterBigUsesTheTwo() =
         assertEquals(CpuTopology.ThreadPlan(2, 3, 2), CpuTopology.plan(freqs(6 to 1_400_000L, 2 to 2_400_000L), 8))
+
+    @Test fun allBigCoresUseFourToWriteAndSixToRead() =
+        assertEquals(CpuTopology.ThreadPlan(4, 6, 2), CpuTopology.plan(freqs(6 to 3_532_800L, 2 to 4_473_600L), 8))
 }

@@ -28,9 +28,10 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 228
-        versionName = "1.7.4-cpu"
+        versionCode = 235
+        versionName = "1.7.11-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
+        manifestPlaceholders["sharePermission"] = "ai.alal.permission.SHARE_MODELS"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
 
         // -PlegacyBridge=true builds a one-time update for the old "Abbas" install
@@ -39,9 +40,19 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 228
-            versionName = "1.7.4-cpu-bridge"
+            versionCode = 235
+            versionName = "1.7.11-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
+        }
+
+        // -PbenchId=true installs the build next to the real app as "Alal Bench"
+        // (ai.alal.app.bench) with its own storage, so speed tests never touch the
+        // real app's chats, models or settings.
+        if (project.findProperty("benchId")?.toString() == "true") {
+            applicationIdSuffix = ".bench"
+            manifestPlaceholders["appLabel"] = "Alal Bench"
+            // Two installed apps cannot declare the same permission.
+            manifestPlaceholders["sharePermission"] = "ai.alal.bench.permission.SHARE_MODELS"
         }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

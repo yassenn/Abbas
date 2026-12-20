@@ -19,6 +19,11 @@ private const val IDLE_RELEASE_MS = 60_000L
  * and released after [IDLE_RELEASE_MS] idle so the voice model does not hold RAM the LLM needs.
  */
 class NeuralTtsEngine {
+    companion object {
+        /** Set by the on-device speed benchmark to try other thread counts; null in normal use. */
+        @Volatile var threadOverride: Int? = null
+    }
+
     private val mutex = Mutex()
     private val idleScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
     @Volatile private var idleJob: kotlinx.coroutines.Job? = null
@@ -65,7 +70,7 @@ class NeuralTtsEngine {
         // Speech is often synthesized while the language model is still writing the reply on
         // the fast cores. Piper is faster than real time on two threads; Kokoro needs more.
         val cores = Runtime.getRuntime().availableProcessors()
-        val threads = (if (pack.engine == NeuralEngineType.PIPER) 2 else 4).coerceAtMost(cores).coerceAtLeast(1)
+        val threads = (threadOverride ?: if (pack.engine == NeuralEngineType.PIPER) 2 else 4).coerceAtMost(cores).coerceAtLeast(1)
         val f = NeuralPackFiles.discover(dir, pack.engine)
         val model = when (pack.engine) {
             NeuralEngineType.KOKORO -> {
