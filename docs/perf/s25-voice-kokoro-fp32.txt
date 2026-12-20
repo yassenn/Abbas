@@ -1,0 +1,16 @@
+label=r3-voice-kokoro-fp32
+device=SM-S931B
+app_version=1.7.13-cpu
+battery_temp_c=34.0
+voice_packs=kokoro-en-v0_19
+stt_pack=streaming-zipformer-en-20M
+tts_threads=app default
+tts_load_ms=1623
+tts_first_sentence_ms=1664
+tts_audio_ms=2687
+tts_realtime_factor=0.62
+tts_first_clause_ms=1216
+stt_load_ms=449
+stt_decode_ms=62
+stt_realtime_factor=0.02
+stt_end_of_turn_wait_ms=1000
