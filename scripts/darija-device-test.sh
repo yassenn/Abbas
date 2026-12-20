@@ -10,7 +10,7 @@
 # [package] defaults to ai.alal.app.darija (build with -PsideId=darija). The real app is
 # never touched: nothing is uninstalled, and the script refuses to run against ai.alal.app.
 #
-# Environment: ADB (default: adb on PATH or the Android SDK's), APK and TEST_APK (default:
+# Environment: ASR_THREADS (recognizer threads to try; default: what the app uses), ADB (default: adb on PATH or the Android SDK's), APK and TEST_APK (default:
 # the debug outputs under app/build). Prints timings and the test result; exit 0 = passed.
 set -uo pipefail
 
@@ -43,7 +43,7 @@ for f in model.gguf mmproj.gguf clip.f32 clip.expect voice-raw/model.onnx voice-
 done
 "$ADB" shell "rm -rf $TMP"
 
-OUT="$("$ADB" shell am instrument -w -r -e class ai.alal.app.DarijaVoiceDeviceTest "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1)"
+OUT="$("$ADB" shell am instrument -w -r ${ASR_THREADS:+-e asr_threads $ASR_THREADS} -e class ai.alal.app.DarijaVoiceDeviceTest "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1)"
 echo "$OUT" | grep -E "INSTRUMENTATION_STATUS: (asr_|tts_|roundtrip_)|OK \(|FAILURES|Error|AssertionError|assum" | sed 's/INSTRUMENTATION_STATUS: //'
 "$ADB" shell "run-as $PKG rm -rf files/darija-test"
 echo "$OUT" | grep -q "^OK (1 test)" && ! echo "$OUT" | grep -q "INSTRUMENTATION_STATUS_CODE: -3"

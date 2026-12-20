@@ -5,6 +5,7 @@ import ai.alal.app.voice.neural.NeuralEngineType
 import ai.alal.app.voice.neural.NeuralPackFiles
 import ai.alal.app.voice.neural.PiperVoiceAssembler
 import ai.alal.app.voice.stt.AsrOutput
+import ai.alal.app.voice.stt.AudioLlmRecognizer
 import ai.alal.llama.AsrJni
 import android.os.Bundle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -54,7 +55,9 @@ class DarijaVoiceDeviceTest {
         // 1. Recognizer: a recorded Darija sentence.
         System.loadLibrary("alal-llama")
         AsrJni.init(context.applicationInfo.nativeLibraryDir)
-        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+        val threads = InstrumentationRegistry.getArguments().getString("asr_threads")?.toIntOrNull()
+            ?: AudioLlmRecognizer.threads()
+        report("asr_threads", threads.toString())
         var t0 = System.nanoTime()
         assertEquals(0, AsrJni.load(model.path, mmproj.path, threads))
         report("asr_load_ms", ((System.nanoTime() - t0) / 1_000_000).toString())

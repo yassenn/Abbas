@@ -55,8 +55,10 @@ recognizer word for word, which is the evidence that the voice is intelligible.
 
 - Memory: the recognizer holds about 0.7 GB while the conversation screen is open, on top of
   the chat model. It is released when the screen closes.
-- Speed: on the OptiPlex a 3 to 8 s sentence took 2 to 3 s once warm. Phone numbers are in
-  the commit message of the change that added this file, when a phone was measured.
+- Speed, Galaxy S25, 6 threads (`scripts/darija-device-test.sh`): a 9.5 s recording took 7.5 s
+  and a 3.3 s sentence 2.9 s, after 0.8 s to load and 1.7 s to warm up. So the answer starts
+  roughly as long after you stop as you spoke. The voice makes 3.3 s of speech in 0.6 s.
+  The recording came back 14 of 14 expected words; the voice's own sentence 9 of 9.
 - How natural the Darija answers are depends on the chat model. No Darija chat model was
   added to the signed catalogue.
 - Modern Standard Arabic speech is untested; the recognizer is tuned for Darija.

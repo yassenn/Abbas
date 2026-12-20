@@ -30,9 +30,7 @@ class AudioLlmRecognizer(context: Context, dir: File, vadAsset: String) : TurnRe
         if (!model.isFile || !mmproj.isFile) throw IllegalStateException("Speech recognition pack is incomplete")
         System.loadLibrary("alal-llama")
         AsrJni.init(context.applicationInfo.nativeLibraryDir)
-        // The chat model is idle while the person talks, so the fast cores are free.
-        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
-        val rc = synchronized(LOCK) { AsrJni.load(model.path, mmproj.path, threads) }
+        val rc = synchronized(LOCK) { AsrJni.load(model.path, mmproj.path, threads()) }
         if (rc != 0) throw IllegalStateException("Speech recognition could not load (code $rc)")
         // The first run reads the whole model from storage: do it now, on half a second of
         // silence, instead of making the person's first sentence wait for it.
@@ -119,12 +117,22 @@ class AudioLlmRecognizer(context: Context, dir: File, vadAsset: String) : TurnRe
         }
     }
 
-    private companion object {
+    companion object {
+        /**
+         * The chat model is idle while the person talks, so most cores are free. Measured on a
+         * Galaxy S25 (8 big cores) on a 9.5 s recording: 2 threads 17 s, 4 threads 12.5 s,
+         * 6 threads 7.5 s, 8 threads 10 s.
+         */
+        fun threads(): Int {
+            val cores = Runtime.getRuntime().availableProcessors()
+            return if (cores >= 8) 6 else (cores / 2).coerceIn(2, 4)
+        }
+
         /** The native side holds one model: sessions that overlap for a moment take turns. */
-        val LOCK = Any()
-        const val LEAD_IN = MicCapture.SAMPLE_RATE * 4 / 10
-        const val MIN_SAMPLES = MicCapture.SAMPLE_RATE * 3 / 10
-        const val MAX_SAMPLES = MicCapture.SAMPLE_RATE * 30
-        const val MAX_TOKENS = 256
+        private val LOCK = Any()
+        private const val LEAD_IN = MicCapture.SAMPLE_RATE * 4 / 10
+        private const val MIN_SAMPLES = MicCapture.SAMPLE_RATE * 3 / 10
+        private const val MAX_SAMPLES = MicCapture.SAMPLE_RATE * 30
+        private const val MAX_TOKENS = 256
     }
 }
