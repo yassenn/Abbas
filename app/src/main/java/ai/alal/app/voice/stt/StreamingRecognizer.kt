@@ -70,6 +70,9 @@ class StreamingRecognizer(dir: File) {
 
     companion object {
         const val SAMPLE_RATE = 16_000
-        const val END_OF_TURN_SILENCE_S = 1.0f
+        // The reply cannot start before this much silence has passed, so it is the floor of
+        // every voice round trip. 0.7 s is past the pauses inside a normal sentence (the
+        // recogniser itself adds about 0.2 s before it reports the end).
+        const val END_OF_TURN_SILENCE_S = 0.7f
     }
 }

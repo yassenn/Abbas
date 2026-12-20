@@ -13,6 +13,7 @@ import ai.alal.app.inference.LlamaEngineManager
 import ai.alal.app.inference.ModelCatalog
 import ai.alal.app.voice.neural.NeuralTtsEngine
 import ai.alal.app.voice.neural.VoicePackManager
+import ai.alal.app.voice.neural.VoicePacks
 import ai.alal.app.voice.stt.StreamingRecognizer
 import ai.alal.app.voice.stt.SttPackManager
 import ai.alal.app.voice.stt.SttPacks
@@ -33,7 +34,9 @@ import java.io.File
  *
  * Arguments (adb shell am instrument -e name value): model = model folder id (default: the
  * smallest downloaded model), tokens = tokens to generate per turn (default 96), threads and
- * batch_threads = thread counts to try instead of the app's own choice.
+ * batch_threads = thread counts to try instead of the app's own choice, tts_threads = the
+ * same for the voice, voice_pack = measure only this voice, install_pack = install a voice
+ * from the app's catalogue first (the one step that downloads, through the app's installer).
  */
 @RunWith(AndroidJUnit4::class)
 class SpeedBenchTest {
@@ -157,41 +160,56 @@ class SpeedBenchTest {
     @Test
     fun voice() = runBlocking {
         val voices = VoicePackManager(context)
-        val pack = voices.installed().firstOrNull()
+        // -e install_pack <id>: fetch a catalogued voice with the app's own verified installer first.
+        args.getString("install_pack")?.let { id ->
+            val wanted = VoicePacks.all.firstOrNull { it.id == id }
+            check(wanted != null) { "Unknown voice pack $id" }
+            if (!voices.isInstalled(wanted!!)) voices.install(wanted).collect { }
+        }
+        val only = args.getString("voice_pack")
+        val packs = voices.installed().filter { only == null || it.id == only }
         val sttManager = SttPackManager(context)
         val stt = SttPacks.default
-        report("voice_pack", pack?.id ?: "none")
+        report("voice_packs", packs.joinToString(",") { it.id }.ifEmpty { "none" })
         report("stt_pack", if (sttManager.isInstalled(stt)) stt.id else "none")
-        assumeTrue("No voice pack on the phone", pack != null)
-        pack!!
+        assumeTrue("No voice pack on the phone", packs.isNotEmpty())
 
         NeuralTtsEngine.threadOverride = args.getString("tts_threads")?.toIntOrNull()
         report("tts_threads", NeuralTtsEngine.threadOverride ?: "app default")
-        val tts = NeuralTtsEngine()
-        var t = System.nanoTime()
-        tts.load(pack, voices.packDir(pack))
-        report("tts_load_ms", ms(t))
-        val speaker = pack.speakers.firstOrNull()?.id ?: 0
-        tts.synthesize("Hello.", speaker, 1f) // first call pays one-off set-up
-        t = System.nanoTime()
-        val pcm = tts.synthesize(SPOKEN, speaker, 1f)
-        val synthMs = ms(t)
-        check(pcm != null && pcm.isNotEmpty()) { "Voice produced no audio" }
-        val rate = tts.sampleRate
-        val audioMs = pcm!!.size * 1000L / rate
-        report("tts_first_sentence_ms", synthMs)
-        report("tts_audio_ms", audioMs)
-        report("tts_realtime_factor", "%.2f".format(synthMs.toFloat() / audioMs))
-        // A short opening clause: what the app speaks first so a reply starts sooner.
-        t = System.nanoTime()
-        tts.synthesize(CLAUSE, speaker, 1f)
-        report("tts_first_clause_ms", ms(t))
-
-        if (sttManager.isInstalled(stt)) {
-            // The voice's own audio, resampled to 16 kHz, stands in for a spoken question.
-            val step = rate.toDouble() / StreamingRecognizer.SAMPLE_RATE
-            val speech = FloatArray((pcm.size / step).toInt()) { i -> pcm[(i * step).toInt()] }
+        var question: FloatArray? = null
+        var questionRate = 0
+        for ((i, pack) in packs.withIndex()) {
+            // The first pack reports plain keys; any others carry their id.
+            val tag = if (i == 0) "" else "_" + pack.id.replace(Regex("[^A-Za-z0-9]+"), "_").lowercase()
+            val tts = NeuralTtsEngine()
+            var t = System.nanoTime()
+            tts.load(pack, voices.packDir(pack))
+            report("tts_load_ms$tag", ms(t))
+            val speaker = pack.speakers.firstOrNull()?.id ?: 0
+            tts.synthesize("Hello.", speaker, 1f) // first call pays one-off set-up
             t = System.nanoTime()
+            val pcm = tts.synthesize(SPOKEN, speaker, 1f)
+            val synthMs = ms(t)
+            check(pcm != null && pcm.isNotEmpty()) { "Voice produced no audio" }
+            val audioMs = pcm!!.size * 1000L / tts.sampleRate
+            report("tts_first_sentence_ms$tag", synthMs)
+            report("tts_audio_ms$tag", audioMs)
+            report("tts_realtime_factor$tag", "%.2f".format(synthMs.toFloat() / audioMs))
+            // A short opening clause: what the app speaks first so a reply starts sooner.
+            t = System.nanoTime()
+            tts.synthesize(CLAUSE, speaker, 1f)
+            report("tts_first_clause_ms$tag", ms(t))
+            if (question == null) { question = pcm; questionRate = tts.sampleRate }
+            tts.release()
+        }
+        NeuralTtsEngine.threadOverride = null
+
+        if (sttManager.isInstalled(stt) && question != null) {
+            // The voice's own audio, resampled to 16 kHz, stands in for a spoken question.
+            val pcm = question!!
+            val step = questionRate.toDouble() / StreamingRecognizer.SAMPLE_RATE
+            val speech = FloatArray((pcm.size / step).toInt()) { i -> pcm[(i * step).toInt()] }
+            var t = System.nanoTime()
             val rec = StreamingRecognizer(sttManager.packDir(stt))
             report("stt_load_ms", ms(t))
             val chunk = StreamingRecognizer.SAMPLE_RATE / 10
@@ -208,14 +226,10 @@ class SpeedBenchTest {
             // After the last word the recogniser waits this long before it calls the turn over.
             val silence = FloatArray(chunk)
             var waited = 0
-            t = System.nanoTime()
             while (!rec.turnEnded() && waited < 5000) { rec.accept(silence); waited += 100 }
             report("stt_end_of_turn_wait_ms", waited)
-            report("stt_end_of_turn_cpu_ms", ms(t))
             rec.release()
         }
-        tts.release()
-        NeuralTtsEngine.threadOverride = null
     }
 
     companion object {
