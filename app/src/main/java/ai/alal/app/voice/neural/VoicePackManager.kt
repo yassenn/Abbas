@@ -35,7 +35,45 @@ class VoicePackManager(context: Context) {
     }
 
     /** Download (0..0.8), verify, extract (..1.0). Cancel by cancelling the collector. */
-    fun install(pack: VoicePack): Flow<DownloadProgress> = flow {
+    fun install(pack: VoicePack): Flow<DownloadProgress> =
+        if (pack.files.isNotEmpty()) installFiles(pack) else installArchive(pack)
+
+    /** A Piper voice published as plain files: each is checked, then the pack is put together here. */
+    private fun installFiles(pack: VoicePack): Flow<DownloadProgress> = flow {
+        if (!pack.downloadable) throw IOException("Voice pack has no pinned checksum; refusing to install")
+        root.mkdirs()
+        val tmp = File(root, pack.id + ".tmp")
+        try {
+            tmp.deleteRecursively()
+            tmp.mkdirs()
+            val total = pack.files.sumOf { it.sizeBytes }.coerceAtLeast(1L).toFloat()
+            var before = 0L
+            for (file in pack.files) {
+                val share = file.sizeBytes / total
+                val start = before / total
+                downloader.downloadModel(tmp, file.baseUrl, file.remoteName).collect {
+                    emit(DownloadProgress((start + it.progress * share) * 0.8f, it.status))
+                }
+                val downloaded = File(tmp, file.remoteName)
+                if (!Sha256Verify.matches(downloaded, file.sha256)) throw IOException("Checksum mismatch; download discarded")
+                if (file.remoteName != file.name && !downloaded.renameTo(File(tmp, file.name))) {
+                    throw IOException("Could not install voice pack")
+                }
+                before += file.sizeBytes
+            }
+            emit(DownloadProgress(0.85f, "Preparing…"))
+            PiperVoiceAssembler.assemble(tmp)
+            val target = packDir(pack)
+            target.deleteRecursively()
+            if (!tmp.renameTo(target)) throw IOException("Could not install voice pack")
+            File(target, COMPLETE_MARKER).writeText("ok")
+            emit(DownloadProgress(1f, "Installed"))
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private fun installArchive(pack: VoicePack): Flow<DownloadProgress> = flow {
         if (pack.sha256.isBlank()) throw IOException("Voice pack has no pinned checksum; refusing to install")
         root.mkdirs()
         val archive = File(root, pack.archiveName)

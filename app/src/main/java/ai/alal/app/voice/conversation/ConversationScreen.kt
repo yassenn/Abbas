@@ -5,6 +5,10 @@ import ai.alal.app.personal.PhoneActionParser
 import ai.alal.app.viewmodel.ChatMessage
 import ai.alal.app.voice.TtsAvailability
 import ai.alal.app.voice.VoiceController
+import ai.alal.app.voice.VoiceLanguage
+import ai.alal.app.voice.neural.VoicePackManager
+import ai.alal.app.voice.neural.VoicePacks
+import ai.alal.app.voice.stt.SttPack
 import ai.alal.app.voice.stt.SttPackManager
 import ai.alal.app.voice.stt.SttPacks
 import android.Manifest
@@ -80,6 +84,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /**
@@ -94,17 +99,34 @@ fun ConversationScreen(
     onSend: (String) -> Unit,
     onStopGeneration: () -> Unit,
     onClose: () -> Unit,
+    /** Called with the instruction that makes the model answer in the conversation's language ("" to clear it). */
+    onReplyLanguage: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val pack = SttPacks.default
+    val language by voice.prefs.conversationLanguage.collectAsState()
+    val pack = SttPacks.forLanguage(language)
+    // While this screen is open the model answers in the chosen language and its voice speaks.
+    DisposableEffect(language) {
+        onReplyLanguage(language.replyInstruction)
+        voice.output.languageHint = if (language == VoiceLanguage.ENGLISH) null else language.code
+        onDispose {
+            onReplyLanguage("")
+            voice.output.languageHint = null
+        }
+    }
     val manager = remember { SttPackManager(context.applicationContext) }
-    var installed by remember { mutableStateOf(manager.isInstalled(pack)) }
+    var installed by remember(pack.id) { mutableStateOf(manager.isInstalled(pack)) }
     var granted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         )
     }
     var denied by remember { mutableStateOf(false) }
+    // A language with its own voice (Darija) needs that voice for the replies.
+    val voiceManager = remember { VoicePackManager(context.applicationContext) }
+    val languageVoice = if (language == VoiceLanguage.ENGLISH) null else VoicePacks.forLanguage(language.code)
+    var voiceReady by remember(languageVoice?.id) { mutableStateOf(languageVoice?.let { voiceManager.isInstalled(it) } ?: true) }
+    var voiceSkipped by remember(languageVoice?.id) { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it
         denied = !it
@@ -138,16 +160,30 @@ fun ConversationScreen(
                             "${pack.displayName}, ${pack.downloadMb} MB to download, about ${pack.installedMb} MB on " +
                             "your phone (${pack.license}). The download uses your Network privacy settings " +
                             "and is checksum-verified.",
-                        manager = manager,
+                        action = "Download speech recognition",
+                        install = { manager.install(pack) },
                         onInstalled = { installed = true },
                         onClose = onClose,
+                    )
+                    languageVoice != null && !voiceReady && !voiceSkipped -> SetupPane(
+                        title = "Download the ${language.label} voice",
+                        body = "To answer out loud in this language, Alal needs its voice: ${languageVoice.displayName}, " +
+                            "about ${languageVoice.approxSizeMb} MB (${languageVoice.license}). The download uses " +
+                            "your Network privacy settings and is checksum-verified.",
+                        action = "Download the voice",
+                        install = { voiceManager.install(languageVoice) },
+                        onInstalled = {
+                            voiceReady = true
+                            voice.output.refreshAvailability()
+                        },
+                        onClose = { voiceSkipped = true },
                     )
                     !granted -> PermissionPane(
                         denied = denied,
                         onAllow = { permission.launch(Manifest.permission.RECORD_AUDIO) },
                         onClose = onClose,
                     )
-                    else -> LivePane(messages, voice, onSend, onStopGeneration, onClose)
+                    else -> LivePane(messages, voice, pack, language, onSend, onStopGeneration, onClose)
                 }
             }
         }
@@ -155,7 +191,14 @@ fun ConversationScreen(
 }
 
 @Composable
-private fun SetupPane(title: String, body: String, manager: SttPackManager, onInstalled: () -> Unit, onClose: () -> Unit) {
+private fun SetupPane(
+    title: String,
+    body: String,
+    action: String,
+    install: () -> Flow<DownloadProgress>,
+    onInstalled: () -> Unit,
+    onClose: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var progress by remember { mutableStateOf<DownloadProgress?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -185,7 +228,7 @@ private fun SetupPane(title: String, body: String, manager: SttPackManager, onIn
                 error = null
                 job = scope.launch {
                     try {
-                        manager.install(SttPacks.default).collect { progress = it }
+                        install().collect { progress = it }
                         onInstalled()
                     } catch (e: CancellationException) {
                         throw e
@@ -195,7 +238,7 @@ private fun SetupPane(title: String, body: String, manager: SttPackManager, onIn
                         progress = null
                     }
                 }
-            }) { Text(if (error == null) "Download speech recognition" else "Try the download again") }
+            }) { Text(if (error == null) action else "Try the download again") }
             TextButton(onClick = onClose) { Text("Not now") }
         }
     }
@@ -231,6 +274,8 @@ private fun PermissionPane(denied: Boolean, onAllow: () -> Unit, onClose: () -> 
 private fun LivePane(
     messages: List<ChatMessage>,
     voice: VoiceController,
+    pack: SttPack,
+    language: VoiceLanguage,
     onSend: (String) -> Unit,
     onStopGeneration: () -> Unit,
     onClose: () -> Unit,
@@ -238,8 +283,8 @@ private fun LivePane(
     val context = LocalContext.current
     val send by rememberUpdatedState(onSend)
     val stop by rememberUpdatedState(onStopGeneration)
-    val session = remember {
-        ConversationSession(context, voice, SttPacks.default, onSend = { send(it) }, onStopGeneration = { stop() })
+    val session = remember(pack.id) {
+        ConversationSession(context, voice, pack, onSend = { send(it) }, onStopGeneration = { stop() })
     }
     DisposableEffect(session) {
         session.start()
@@ -267,12 +312,16 @@ private fun LivePane(
     val ready by session.ready.collectAsState()
     val error by session.error.collectAsState()
     val voiceBargeIn by session.voiceBargeIn.collectAsState()
+    val understanding by session.understanding.collectAsState()
     val canSpeak = voice.output.availability.collectAsState().value == TtsAvailability.Ready
+    val words = if (language == VoiceLanguage.DARIJA) ConversationWords.DARIJA else ConversationWords.ENGLISH
+    // In Darija the replies need the Darija voice; any other voice would misread Arabic letters.
+    val missingVoice = language != VoiceLanguage.ENGLISH && !voice.output.hasVoiceFor(language.code)
 
     val look = when {
         error != null -> OrbLook.Off
         state.paused || state.muted && state.phase == ConversationPhase.Listening -> OrbLook.Off
-        !ready -> OrbLook.Thinking
+        !ready || understanding -> OrbLook.Thinking
         state.phase == ConversationPhase.Listening -> OrbLook.Listening
         state.phase == ConversationPhase.Thinking -> OrbLook.Thinking
         else -> OrbLook.Speaking
@@ -282,16 +331,18 @@ private fun LivePane(
         state.paused -> "Paused"
         !ready -> "Getting ready"
         state.muted && state.phase == ConversationPhase.Listening -> "Microphone off"
-        state.phase == ConversationPhase.Listening -> "Listening"
-        state.phase == ConversationPhase.Thinking -> "Thinking"
-        else -> "Speaking"
+        understanding -> words.understanding
+        state.phase == ConversationPhase.Listening -> words.listening
+        state.phase == ConversationPhase.Thinking -> words.thinking
+        else -> words.speaking
     }
     val hint = when {
         error != null -> error.orEmpty()
         state.paused -> "Something else is using the sound. Tap Resume to carry on."
         !ready -> "Loading speech recognition"
         state.muted && state.phase == ConversationPhase.Listening -> "Turn the microphone on to talk."
-        state.phase == ConversationPhase.Listening -> "Say something. Alal answers when you pause."
+        understanding -> ""
+        state.phase == ConversationPhase.Listening -> words.saying
         state.muted || !voiceBargeIn -> "Tap the circle to interrupt."
         else -> "Speak or tap the circle to interrupt."
     }
@@ -331,9 +382,11 @@ private fun LivePane(
             color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        if (!canSpeak && error == null) {
+        if ((!canSpeak || missingVoice) && error == null) {
             Text(
-                "No voice is installed, so replies are shown but not spoken. Add one in Settings, Voice.",
+                if (missingVoice) "The Darija voice is not installed, so replies are not spoken properly. " +
+                    "Download Piper Darija in Settings, Voice."
+                else "No voice is installed, so replies are shown but not spoken. Add one in Settings, Voice.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -447,3 +500,21 @@ private fun ConversationOrb(look: OrbLook, level: () -> Float, onClick: (() -> U
 }
 
 private const val CAPTION_CHARS = 220
+
+/** The few words shown while talking, in the conversation's language. */
+private data class ConversationWords(
+    val listening: String,
+    val understanding: String,
+    val thinking: String,
+    val speaking: String,
+    val saying: String,
+) {
+    companion object {
+        val ENGLISH = ConversationWords(
+            "Listening", "Understanding", "Thinking", "Speaking", "Say something. Alal answers when you pause.",
+        )
+        val DARIJA = ConversationWords(
+            "كنسمعك", "كنفهم شنو قلتي", "كنفكر", "كنهضر", "هضر معايا. غادي نجاوبك ملي تسكت.",
+        )
+    }
+}

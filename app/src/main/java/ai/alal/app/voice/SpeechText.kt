@@ -23,7 +23,7 @@ object SpeechText {
     private val QUOTE = Regex("(?m)^\\s*>+\\s?")
     private val EMPHASIS = Regex("\\*+|~~|__")
     private val HORIZONTAL_SPACE = Regex("[ \\t]+")
-    private val SPACE_BEFORE_MARK = Regex("[ \\t]+([.,!?;:])")
+    private val SPACE_BEFORE_MARK = Regex("[ \\t]+([.,!?;:،؛؟])")
     private val BLANK_LINES = Regex("\\n\\s*\\n+")
     private val HTML_TAG = Regex("</?[a-zA-Z][^<>\\n]{0,80}>")
     private val CITATION = Regex("\\[\\d{1,3}(?:\\s*[,–-]\\s*\\d{1,3})*]")
@@ -33,7 +33,7 @@ object SpeechText {
         "[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{2190}-\\x{21FF}\\x{2300}-\\x{23FF}" +
             "\\x{25A0}-\\x{25FF}\\x{FE00}-\\x{FE0F}\\x{200D}\\x{20E3}\\x{E0020}-\\x{E007F}\\x{2022}\\x{25CF}]"
     )
-    private val SENTENCE_BOUNDARY = Regex("(?<=[.!?…。！？])\\s+|\\n+")
+    private val SENTENCE_BOUNDARY = Regex("(?<=[.!?…。！？؟۔])\\s+|\\n+")
 
     /**
      * Removes markdown, code, <think> blocks, URLs, HTML tags, citation marks and emoji; returns

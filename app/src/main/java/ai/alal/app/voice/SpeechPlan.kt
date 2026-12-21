@@ -19,18 +19,22 @@ object SpeechPlan {
     const val MAX_LEN = 280
 
     private val LIST_NUMBER = Regex("^(\\d{1,2})[.)]\\s+")
-    private val TERMINATORS = ".!?…。！？"
-    private val CLOSERS = "\"')]”’"
-    private val CLAUSE_MARKS = charArrayOf(',', ';', ':', '—', '–')
+    private val TERMINATORS = ".!?…。！？؟۔"
+    private val CLOSERS = "\"')]”’»"
+    private val CLAUSE_MARKS = charArrayOf(',', ';', ':', '—', '–', '،', '؛')
 
-    fun plan(raw: String, english: Boolean = true): List<SpeechChunk> {
+    /**
+     * [english] spells out numbers and abbreviations in English; [arabic] prepares Arabic
+     * letters for the Darija voice instead. Other languages are only cleaned.
+     */
+    fun plan(raw: String, english: Boolean = true, arabic: Boolean = false): List<SpeechChunk> {
         val cleaned = SpeechText.clean(raw, keepParagraphs = true)
         if (cleaned.isBlank()) return emptyList()
         val out = ArrayList<SpeechChunk>()
         for (paragraph in cleaned.split("\n\n")) {
             val before = out.size
             for (line in paragraph.split('\n')) {
-                val text = prepareLine(line, english)
+                val text = prepareLine(line, english && !arabic, arabic)
                 if (text.isEmpty()) continue
                 val lineStart = out.size
                 for (sentence in sentences(text)) addSentence(out, sentence)
@@ -41,9 +45,10 @@ object SpeechPlan {
         return out
     }
 
-    private fun prepareLine(line: String, english: Boolean): String {
+    private fun prepareLine(line: String, english: Boolean, arabic: Boolean): String {
         var t = LIST_NUMBER.replace(line.trim(), "$1, ")
         if (english) t = SpeechNormalizer.normalize(t)
+        if (arabic) t = ArabicSpeech.normalize(t)
         return t.trim()
     }
 
@@ -83,8 +88,8 @@ object SpeechPlan {
     private fun pauseFor(sentence: String): Int {
         val last = sentence.trimEnd { it in CLOSERS }.lastOrNull()
         return when (last) {
-            '?', '!', '？', '！' -> PAUSE_QUESTION
-            ',', ';', ':', '—', '–' -> PAUSE_CLAUSE
+            '?', '!', '？', '！', '؟' -> PAUSE_QUESTION
+            ',', ';', ':', '—', '–', '،', '؛' -> PAUSE_CLAUSE
             else -> PAUSE_SENTENCE
         }
     }
@@ -119,7 +124,7 @@ object SpeechPlan {
  * that can no longer change is released: complete sentences, outside an open code block.
  * To start sooner, the very first chunk may be a long opening clause. Pure Kotlin.
  */
-class SpeechStream(private val english: Boolean = true) {
+class SpeechStream(private val english: Boolean = true, private val arabic: Boolean = false) {
     private var consumed = 0
     private var consumedText = ""
     private var emittedAny = false
@@ -139,7 +144,7 @@ class SpeechStream(private val english: Boolean = true) {
         val piece = fullText.substring(consumed, limit)
         consumed = limit
         consumedText = fullText.substring(0, limit)
-        var chunks = SpeechPlan.plan(piece, english)
+        var chunks = SpeechPlan.plan(piece, english, arabic)
         if (!final && chunks.isNotEmpty()) {
             // More text is coming: the last pause is a sentence or clause pause, not a paragraph end.
             val last = chunks.last()
@@ -199,7 +204,7 @@ class SpeechStream(private val english: Boolean = true) {
 
     private companion object {
         const val FIRST_CLAUSE_MIN = 28
-        const val SENTENCE_END = ".!?…。！？"
-        val CLAUSE_END = charArrayOf(',', ';', ':', '—')
+        const val SENTENCE_END = ".!?…。！？؟۔"
+        val CLAUSE_END = charArrayOf(',', ';', ':', '—', '،', '؛')
     }
 }

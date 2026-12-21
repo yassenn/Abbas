@@ -3,7 +3,10 @@ package ai.alal.app.voice.conversation
 import ai.alal.app.voice.VoiceController
 import ai.alal.app.voice.stt.SttPack
 import ai.alal.app.voice.stt.SttPackManager
+import ai.alal.app.voice.stt.AudioLlmRecognizer
+import ai.alal.app.voice.stt.SttKind
 import ai.alal.app.voice.stt.StreamingRecognizer
+import ai.alal.app.voice.stt.TurnRecognizer
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -68,6 +71,12 @@ class ConversationSession(
     /** False until speech recognition is loaded. */
     private val _ready = MutableStateFlow(false)
     val ready: StateFlow<Boolean> = _ready
+
+    /** True while what was just said is being turned into text (recognizers that wait for the pause). */
+    private val _understanding = MutableStateFlow(false)
+    val understanding: StateFlow<Boolean> = _understanding
+
+    @Volatile private var activeRecognizer: TurnRecognizer? = null
 
     /** True when speaking over Alal stops the reply; otherwise only a tap does. */
     private val _voiceBargeIn = MutableStateFlow(false)
@@ -155,6 +164,7 @@ class ConversationSession(
         ended = true
         timeoutJob?.cancel()
         if (_state.value.phase != ConversationPhase.Listening) stopReply()
+        activeRecognizer?.cancel()
         scope.cancel()
         try {
             audio.abandonAudioFocusRequest(focusRequest)
@@ -213,11 +223,14 @@ class ConversationSession(
 
     private suspend fun micLoop() {
         val mic = MicCapture()
-        var recognizer: StreamingRecognizer? = null
+        var recognizer: TurnRecognizer? = null
         var vad: Vad? = null
         try {
             try {
-                recognizer = StreamingRecognizer(SttPackManager(appContext).packDir(pack))
+                val dir = SttPackManager(appContext).packDir(pack)
+                recognizer = if (pack.kind == SttKind.AUDIO_LLM) AudioLlmRecognizer(appContext, dir, VAD_ASSET)
+                else StreamingRecognizer(dir)
+                activeRecognizer = recognizer
                 vad = Vad(
                     assetManager = appContext.assets,
                     config = VadModelConfig(
@@ -295,8 +308,17 @@ class ConversationSession(
                         _partial.value = TranscriptText.tidy(text)
                     }
                     if (recognizer.turnEnded()) {
-                        val heard = TranscriptText.tidy(text)
-                        recognizer.reset()
+                        if (!recognizer.streaming) {
+                            _understanding.value = true
+                            _micLevel.value = 0f
+                        }
+                        val heard = try {
+                            TranscriptText.tidy(recognizer.finish())
+                        } finally {
+                            _understanding.value = false
+                        }
+                        // Transcribing took a moment: what the microphone queued meanwhile is stale.
+                        if (!recognizer.streaming) mic.close()
                         lastText = ""
                         if (TranscriptText.hasWords(heard)) {
                             withContext(Dispatchers.Main) { dispatch(ConversationEvent.Heard(heard)) }
@@ -329,6 +351,8 @@ class ConversationSession(
             }
         } finally {
             mic.close()
+            activeRecognizer = null
+            _understanding.value = false
             recognizer?.release()
             try {
                 vad?.release()

@@ -28,8 +28,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 240
-        versionName = "1.8.0-cpu"
+        versionCode = 251
+        versionName = "1.9.1-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["sharePermission"] = "ai.alal.permission.SHARE_MODELS"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
@@ -40,18 +40,27 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 240
-            versionName = "1.8.0-cpu-bridge"
+            versionCode = 251
+            versionName = "1.9.1-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
-        // -PbenchId=true installs the build next to the real app as "Alal Bench"
-        // (ai.alal.app.bench) with its own storage, so speed tests never touch the
-        // real app's chats, models or settings.
+        // -PsideId=<name> installs the build next to the real app as "Alal <Name>"
+        // (ai.alal.app.<name>) with its own storage, so on-device tests never touch the real
+        // app's chats, models or settings. Two installed apps cannot declare the same
+        // permission, so the side install gets its own.
+        manifestPlaceholders["sharePermission"] = "ai.alal.permission.SHARE_MODELS"
+        project.findProperty("sideId")?.toString()?.takeIf { it.matches(Regex("[a-z]{2,12}")) }?.let { side ->
+            applicationIdSuffix = ".$side"
+            manifestPlaceholders["appLabel"] = "Alal ${side.replaceFirstChar { it.uppercase() }}"
+            manifestPlaceholders["sharePermission"] = "ai.alal.$side.permission.SHARE_MODELS"
+        }
+
+        // -PbenchId=true is kept as a shorthand for -PsideId=bench ("Alal Bench",
+        // ai.alal.app.bench), which the speed-bench scripts use.
         if (project.findProperty("benchId")?.toString() == "true") {
             applicationIdSuffix = ".bench"
             manifestPlaceholders["appLabel"] = "Alal Bench"
-            // Two installed apps cannot declare the same permission.
             manifestPlaceholders["sharePermission"] = "ai.alal.bench.permission.SHARE_MODELS"
         }
 

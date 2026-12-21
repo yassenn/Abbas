@@ -783,6 +783,7 @@ fun ChatScreen(
                                     voice = voice,
                                     onSend = viewModel::sendMessage,
                                     onStopGeneration = viewModel::stopGeneration,
+                                    onReplyLanguage = viewModel::setReplyLanguage,
                                     onClose = { showConversation = false },
                                 )
                             }

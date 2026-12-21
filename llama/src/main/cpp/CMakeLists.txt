@@ -42,7 +42,14 @@ endif()
 # --------------------------------------------------------------------------
 
 set(LLAMA_SRC ${CMAKE_CURRENT_LIST_DIR}/../../../../llama.cpp-vendor)
+# The multimodal library (audio input for on-device speech recognition).
+set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
 add_subdirectory(${LLAMA_SRC} build-llama)
+
+# The vendored tree keeps a second, identical copy of the ggml headers next to llama.h.
+# llama.h picks up that copy, so the multimodal library must use it too, or every ggml type
+# is defined twice.
+target_include_directories(mtmd BEFORE PRIVATE ${LLAMA_SRC}/include)
 
 # --------------------------------------------------------------------------
 # Alal LLM JNI library
@@ -50,6 +57,8 @@ add_subdirectory(${LLAMA_SRC} build-llama)
 
 add_library(${CMAKE_PROJECT_NAME} SHARED
         llama_jni.cpp
+        asr_jni.cpp
+        asr_core.cpp
         chat_core.cpp)
 
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
@@ -61,6 +70,7 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         ${LLAMA_SRC}
         ${LLAMA_SRC}/common
+        ${LLAMA_SRC}/tools/mtmd
         ${LLAMA_SRC}/include
         ${LLAMA_SRC}/ggml/include
         ${LLAMA_SRC}/ggml/src)
@@ -68,5 +78,6 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_link_libraries(${CMAKE_PROJECT_NAME}
         llama
         llama-common
+        mtmd
         android
         log)
