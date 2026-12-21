@@ -36,7 +36,8 @@ import java.io.File
  * smallest downloaded model), tokens = tokens to generate per turn (default 96), threads and
  * batch_threads = thread counts to try instead of the app's own choice, tts_threads = the
  * same for the voice, voice_pack = measure only this voice, install_pack = install a voice
- * from the app's catalogue first (the one step that downloads, through the app's installer).
+ * from the app's catalogue first (the one step that downloads, through the app's installer),
+ * processor = gpu or cpu to force that chip (default: the app's per-model choice).
  */
 @RunWith(AndroidJUnit4::class)
 class SpeedBenchTest {
@@ -97,6 +98,12 @@ class SpeedBenchTest {
         args.getString("threads")?.toIntOrNull()?.let { n ->
             CpuTopology.override = CpuTopology.ThreadPlan(n, args.getString("batch_threads")?.toIntOrNull() ?: n, 0)
         }
+        // processor = gpu | cpu: which chip to load the model on (default: the app's setting).
+        engine.computePrefs.forced = when (args.getString("processor")) {
+            "gpu" -> ai.alal.app.inference.Processor.GPU
+            "cpu" -> ai.alal.app.inference.Processor.CPU
+            else -> null
+        }
         val threads = CpuTopology.detect()
         report("model", model.id)
         report("threads_generation", threads.generation)
@@ -107,6 +114,8 @@ class SpeedBenchTest {
         val loaded = engine.initializeEngine(model) { _, _ -> }
         check(loaded.isSuccess) { "Model failed to load: ${loaded.exceptionOrNull()?.message}" }
         report("model_load_ms", ms(t))
+        report("processor", engine.gpuInUse.value?.let { "gpu:$it" } ?: "cpu")
+        engine.cpuReason.value?.let { report("cpu_reason", it.replace(' ', '_')) }
         report("context_tokens", engine.activeContext())
 
         // Turn 1, nothing cached: the whole system prompt has to be read first.

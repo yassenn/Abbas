@@ -1,0 +1,18 @@
+Galaxy S25 (SM-S931B, Adreno 830), Alal Bench 2.0.1, 2026-12-21. SpeedBenchTest#llm,
+96-token replies, CPU 4 write / 6 read threads, GPU = all layers on OpenCL. 30 s between runs.
+Raw files: dist/bench/20261221-05*-201-*.txt (not in git). "gpu2" = second GPU run, kernels cached.
+
+                        load ms   first reply ms  prompt tok/s  write tok/s  follow-up tok/s
+Qwen3.5 2B   CPU          2273        1682           139.8         25.8          24.1
+Qwen3.5 2B   GPU (1st)   26692        3682            62.5         30.7          32.0
+Qwen3.5 2B   GPU (2nd)    6886        3745            61.4         28.9          28.6
+Gemma 4 E2B  CPU          4190        2874            81.2         19.4          11.3
+Gemma 4 E2B  GPU (1st)    9304         790           317.3          9.7           3.7
+Gemma 4 E2B  GPU (2nd)    8095         787           309.4          8.0           3.6
+
+Earlier CPU runs (docs/perf/s25-after-*.txt, 1.7.13 on the OptiPlex speed-loop line):
+Qwen3.5 2B   CPU 1.7.13   2441        2260           103.1         25.1          22.0
+Gemma 4 E2B  CPU 1.7.13   4856        4678            49.0         15.5          20.7
+Precision 1.7.7 note (GPU, Qwen3.5 2B): prompt ~226 tok/s vs ~80 CPU, writing 18-19 both.
+
+Policy from 2.0.2: Qwen3.5 on the GPU, Gemma and unmeasured models on the CPU (ComputePolicy).

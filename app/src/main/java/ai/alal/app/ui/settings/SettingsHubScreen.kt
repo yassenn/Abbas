@@ -477,7 +477,7 @@ private fun ModelPage(chatViewModel: ChatViewModel, onBack: () -> Unit, onOpenMo
             val cpuReason by chatViewModel.cpuReason.collectAsState()
             SettingsToggleRow(
                 "Use the graphics chip",
-                "Faster answers. Alal switches to the main processor by itself when the graphics chip can't run a model.",
+                "Each model runs where it is fastest: the graphics chip for models measured faster there, the main processor for the rest and whenever the graphics chip can't run a model.",
                 checked = useGpu,
                 onChange = { chatViewModel.setUseGpu(it) }
             )

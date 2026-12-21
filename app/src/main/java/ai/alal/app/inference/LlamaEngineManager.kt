@@ -391,7 +391,10 @@ class LlamaEngineManager(private val context: Context) {
                 val wantGpu = computePrefs.useGpu.value
                 val gpuAvailable = engine.gpuAvailable()
                 val deadLoads = computePrefs.deadGpuLoads
-                val first = ComputePolicy.firstChoice(wantGpu, gpuAvailable, deadLoads, gpuFailedThisRun)
+                val forced = computePrefs.forced
+                val gpuFaster = forced?.let { it == Processor.GPU } ?: ComputePolicy.gpuIsFaster(model.id)
+                val first = if (forced == Processor.CPU) Processor.CPU
+                    else ComputePolicy.firstChoice(wantGpu || forced == Processor.GPU, gpuAvailable, deadLoads, gpuFailedThisRun, gpuFaster)
                 if (first == Processor.GPU) {
                     onProgress(1f, "Loading model onto the graphics chip...")
                     // A driver crash kills the app without an exception. Count the attempt
@@ -414,7 +417,7 @@ class LlamaEngineManager(private val context: Context) {
                 }
                 _gpuInUse.value = engine.gpuInUse()
                 _cpuReason.value = if (_gpuInUse.value != null) null
-                    else ComputePolicy.cpuReason(wantGpu, gpuAvailable, deadLoads, gpuFailedThisRun)
+                    else ComputePolicy.cpuReason(wantGpu || forced == Processor.GPU, gpuAvailable, deadLoads, gpuFailedThisRun, gpuFaster)
                 if (BuildConfig.DEBUG) android.util.Log.i(
                     "Llama",
                     "Threads: generation=${threads.generation} batch=${threads.batch} fastCores=${threads.performanceCores}"
