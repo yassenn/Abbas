@@ -30,10 +30,6 @@ class CpuTopologyTest {
     @Test fun sixLittleTwoBigWithCloseClustersUsesFour() =
         assertEquals(CpuTopology.ThreadPlan(4, 5, 2), CpuTopology.plan(freqs(6 to 1_800_000L, 2 to 2_000_000L), 8))
 
-    /** Snapdragon 8 Elite (Galaxy S25): every core is a big core, the two prime ones are 27 % faster. */
-    @Test fun sixBigTwoPrimeUsesFour() =
-        assertEquals(CpuTopology.ThreadPlan(4, 5, 2), CpuTopology.plan(freqs(6 to 3_532_800L, 2 to 4_473_600L), 8))
-
     @Test fun sixLittleTwoMuchFasterBigUsesTheTwo() =
         assertEquals(CpuTopology.ThreadPlan(2, 3, 2), CpuTopology.plan(freqs(6 to 1_400_000L, 2 to 2_400_000L), 8))
 

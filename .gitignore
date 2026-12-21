@@ -23,3 +23,5 @@ local.properties
 
 # Local build artifacts
 Claude outputs/
+
+/third_party/
