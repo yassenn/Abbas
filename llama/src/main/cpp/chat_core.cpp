@@ -270,9 +270,42 @@ void backend_free() {
     g_backend_ready = false;
 }
 
+// Layers to hand to a GPU backend. 0 keeps everything on the CPU, which is also what happens
+// when no GPU backend library was packaged.
+static int  g_gpu_layers = 0;
+static bool g_on_gpu     = false;
+
+void set_gpu_layers(int n) { g_gpu_layers = n < 0 ? 999 : n; }
+
+bool on_gpu() { return g_on_gpu; }
+
+// Names of the GPU devices the loaded backends offer, comma-separated; empty when there are none.
+std::string gpu_devices() {
+    std::string out;
+    for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_CPU) continue;
+        if (!out.empty()) out += ", ";
+        out += ggml_backend_dev_description(dev);
+    }
+    return out;
+}
+
 int load_model(const char * path) {
     free_all();
+    g_on_gpu = false;
     llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = g_gpu_layers;
+    if (g_gpu_layers > 0 && !gpu_devices().empty()) {
+        g_model = llama_model_load_from_file(path, mparams);
+        if (g_model) {
+            g_on_gpu = true;
+            LOGi("Model loaded with %d layers on the GPU", g_gpu_layers);
+            return 0;
+        }
+        LOGw("GPU load failed, using the CPU");
+    }
+    mparams.n_gpu_layers = 0;
     g_model = llama_model_load_from_file(path, mparams);
     if (!g_model) {
         LOGe("Failed to load model");

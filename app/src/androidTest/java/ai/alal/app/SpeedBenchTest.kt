@@ -103,10 +103,19 @@ class SpeedBenchTest {
         report("threads_batch", threads.batch)
         report("fast_cores", threads.performanceCores)
 
+        // gpu_layers: layers to put on the GPU (0 or absent = CPU only, -1 = all). Needs a build
+        // with the GPU backend packaged; otherwise the engine stays on the CPU and says so.
+        val gpuLayers = args.getString("gpu_layers")?.toIntOrNull() ?: 0
+        System.loadLibrary("alal-llama")
+        ai.alal.llama.LlamaJni.setGpuLayers(gpuLayers)
+        report("gpu_layers_requested", gpuLayers)
+
         var t = System.nanoTime()
         val loaded = engine.initializeEngine(model) { _, _ -> }
         check(loaded.isSuccess) { "Model failed to load: ${loaded.exceptionOrNull()?.message}" }
         report("model_load_ms", ms(t))
+        report("gpu_devices", ai.alal.llama.LlamaJni.gpuDevices().ifBlank { "none" })
+        report("on_gpu", ai.alal.llama.LlamaJni.onGpu())
         report("context_tokens", engine.activeContext())
 
         // Turn 1, nothing cached: the whole system prompt has to be read first.
@@ -155,6 +164,7 @@ class SpeedBenchTest {
         if (sentenceMs >= 0) report("first_sentence_ms", sentenceMs)
         engine.release()
         CpuTopology.override = null
+        ai.alal.llama.LlamaJni.setGpuLayers(0)
     }
 
     @Test

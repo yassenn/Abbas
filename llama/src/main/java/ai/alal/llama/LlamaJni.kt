@@ -14,6 +14,15 @@ object LlamaJni {
     /** Load a GGUF model from the given file path. Returns 0 on success. */
     external fun loadModel(modelPath: String): Int
 
+    /** Layers to put on the GPU at the next [loadModel]: 0 = CPU only, negative = all. */
+    external fun setGpuLayers(n: Int)
+
+    /** Whether the loaded model is on the GPU (false after a fall back to the CPU). */
+    external fun onGpu(): Boolean
+
+    /** GPU devices the packaged backends offer; empty when there are none. */
+    external fun gpuDevices(): String
+
     /**
      * Create inference context. [nThreadsBatch] is used for prompt evaluation and
      * [nThreads] for token-by-token generation. Returns 0 on success.

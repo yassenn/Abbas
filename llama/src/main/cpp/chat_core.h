@@ -35,6 +35,11 @@ void backend_free();
 
 // 0 = ok, 1 = failed.
 int load_model(const char * path);
+// GPU offload: layers to put on a GPU backend at the next load (0 = CPU only, negative = all),
+// whether the loaded model is on the GPU, and the GPU devices the backends offer.
+void set_gpu_layers(int n);
+bool on_gpu();
+std::string gpu_devices();
 
 // 0 = ok, 1 = no model, 2 = context failed, 3 = chat template failed.
 // n_threads_batch <= 0 uses n_threads.

@@ -29,27 +29,54 @@ import java.io.File
 /** Where a generation is: a short label and, when known, how far along it is (0..1). */
 data class ImageProgress(val label: String, val fraction: Float?)
 
+/** Settings that suit a model: one-step models ignore guidance and need exactly 1 step. */
+data class ImagePreset(val size: Int, val steps: Int, val guidance: Float)
+
 /**
- * On-device image generation with stable-diffusion.cpp. The model is a file the user supplied
- * from a workspace folder, copied once into app storage; nothing is downloaded. The chat model
- * is unloaded while an image is made and loaded again afterwards, because both do not fit in
- * memory together. Prompts and images are never logged.
+ * On-device image generation with stable-diffusion.cpp. The model is either the one
+ * [ImageModelStore] downloads or a file the user copied in from a workspace folder. The chat
+ * model is unloaded while an image is made, because both do not fit in memory together. Prompts
+ * and images are never logged.
+ *
+ * The Images tab keeps the image model open between pictures and loads the chat model again
+ * only when the user leaves the tab ([release]); an agent's generate_image call frees both
+ * right after its picture.
  */
 object ImageGenerator {
     private const val DIR = "imagegen"
+    private const val KEEP_LOADED_MAX = 1500L shl 20
     private val busy = Mutex()
     @Volatile private var handle = 0L
+    /** The open image model (Images tab only), and the file it came from. */
+    private var openHandle = 0L
+    private var openPath: String? = null
+    /** The chat model to load again once the image model is released. */
+    private var parkedChat: ai.alal.app.data.ModelConfig? = null
 
     private val _progress = MutableStateFlow<ImageProgress?>(null)
     val progress: StateFlow<ImageProgress?> = _progress.asStateFlow()
 
     private fun dir(context: Context): File = File(context.applicationContext.filesDir, DIR)
 
+    /** Where the image model lives. Only image-model files go here. */
+    fun folder(context: Context): File = dir(context)
+
+    /** Good settings for [file]: the built-in and other SDXS / Turbo models need few steps and no guidance. */
+    fun preset(file: File): ImagePreset {
+        val name = file.name.lowercase()
+        return when {
+            ImageModelStore.isBuiltin(file) || "sdxs" in name -> ImagePreset(512, 1, 1f)
+            "turbo" in name || "lcm" in name -> ImagePreset(512, 4, 1f)
+            else -> ImagePreset(ImageLimits.DEFAULT_SIZE, ImageLimits.DEFAULT_STEPS, ImageLimits.DEFAULT_GUIDANCE)
+        }
+    }
+
     /** The imported model file, if any. There is at most one. */
     fun model(context: Context): File? =
         dir(context).listFiles()?.firstOrNull { it.isFile && it.extension.lowercase() in ImageLimits.MODEL_EXTENSIONS }
 
-    fun removeModel(context: Context) {
+    suspend fun removeModel(context: Context) {
+        release(context)
         dir(context).listFiles()?.forEach { it.delete() }
     }
 
@@ -66,6 +93,7 @@ object ImageGenerator {
             } catch (e: Exception) {
                 return@withContext "That file could not be read."
             }
+            release(context)
             val folder = dir(context).apply { mkdirs() }
             if (size > 0 && folder.usableSpace < size + (200L shl 20)) return@withContext "Not enough free storage to copy this model."
             val part = File(folder, "model.part")
@@ -87,7 +115,7 @@ object ImageGenerator {
     /** Why no image can be generated right now, or null. */
     fun unavailable(context: Context): String? = when {
         !SdJni.available() -> "image generation is not available in this build of Alal"
-        model(context) == null -> "no image model is set up. The user can add one in Agent Tasks > More > Image."
+        model(context) == null -> "no image model is set up. The user can download one in the Images tab."
         else -> null
     }
 
@@ -95,8 +123,12 @@ object ImageGenerator {
         SdJni.cancel(handle)
     }
 
-    /** Generates one image. Throws [McpArgException] with a short reason on failure or cancel. */
-    suspend fun generate(context: Context, request: ImageRequest): SdImage {
+    /**
+     * Generates one image. Throws [McpArgException] with a short reason on failure or cancel.
+     * With [keepOpen] (the Images tab) the image model stays loaded and the chat model stays
+     * unloaded until [release]; otherwise both go back to how they were.
+     */
+    suspend fun generate(context: Context, request: ImageRequest, keepOpen: Boolean = false): SdImage {
         val app = context.applicationContext
         unavailable(app)?.let { throw McpArgException(it) }
         ImageLimits.problem(request)?.let { throw McpArgException(it) }
@@ -104,37 +136,70 @@ object ImageGenerator {
         try {
             val file = model(app) ?: throw McpArgException("no image model is set up")
             val engine = LlamaEngineManager.shared(app)
-            val chatModel = engine.currentModel.value
             // Both models do not fit in memory together.
+            val chatModel = engine.currentModel.value.takeIf { engine.isReady }
             if (!engine.releaseIfIdle()) throw McpArgException("the chat model is busy; try again when it has finished")
+            if (chatModel != null) parkedChat = chatModel
             try {
-                val memory = ActivityManager.MemoryInfo().also { (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }
-                if (file.length() > memory.availMem) throw McpArgException("this phone does not have enough free memory for the image model")
-                return withContext(Dispatchers.Default) { run(file, request) }
+                // One-step models (SDXS) give noise with more steps or guidance, whatever the caller asked.
+                val fixed = if (preset(file).steps == 1) request.copy(steps = 1, guidance = 1f) else request
+                return withContext(Dispatchers.Default) { run(app, file, fixed, keepOpen) }
             } finally {
                 _progress.value = null
-                if (chatModel != null) {
-                    withContext(NonCancellable) {
-                        _progress.value = ImageProgress("Loading the chat model again", null)
-                        try {
-                            engine.initializeEngine(chatModel) { _, _ -> }
-                        } catch (e: Exception) {
-                            // The user can load it again from the model picker.
-                        }
-                        _progress.value = null
-                    }
-                }
+                if (!keepOpen) withContext(NonCancellable) { releaseLocked(app) }
             }
         } finally {
             busy.unlock()
         }
     }
 
-    private suspend fun run(file: File, request: ImageRequest): SdImage = coroutineScope {
-        _progress.value = ImageProgress("Loading the image model", null)
-        val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
-        val h = SdJni.create(file.absolutePath, threads)
-        if (h == 0L) throw McpArgException("the image model could not be opened. It may be damaged or of an unsupported kind.")
+    /** Frees the image model and loads the chat model the user had, if one was unloaded for images. */
+    suspend fun release(context: Context) {
+        busy.lock()
+        try {
+            withContext(NonCancellable) { releaseLocked(context.applicationContext) }
+        } finally {
+            busy.unlock()
+        }
+    }
+
+    private suspend fun releaseLocked(app: Context) {
+        if (openHandle != 0L) {
+            SdJni.free(openHandle)
+            openHandle = 0L
+            openPath = null
+        }
+        val chat = parkedChat ?: return
+        parkedChat = null
+        val engine = LlamaEngineManager.shared(app)
+        if (engine.isReady) return
+        _progress.value = ImageProgress("Loading the chat model again", null)
+        try {
+            engine.initializeEngine(chat) { _, _ -> }
+        } catch (e: Exception) {
+            // The user can load it again from the model picker.
+        }
+        _progress.value = null
+    }
+
+    private suspend fun run(app: Context, file: File, request: ImageRequest, keepOpen: Boolean): SdImage = coroutineScope {
+        val h = if (openHandle != 0L && openPath == file.absolutePath) {
+            openHandle
+        } else {
+            if (openHandle != 0L) SdJni.free(openHandle)
+            openHandle = 0L
+            openPath = null
+            val memory = ActivityManager.MemoryInfo().also { (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }
+            if (file.length() > memory.availMem) throw McpArgException("this phone does not have enough free memory for the image model")
+            _progress.value = ImageProgress("Loading the image model", null)
+            val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+            // Small models stay in memory between pictures in the Images tab; big ones free each part after use.
+            SdJni.create(file.absolutePath, threads, keepLoaded = keepOpen && file.length() < KEEP_LOADED_MAX).also {
+                if (it == 0L) throw McpArgException("the image model could not be opened. It may be damaged or of an unsupported kind.")
+                openHandle = it
+                openPath = file.absolutePath
+            }
+        }
         handle = h
         // Stopping the task or pressing Cancel ends the native call.
         val watcher = launch {
@@ -171,7 +236,6 @@ object ImageGenerator {
         } finally {
             watcher.cancel()
             handle = 0L
-            SdJni.free(h)
         }
     }
 

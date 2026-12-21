@@ -95,7 +95,7 @@ fun ImagePane(vm: AgentTaskViewModel, modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodyLarge
                 )
                 Text(
-                    "Uses a Stable Diffusion model file you supply from a workspace folder. It is copied once into Alal; nothing is downloaded.",
+                    "Uses the model from the Images tab, or a Stable Diffusion file you copy in from a workspace folder.",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 ui.importing?.let {

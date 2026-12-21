@@ -35,6 +35,16 @@ android {
                 // baseline ARMv8 build left dotprod and i8mm unused on every recent phone.
                 arguments += "-DGGML_CPU_ALL_VARIANTS=ON"
                 arguments += "-DGGML_LLAMAFILE=OFF"
+                // Optional GPU backend (OpenCL, Adreno kernels): -PopenclSdk=<dir from
+                // scripts/fetch-opencl-sdk.sh>. Packaged as its own library and used only when
+                // GPU layers are requested; without the property the build is CPU only.
+                project.findProperty("openclSdk")?.toString()?.let { sdk ->
+                    arguments += "-DGGML_OPENCL=ON"
+                    arguments += "-DGGML_OPENCL_EMBED_KERNELS=ON"
+                    arguments += "-DGGML_OPENCL_USE_ADRENO_KERNELS=ON"
+                    arguments += "-DOpenCL_INCLUDE_DIR=$sdk/include"
+                    arguments += "-DOpenCL_LIBRARY=$sdk/lib/libOpenCL.so"
+                }
             }
         }
     }

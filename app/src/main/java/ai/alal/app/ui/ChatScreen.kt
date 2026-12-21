@@ -49,6 +49,7 @@ import ai.alal.app.viewmodel.ChatMessage
 import ai.alal.app.viewmodel.ChatUiState
 import ai.alal.app.viewmodel.ChatViewModel
 import ai.alal.app.viewmodel.PersonalViewModel
+import ai.alal.app.viewmodel.ImageViewModel
 import ai.alal.app.personal.PhoneAction
 import ai.alal.app.personal.PhoneActionParser
 import com.halilibo.richtext.markdown.Markdown
@@ -74,7 +75,7 @@ import ai.alal.app.voice.rememberVoice
 
 const val APP_VERSION = "v${BuildConfig.VERSION_NAME}"
 
-private enum class AppTab { CHAT, HUB, DIGEST, DOCS, PROMPTS }
+private enum class AppTab { CHAT, HUB, IMAGES, DIGEST, DOCS, PROMPTS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -267,6 +268,22 @@ fun ChatScreen(
                                 contentDescription = null
                             )
                         }
+                    },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                    colors = drawerItemColors
+                )
+                NavigationDrawerItem(
+                    label = { Text("Images") },
+                    selected = currentTab == AppTab.IMAGES,
+                    onClick = {
+                        currentTab = AppTab.IMAGES
+                        scope.launch { drawerState.close() }
+                    },
+                    icon = {
+                        Icon(
+                            if (currentTab == AppTab.IMAGES) Icons.Filled.Brush else Icons.Outlined.Brush,
+                            contentDescription = null
+                        )
                     },
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
                     colors = drawerItemColors
@@ -470,6 +487,30 @@ fun ChatScreen(
                             containerColor = MaterialTheme.colorScheme.background
                         )
                     )
+                    currentTab == AppTab.IMAGES -> CenterAlignedTopAppBar(
+                        title = {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    "Images",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "Made on this phone",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Outlined.Menu, contentDescription = "Menu")
+                            }
+                        },
+                        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background
+                        )
+                    )
                     currentTab == AppTab.DIGEST -> CenterAlignedTopAppBar(
                         title = {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -572,6 +613,10 @@ fun ChatScreen(
                             onOpenChat = { currentTab = AppTab.CHAT },
                             onOpenSettings = { settingsPage = "CATALOGUE"; showSettings = true }
                         )
+                    }
+                } else if (currentTab == AppTab.IMAGES) {
+                    Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+                        ImageScreen(vm = androidx.lifecycle.viewmodel.compose.viewModel<ImageViewModel>())
                     }
                 } else if (currentTab == AppTab.DIGEST) {
                     Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {

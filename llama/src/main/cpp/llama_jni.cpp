@@ -57,6 +57,20 @@ Java_ai_alal_llama_LlamaJni_loadModel(JNIEnv *env, jobject, jstring jModelPath) 
 }
 
 extern "C"
+JNIEXPORT void JNICALL
+Java_ai_alal_llama_LlamaJni_setGpuLayers(JNIEnv *, jobject, jint n) { alal::set_gpu_layers(n); }
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_ai_alal_llama_LlamaJni_onGpu(JNIEnv *, jobject) { return alal::on_gpu() ? JNI_TRUE : JNI_FALSE; }
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_ai_alal_llama_LlamaJni_gpuDevices(JNIEnv *env, jobject) {
+    return env->NewStringUTF(alal::gpu_devices().c_str());
+}
+
+extern "C"
 JNIEXPORT jint JNICALL
 Java_ai_alal_llama_LlamaJni_createContext(
     JNIEnv *, jobject, jint jNCtx, jint jNThreads, jint jNThreadsBatch, jint jNBatch) {

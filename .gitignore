@@ -23,3 +23,4 @@ local.properties
 
 # Local build artifacts
 Claude outputs/
+/tools/sd-host-check/build
