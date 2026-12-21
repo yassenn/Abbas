@@ -476,8 +476,8 @@ private fun ModelPage(chatViewModel: ChatViewModel, onBack: () -> Unit, onOpenMo
             val gpuInUse by chatViewModel.gpuInUse.collectAsState()
             val cpuReason by chatViewModel.cpuReason.collectAsState()
             SettingsToggleRow(
-                "Use the graphics chip",
-                "Each model runs where it is fastest: the graphics chip for models measured faster there, the main processor for the rest and whenever the graphics chip can't run a model.",
+                "Always use the graphics chip",
+                "Off: each model runs where it is fastest, which on tested phones is the main processor. On: every model goes on the graphics chip, with the main processor as the fallback.",
                 checked = useGpu,
                 onChange = { chatViewModel.setUseGpu(it) }
             )

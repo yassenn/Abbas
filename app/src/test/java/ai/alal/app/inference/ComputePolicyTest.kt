@@ -33,9 +33,8 @@ class ComputePolicyTest {
         assertNotNull(ComputePolicy.cpuReason(true, true, 0, true))
     }
 
-    @Test fun qwenRunsOnTheGpu() = assertTrue(ComputePolicy.gpuIsFaster("Qwen3.5-2B-Q4_K_M"))
-
-    @Test fun gemmaAndUnmeasuredModelsStayOnTheCpu() {
+    @Test fun measuredAndUnmeasuredModelsStayOnTheCpu() {
+        assertFalse(ComputePolicy.gpuIsFaster("Qwen3.5-2B-Q4_K_M"))
         assertFalse(ComputePolicy.gpuIsFaster("gemma-4-E2B-it-Q4_K_M"))
         assertFalse(ComputePolicy.gpuIsFaster("some-new-model"))
         assertEquals(Processor.CPU, ComputePolicy.firstChoice(true, true, 0, false, gpuFaster = false))

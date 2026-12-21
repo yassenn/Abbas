@@ -15,4 +15,4 @@ Qwen3.5 2B   CPU 1.7.13   2441        2260           103.1         25.1         
 Gemma 4 E2B  CPU 1.7.13   4856        4678            49.0         15.5          20.7
 Precision 1.7.7 note (GPU, Qwen3.5 2B): prompt ~226 tok/s vs ~80 CPU, writing 18-19 both.
 
-Policy from 2.0.2: Qwen3.5 on the GPU, Gemma and unmeasured models on the CPU (ComputePolicy).
+Policy from 2.0.2: every model on the CPU by default (Qwen: GPU writes only 12-20 % faster but reads prompts 2.3x slower, first reply 2x slower, loads 3x slower; Gemma: GPU writes 2x slower). "Always use the graphics chip" puts every model on the GPU.
