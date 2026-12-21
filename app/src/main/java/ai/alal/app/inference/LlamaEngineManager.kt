@@ -514,12 +514,9 @@ class LlamaEngineManager(private val context: Context) {
         val engine = llamaEngine
             ?: throw IllegalStateException("Engine not initialized. Please select a model first.")
 
-        // Cap history to last 20 messages to prevent excessive prefill
-        val cappedHistory = if (messageHistory.size > 20) {
-            messageHistory.takeLast(20)
-        } else {
-            messageHistory
-        }
+        // At most 20 messages, trimmed several at a time so the start of the prompt (and with
+        // it the model's cache) stays put for several turns.
+        val cappedHistory = PromptLayout.historyWindow(messageHistory)
 
         // Build the message list: optional system turn, history, then the new user turn.
         val messages = ArrayList<Pair<String, String>>(cappedHistory.size + 2)
