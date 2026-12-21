@@ -64,13 +64,14 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     return JNI_VERSION_1_6;
 }
 
-JNIEXPORT jlong JNICALL Java_ai_alal_imagegen_SdJni_nativeCreate(JNIEnv* env, jobject, jstring model_path, jint threads) {
+JNIEXPORT jlong JNICALL Java_ai_alal_imagegen_SdJni_nativeCreate(JNIEnv* env, jobject, jstring model_path, jint threads, jboolean keep_loaded) {
     const std::string path = to_string(env, model_path);
     sd_ctx_opt_t* opt = sd_ctx_opt_create();
     sd_ctx_t* ctx = nullptr;
     // run_once: each part of the model is released after its last use, which keeps peak memory down.
+    // keep_loaded turns it off, so the next picture from the same context skips loading.
     if (opt == nullptr || sd_opt_set_string(opt, "model_path", path.c_str()) != SD_STATUS_OK ||
-        sd_opt_set_int(opt, "n_threads", threads) != SD_STATUS_OK || sd_opt_set_bool(opt, "run_once", true) != SD_STATUS_OK ||
+        sd_opt_set_int(opt, "n_threads", threads) != SD_STATUS_OK || sd_opt_set_bool(opt, "run_once", keep_loaded == JNI_FALSE) != SD_STATUS_OK ||
         sd_ctx_create(opt, &ctx) != SD_STATUS_OK) {
         set_error("the model could not be opened");
         ctx = nullptr;

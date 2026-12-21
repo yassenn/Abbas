@@ -29,8 +29,12 @@ object SdJni {
         }
     }
 
-    /** Opens a model file. Returns 0 on failure; see [lastError]. */
-    fun create(modelPath: String, threads: Int): Long = if (available()) nativeCreate(modelPath, threads) else 0L
+    /**
+     * Opens a model file. Returns 0 on failure; see [lastError]. With [keepLoaded] the weights stay
+     * in memory between pictures (faster, for small models); without it each part is freed after use.
+     */
+    fun create(modelPath: String, threads: Int, keepLoaded: Boolean = false): Long =
+        if (available()) nativeCreate(modelPath, threads, keepLoaded) else 0L
 
     fun generate(
         handle: Long, prompt: String, negative: String, width: Int, height: Int, steps: Int, cfg: Float, seed: Long,
@@ -54,7 +58,7 @@ object SdJni {
 
     fun lastError(): String = if (available()) nativeLastError() else "image generation is not available in this build"
 
-    private external fun nativeCreate(modelPath: String, threads: Int): Long
+    private external fun nativeCreate(modelPath: String, threads: Int, keepLoaded: Boolean): Long
     private external fun nativeGenerate(
         handle: Long, prompt: String, negative: String, width: Int, height: Int, steps: Int, cfg: Float, seed: Long,
         outSize: IntArray, listener: SdProgressListener?

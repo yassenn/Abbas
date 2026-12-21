@@ -164,6 +164,7 @@ class SpeedBenchTest {
         if (sentenceMs >= 0) report("first_sentence_ms", sentenceMs)
         engine.release()
         CpuTopology.override = null
+        engine.computePrefs.forced = null
     }
 
     @Test

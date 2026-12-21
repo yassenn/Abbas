@@ -25,3 +25,4 @@ local.properties
 Claude outputs/
 
 /third_party/
+/tools/sd-host-check/build
