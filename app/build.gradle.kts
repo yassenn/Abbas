@@ -28,8 +28,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 239
-        versionName = "1.7.15-cpu"
+        versionCode = 240
+        versionName = "1.8.0-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["sharePermission"] = "ai.alal.permission.SHARE_MODELS"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
@@ -40,8 +40,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 239
-            versionName = "1.7.15-cpu-bridge"
+            versionCode = 240
+            versionName = "1.8.0-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 

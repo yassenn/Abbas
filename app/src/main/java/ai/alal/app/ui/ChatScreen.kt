@@ -90,6 +90,8 @@ fun ChatScreen(
     val chatsWithoutMemory by viewModel.chatsWithoutMemory.collectAsState()
     val currentModel by viewModel.currentModel.collectAsState()
     val isWebSearchEnabled by viewModel.isWebSearchEnabled.collectAsState()
+    val cloudAvailable by viewModel.cloudAvailable.collectAsState()
+    val cloudLabel by viewModel.cloudLabel.collectAsState()
     val generationSettings by viewModel.generationSettings.collectAsState()
     val documents by viewModel.documents.collectAsState()
     val attachedDocuments by viewModel.attachedDocuments.collectAsState()
@@ -818,6 +820,9 @@ fun ChatScreen(
                                 onAddExisting = { showDocumentPicker = true },
                                 isWebSearchEnabled = isWebSearchEnabled,
                                 onToggleWebSearch = { viewModel.toggleWebSearch() },
+                                cloudAvailable = cloudAvailable,
+                                cloudLabel = cloudLabel,
+                                onToggleCloud = { viewModel.toggleCloud() },
                                 isThinkingEnabled = generationSettings.enableThinking,
                                 onToggleThinking = { viewModel.toggleThinking() },
                                 isMemoryEnabled = currentSessionId == null || currentSessionId !in chatsWithoutMemory,
@@ -1225,9 +1230,10 @@ fun MessageBubble(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Metrics
-                    if (message.tokensPerSecond != null) {
-                        val metricsText = when {
+                    // Metrics. A cloud reply always says so, and which service wrote it.
+                    if (message.tokensPerSecond != null || message.cloudModel != null) {
+                        val cloudNote = message.cloudModel?.let { "Cloud: $it" }
+                        val speedText = if (message.tokensPerSecond == null) null else when {
                             message.thoughtTimeMs != null -> {
                                 String.format("%.1f t/s • Thought for %.1fs", message.tokensPerSecond, message.thoughtTimeMs / 1000f)
                             }
@@ -1238,11 +1244,13 @@ fun MessageBubble(
                                 String.format("%.1f tokens/s", message.tokensPerSecond)
                             }
                         }
-                        
+                        val metricsText = listOfNotNull(cloudNote, speedText).joinToString(" • ")
+
                         Text(
                             text = metricsText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
                         )
                     } else {
                         Spacer(modifier = Modifier.width(1.dp))
@@ -1313,6 +1321,9 @@ fun MessageInput(
     onAddExisting: () -> Unit = {},
     isWebSearchEnabled: Boolean,
     onToggleWebSearch: () -> Unit,
+    cloudAvailable: Boolean = false,
+    cloudLabel: String? = null,
+    onToggleCloud: () -> Unit = {},
     isThinkingEnabled: Boolean,
     onToggleThinking: () -> Unit,
     isMemoryEnabled: Boolean = true,
@@ -1415,6 +1426,10 @@ fun MessageInput(
             AttachmentStrip(documents = attachedDocuments, onDetach = onDetachDocument)
             Spacer(modifier = Modifier.height(Space.s))
         }
+        if (cloudLabel != null) {
+            CloudBanner(label = cloudLabel, onTurnOff = onToggleCloud)
+            Spacer(modifier = Modifier.height(Space.s))
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.extraLarge,
@@ -1426,7 +1441,7 @@ fun MessageInput(
                 verticalAlignment = Alignment.Bottom
             ) {
                 var optionsExpanded by remember { mutableStateOf(false) }
-                val optionsOn = isWebSearchEnabled || isThinkingEnabled
+                val optionsOn = isWebSearchEnabled || isThinkingEnabled || cloudLabel != null
 
                 // Attach, web search and thinking live behind one "+".
                 Box {
@@ -1464,6 +1479,14 @@ fun MessageInput(
                             on = isWebSearchEnabled,
                             onClick = onToggleWebSearch
                         )
+                        if (cloudAvailable) {
+                            ComposerToggleItem(
+                                label = "Answer with cloud model",
+                                icon = if (cloudLabel != null) Icons.Filled.Cloud else Icons.Outlined.Cloud,
+                                on = cloudLabel != null,
+                                onClick = onToggleCloud
+                            )
+                        }
                         ComposerToggleItem(
                             label = "Thinking",
                             icon = Icons.Outlined.Psychology,
@@ -1559,6 +1582,35 @@ fun MessageInput(
 }
 
 /** A round composer control: 36dp disc inside a 44dp touch area. */
+/** Always on screen while replies go to a cloud model, with a one-tap way back. */
+@Composable
+private fun CloudBanner(label: String, onTurnOff: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+    ) {
+        Row(
+            modifier = Modifier.padding(start = Space.m, top = Space.xs, bottom = Space.xs, end = Space.xs),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.Cloud, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(Space.s))
+            Column(Modifier.weight(1f)) {
+                Text("Cloud model on", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "This chat is sent to $label. Phone data stays here.",
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            TextButton(onClick = onTurnOff) { Text("Use on-device") }
+        }
+    }
+}
+
 @Composable
 internal fun ComposerButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,

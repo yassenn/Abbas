@@ -409,8 +409,12 @@ private fun SystemPageHost(
         SettingsSystem.PRIVACY -> SettingsSystemPage("Privacy & network", onBack) {
             SettingsSection("Network") { NetworkPrivacyCard() }
             SettingsSection("On-device processing") {
-                SettingsInfoRow("Nothing is uploaded", "Chats and collected phone data stay on this phone, in encrypted storage.")
+                SettingsInfoRow(
+                    "Nothing is uploaded unless you choose to",
+                    "Chats and collected phone data stay on this phone, in encrypted storage. Only chats where you switch a cloud model on are sent out."
+                )
             }
+            SettingsSection("Cloud models (optional)") { CloudModelsSection(chatViewModel) }
         }
         SettingsSystem.CATALOGUE -> SettingsSystemPage("Models & catalogue", onBack) {
             SettingsSection("Model list") { ModelUpdatesRow(chatViewModel) }

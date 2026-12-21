@@ -60,6 +60,7 @@ object SettingsRegistry {
         SettingEntry("summaries.erase", SettingsSystem.SUMMARIES, "Erase collected data", "Delete everything collected, summaries and to-dos", listOf("delete", "wipe", "privacy")),
         // Privacy & network
         SettingEntry("privacy.network", SettingsSystem.PRIVACY, "Network privacy", "Tor, proxy and HTTPS-only for downloads", listOf("tor", "proxy", "socks", "https", "onion", "vpn")),
+        SettingEntry("privacy.cloud", SettingsSystem.PRIVACY, "Cloud models", "Optional: answer chats with a cloud service using your own key", listOf("openrouter", "deepseek", "groq", "gemini", "mistral", "cerebras", "api key", "online", "cloud")),
         SettingEntry("privacy.offline", SettingsSystem.PRIVACY, "On-device processing", "Chats and phone data stay on this phone", listOf("offline", "local", "uploads")),
         // Models & catalogue
         SettingEntry("catalogue.autoUpdate", SettingsSystem.CATALOGUE, "Keep model list updated", "Weekly signed catalogue check on Wi-Fi", listOf("auto update", "catalog", "refresh", "check now", "wifi")),

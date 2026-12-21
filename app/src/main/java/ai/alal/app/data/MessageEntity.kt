@@ -13,5 +13,7 @@ data class MessageEntity(
     val thought: String? = null,
     val thoughtTimeMs: Long? = null,
     val generationTimeMs: Long? = null,
-    val tokensPerSecond: Double? = null
+    val tokensPerSecond: Double? = null,
+    /** "Provider · model" when a cloud model wrote this reply; null for on-device replies. */
+    val cloudModel: String? = null
 )
