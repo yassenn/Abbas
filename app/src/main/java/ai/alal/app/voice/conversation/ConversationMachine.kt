@@ -31,7 +31,8 @@ sealed interface ConversationEvent {
     object BargeIn : ConversationEvent
     /** No reply started in time after something was said. */
     object ReplyTimeout : ConversationEvent
-    data class Mute(val on: Boolean) : ConversationEvent
+    /** [heard] is what the person had said so far in this turn when they muted. */
+    data class Mute(val on: Boolean, val heard: String = "") : ConversationEvent
     data class Pause(val on: Boolean) : ConversationEvent
 }
 
@@ -87,6 +88,11 @@ object ConversationMachine {
 
         is ConversationEvent.Mute ->
             if (e.on == s.muted) Step(s)
+            // Muting mid-turn means "that is all I have to say": answer what was heard so far.
+            else if (e.on && s.transcribing && TranscriptText.hasWords(e.heard)) Step(
+                s.copy(muted = true, phase = ConversationPhase.Thinking, sawReply = false, settling = false),
+                listOf(ConversationEffect.Send),
+            )
             else Step(s.copy(muted = e.on), if (!e.on) listOf(ConversationEffect.FreshTurn) else emptyList())
 
         is ConversationEvent.Pause -> when {

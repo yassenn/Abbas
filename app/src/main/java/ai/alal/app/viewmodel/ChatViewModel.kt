@@ -158,7 +158,7 @@ class ChatViewModel(
         if (ctxChanged) {
             llmEngineManager.contextOverride = settings.contextWindow
             // n_ctx is fixed at context creation, so reload the loaded model to apply it.
-            llmEngineManager.currentModel.value?.let { initializeEngine(it) }
+            llmEngineManager.currentModel.value?.let { initializeEngine(it, reload = true) }
         }
         prefs.edit()
             .putInt("gen_context_window", settings.contextWindow)
@@ -170,6 +170,18 @@ class ChatViewModel(
             .putInt("gen_seed", settings.seed ?: -1)
             .putBoolean("gen_enable_thinking", settings.enableThinking)
             .apply()
+    }
+
+    /** Processor choice: the graphics chip first, the main processor as the fallback. */
+    val useGpu: StateFlow<Boolean> get() = llmEngineManager.computePrefs.useGpu
+    val gpuInUse: StateFlow<String?> get() = llmEngineManager.gpuInUse
+    val cpuReason: StateFlow<String?> get() = llmEngineManager.cpuReason
+
+    fun setUseGpu(on: Boolean) {
+        if (on == llmEngineManager.computePrefs.useGpu.value) return
+        llmEngineManager.computePrefs.setUseGpu(on)
+        // The processor is fixed when the model loads, so reload the loaded model to apply it.
+        llmEngineManager.currentModel.value?.let { initializeEngine(it, reload = true) }
     }
 
     private fun loadGenerationSettings(): GenerationSettings {
@@ -580,9 +592,10 @@ class ChatViewModel(
         }
     }
 
-    private fun initializeEngine(model: ModelConfig) {
+    /** [reload] loads the model again even when it is already loaded (a load-time setting changed). */
+    private fun initializeEngine(model: ModelConfig, reload: Boolean = false) {
         initJob?.cancel()
-        if (llmEngineManager.isReady && llmEngineManager.currentModel.value?.id == model.id) {
+        if (!reload && llmEngineManager.isReady && llmEngineManager.currentModel.value?.id == model.id) {
             prefs.edit().putString("last_model_id", model.id).apply()
             _uiState.value = ChatUiState.Ready
             return
@@ -1120,7 +1133,7 @@ class ChatViewModel(
         if (stats.isEmpty()) return@withContext AutoData("", false)
         val now = System.currentTimeMillis()
         val knownName = runCatching {
-            namesIn(query).any { ai.alal.app.personal.ContactsDirectory.find(context, it, limit = 1).isNotEmpty() }
+            namesIn(query).any { contactsNamed(it, limit = 1).isNotEmpty() }
         }.getOrDefault(false)
         val pre = ContextPolicy.decide(query, mode, knownName, null, now)
         if (pre.hardSkip) return@withContext AutoData("", false)
@@ -1273,16 +1286,23 @@ class ChatViewModel(
         "I", "What", "When", "Where", "Who", "How", "Can", "Send", "Tell", "Text", "Email", "Call", "Remind", "Set",
         "Add", "Please", "Summarize", "Show", "Is", "Do", "Did", "My", "WhatsApp", "Telegram", "Instagram", "Facebook",
         "Gmail", "Outlook", "Tuta", "Signal", "Check", "Any", "The", "Today", "Yesterday", "Monday", "Tuesday",
-        "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Hey", "Hi", "Give", "List"
+        "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Hey", "Hi", "Give", "List",
+        "Say", "Write", "Calculate", "Explain", "Make", "Could", "Would", "Does", "Are", "Why", "Which", "Translate",
+        "Describe", "Help", "Let", "If", "And", "But", "So", "It", "This", "That", "Yes", "No", "Okay", "Ok", "Alal"
     )
 
     private fun namesIn(query: String): List<String> =
         Regex("\\b[A-Z][a-zA-Z]{1,}\\b").findAll(query).map { it.value }
             .filter { it !in notNames }.distinct().take(3).toList()
 
+    /** Contacts that have [word] as a whole word of their name (the lookup itself matches any part). */
+    private fun contactsNamed(word: String, limit: Int) =
+        ai.alal.app.personal.ContactsDirectory.find(context, word, limit = 25)
+            .filter { ContextPolicy.namesContact(word, it.name) }.take(limit)
+
     private fun contactContext(query: String): String {
         val names = namesIn(query)
-        val found = names.flatMap { ai.alal.app.personal.ContactsDirectory.find(context, it, limit = 2) }.distinctBy { it.name }
+        val found = names.flatMap { contactsNamed(it, limit = 2) }.distinctBy { it.name }
         if (found.isEmpty()) return ""
         return "Contacts:\n" + found.joinToString("\n") { c ->
             "- ${c.name}" + (if (c.phones.isNotEmpty()) " · ${c.phones.take(2).joinToString()}" else "") +

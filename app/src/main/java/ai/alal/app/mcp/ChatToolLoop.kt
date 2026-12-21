@@ -15,7 +15,7 @@ sealed class ToolParse {
 
 /**
  * Parses <tool_call>{"name":...,"arguments":{...}}</tool_call> out of the model's OWN reply for
- * the current turn. Text inside <tool_result> blocks and <think> blocks is ignored, so injected
+ * the current turn. Without "arguments", a "parameters" object or the other top-level keys are the arguments. Text inside <tool_result> blocks and <think> blocks is ignored, so injected
  * content (ingested items, tool output) can never trigger a call. Pure Kotlin, no Android.
  */
 object ToolCallParser {
@@ -69,6 +69,11 @@ object ToolCallParser {
         val obj = parsed as? Map<String, Any?> ?: return ToolParse.Malformed("tool_call must be a JSON object")
         val name = obj["name"] as? String
         if (name == null || !validName.matches(name)) return ToolParse.Malformed("missing or invalid \"name\"")
+        if (!obj.containsKey("arguments")) {
+            // Small models often leave out the wrapper: {"name":"t","parameters":{...}} or {"name":"t","code":"..."}.
+            val alt = obj["parameters"] as? Map<*, *> ?: obj.filterKeys { it != "name" }
+            return ToolParse.Call(ToolCall(name, MiniJson.write(alt)))
+        }
         val args = obj["arguments"]
         if (args != null && args !is Map<*, *>) return ToolParse.Malformed("\"arguments\" must be an object")
         return ToolParse.Call(ToolCall(name, MiniJson.write(args ?: emptyMap<String, Any?>())))

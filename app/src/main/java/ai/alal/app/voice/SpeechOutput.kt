@@ -40,7 +40,9 @@ class SpeechOutput(context: Context) {
     @Volatile private var disposed = false
 
     private val packManager = VoicePackManager(appContext)
-    private val neuralEngine = NeuralTtsEngine()
+    private val neuralEngine = NeuralTtsEngine(
+        llmOnGpu = { ai.alal.app.inference.LlamaEngineManager.shared(appContext).gpuInUse.value != null }
+    )
     private val neuralSpeaker = NeuralSpeaker(neuralEngine)
     private val voicePrefs = appContext.getSharedPreferences("voice_prefs", Context.MODE_PRIVATE)
     private val _settings = MutableStateFlow(loadSettings())
@@ -239,6 +241,16 @@ class SpeechOutput(context: Context) {
     @Volatile private var streamId: String? = null
     @Volatile private var streamNeural = false
 
+    /**
+     * A voice conversation opened or closed. While open, the voice is loaded ahead of the
+     * first reply and kept loaded between replies.
+     */
+    fun setConversationOpen(open: Boolean) {
+        if (disposed) return
+        neuralEngine.hold(open)
+        if (open) activeNeuralPack()?.let { neuralSpeaker.warmUp(it, packManager.packDir(it)) }
+    }
+
     /** Speaks a finished text. */
     fun speak(messageId: String, text: String, rate: Float) {
         // Arabic text read with an English voice is noise: use the Darija voice when it is installed.
@@ -262,6 +274,7 @@ class SpeechOutput(context: Context) {
         streamId = messageId
         streamNeural = pack != null
         _speakingMessageId.value = messageId
+        if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "begin stream: pack=${pack?.id ?: "system"} speaker=${_settings.value.speakerId} rate=$rate")
         if (pack != null) {
             neuralSpeaker.begin(
                 pack = pack,
@@ -305,6 +318,7 @@ class SpeechOutput(context: Context) {
 
     private fun queue(chunks: List<SpeechChunk>) {
         if (chunks.isEmpty()) return
+        if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "queued ${chunks.size} chunk(s), chars=${chunks.map { it.text.length }}")
         if (streamNeural) {
             neuralSpeaker.enqueue(chunks)
             return
@@ -326,6 +340,7 @@ class SpeechOutput(context: Context) {
     }
 
     fun stop() {
+        if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "stop (was speaking=${_speakingMessageId.value != null})")
         generation++
         stream = null
         streamId = null

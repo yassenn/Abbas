@@ -471,6 +471,25 @@ private fun ModelPage(chatViewModel: ChatViewModel, onBack: () -> Unit, onOpenMo
         SettingsSection("Loaded model") {
             SettingsActionRow("Loaded model", currentModel?.name ?: "No model loaded", "Change", onClick = onOpenModels)
         }
+        SettingsSection("Processor") {
+            val useGpu by chatViewModel.useGpu.collectAsState()
+            val gpuInUse by chatViewModel.gpuInUse.collectAsState()
+            val cpuReason by chatViewModel.cpuReason.collectAsState()
+            SettingsToggleRow(
+                "Use the graphics chip",
+                "Faster answers. Alal switches to the main processor by itself when the graphics chip can't run a model.",
+                checked = useGpu,
+                onChange = { chatViewModel.setUseGpu(it) }
+            )
+            SettingsInfoRow(
+                "Running on",
+                when {
+                    currentModel == null -> "No model loaded"
+                    gpuInUse != null -> "Graphics chip: $gpuInUse"
+                    else -> "Main processor" + (cpuReason?.let { ". $it" } ?: "")
+                }
+            )
+        }
         SettingsSection("Generation") {
             SettingsInfoRow("Temperature", "%.1f — higher is more creative".format(gen.temperature))
             SettingsInfoRow("Top P", "%.2f".format(gen.topP))
@@ -663,7 +682,8 @@ private fun VoicePage(voice: VoiceController, onBack: () -> Unit) {
                 speakers.forEach { sp ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(
-                            selected = vs.packId == chosen.id && vs.speakerId == sp.id,
+                            // No pack chosen yet means this one is in use: show its voice as selected.
+                            selected = (vs.packId == null || vs.packId == chosen.id) && vs.speakerId == sp.id,
                             onClick = { voice.output.updateSettings { it.copy(engine = VoiceEngineChoice.NEURAL, packId = chosen.id, speakerId = sp.id) } }
                         )
                         Column(Modifier.weight(1f)) {

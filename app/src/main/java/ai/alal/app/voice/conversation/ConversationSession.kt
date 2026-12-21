@@ -128,6 +128,7 @@ class ConversationSession(
         if (micJob != null || ended) return
         voice.input.cancel()
         voice.stopSpeaking()
+        voice.output.setConversationOpen(true)
         if (audio.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focusLost = true
         audio.registerAudioDeviceCallback(deviceCallback, main)
         ContextCompat.registerReceiver(
@@ -145,7 +146,7 @@ class ConversationSession(
     /** Cut the reply short and listen. */
     fun interrupt() = dispatch(ConversationEvent.BargeIn)
 
-    fun setMuted(on: Boolean) = dispatch(ConversationEvent.Mute(on))
+    fun setMuted(on: Boolean) = dispatch(ConversationEvent.Mute(on, if (on) _partial.value else ""))
 
     /** The screen went off or the app left the foreground: the microphone is released. */
     fun setInBackground(on: Boolean) {
@@ -165,6 +166,7 @@ class ConversationSession(
         timeoutJob?.cancel()
         if (_state.value.phase != ConversationPhase.Listening) stopReply()
         activeRecognizer?.cancel()
+        voice.output.setConversationOpen(false)
         scope.cancel()
         try {
             audio.abandonAudioFocusRequest(focusRequest)
@@ -191,11 +193,16 @@ class ConversationSession(
     private fun dispatch(event: ConversationEvent) {
         if (ended) return
         val step = ConversationMachine.reduce(_state.value, event)
+        if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "event ${event.javaClass.simpleName}${if (event is ConversationEvent.Reply) " gen=${event.generating} speak=${event.speaking}" else ""} -> ${step.state.phase} fx=${step.effects}")
         _state.value = step.state
         snapshot = step.state
         for (fx in step.effects) when (fx) {
             ConversationEffect.Send -> {
-                val text = (event as ConversationEvent.Heard).text
+                val text = when (event) {
+                    is ConversationEvent.Heard -> event.text
+                    is ConversationEvent.Mute -> event.heard
+                    else -> ""
+                }
                 onSend(text)
                 timeoutJob?.cancel()
                 timeoutJob = scope.launch {

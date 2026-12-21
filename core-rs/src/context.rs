@@ -33,6 +33,7 @@ struct Patterns {
     greeting: Regex,
     coding: Regex,
     general: Regex,
+    about_person: Regex,
     personal: Regex,
     data_nouns: Regex,
     who_did: Regex,
@@ -55,6 +56,7 @@ fn patterns() -> &'static Patterns {
             general: rx(&format!(
                 "^{ws}*(what is|what are|who was|who is|explain|define|translate|how does|how do|why is|why do|capital of|tell me a joke|write a (poem|story|essay))\\b"
             )),
+            about_person: rx(&format!("^{ws}*who (is|was)\\b")),
             personal: rx(r"\b(my|mine|me|i|i'm|i've|our)\b"),
             data_nouns: rx(
                 r"\b(messages?|texts?|sms|calls?|calling|emails?|mails?|steps|sleep|notifications?|calendar|meetings?|appointments?|contacts?|files?|documents?|downloads?|inbox|heart rate|workouts?|schedule|todos?|to-dos|tasks?|missed|voicemail)\b",
@@ -134,7 +136,11 @@ pub fn decide(message: &str, mode: Mode, known_contact_name: bool, top_bm25: Opt
         score += 2.0;
         reasons.push("contact");
     }
-    if score > 0.0 {
+    // A name that happens to match a contact ("capital of France") does not make a
+    // general-knowledge question a personal one.
+    let contact_only = reasons.len() == 1 && known_contact_name;
+    let general_not_personal = contact_only && p.general.is_match(&lower) && !p.about_person.is_match(&lower);
+    if score > 0.0 && !general_not_personal {
         return decision(true, score, &reasons.join("+"), false);
     }
     if p.general.is_match(&lower) {
@@ -276,6 +282,11 @@ mod tests {
         assert_eq!(decide("dentist", Mode::Smart, false, Some(5.5)), decision(true, 5.5, "bm25", false));
         assert_eq!(decide("dentist", Mode::Smart, false, Some(1.0)).reason, "no-signal");
         assert_eq!(d("dentist").reason, "no-signal");
+        // A contact's name alone does not turn a general question into a personal one.
+        assert_eq!(decide("What is the capital of France?", Mode::Smart, true, None), decision(false, 0.0, "general-knowledge", true));
+        assert_eq!(decide("What is the capital of France?", Mode::Smart, true, Some(9.0)).reason, "general-knowledge");
+        assert_eq!(decide("Who is Ana?", Mode::Smart, true, None).reason, "contact");
+        assert_eq!(decide("what is Ana's email", Mode::Smart, true, None).reason, "source+contact");
     }
 
     #[test]

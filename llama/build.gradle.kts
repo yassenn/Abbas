@@ -30,11 +30,25 @@ android {
                 arguments += "-DLLAMA_OPENSSL=OFF"
                 arguments += "-DGGML_NATIVE=OFF"
                 arguments += "-DGGML_BACKEND_DL=ON"
-                // One CPU library per instruction set (baseline, dotprod, fp16, i8mm, SVE2, SME);
-                // the best one the phone supports is picked when the engine starts. A single
-                // baseline ARMv8 build left dotprod and i8mm unused on every recent phone.
+                // One CPU backend per instruction set (baseline, dotprod, fp16, i8mm, SVE2, SME).
+                // ggml loads the best one the phone supports, so old phones keep working and
+                // new ones use their faster instructions.
                 arguments += "-DGGML_CPU_ALL_VARIANTS=ON"
                 arguments += "-DGGML_LLAMAFILE=OFF"
+                // The OpenCL backend (Adreno GPUs) is built whenever the OpenCL files are present;
+                // -Pgpu=false leaves it out and -Pgpu=true insists on it. It is a separate
+                // library that ggml loads only when the phone has a usable libOpenCL.so, so the
+                // same APK still runs on the CPU elsewhere. -PopenclDir=<dir> must hold
+                // include/CL/*.h and lib/<abi>/libOpenCL.so (link-time only, never packaged).
+                val dir = file(project.findProperty("openclDir")?.toString() ?: "${rootDir}/third_party/opencl")
+                val gpuAsked = project.findProperty("gpu")?.toString()
+                require(gpuAsked != "true" || dir.resolve("include/CL/cl.h").isFile) { "OpenCL headers not found in $dir (pass -PopenclDir=<dir>)" }
+                if (gpuAsked != "false" && dir.resolve("include/CL/cl.h").isFile) {
+                    arguments += "-DGGML_OPENCL=ON"
+                    arguments += "-DGGML_OPENCL_USE_ADRENO_KERNELS=ON"
+                    arguments += "-DOpenCL_INCLUDE_DIR=${dir}/include"
+                    arguments += "-DOpenCL_LIBRARY=${dir}/lib/arm64-v8a/libOpenCL.so"
+                }
             }
         }
     }

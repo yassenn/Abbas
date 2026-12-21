@@ -12,7 +12,13 @@ object LlamaJni {
     external fun init(nativeLibDir: String)
 
     /** Load a GGUF model from the given file path. Returns 0 on success. */
-    external fun loadModel(modelPath: String): Int
+    external fun loadModel(modelPath: String, useGpu: Boolean): Int
+
+    /** True when this build has a GPU backend and the phone offers a GPU to it. */
+    external fun gpuAvailable(): Boolean
+
+    /** Name of the graphics chip the loaded model runs on, or "" on the CPU. */
+    external fun gpuInUse(): String
 
     /**
      * Create inference context. [nThreadsBatch] is used for prompt evaluation and

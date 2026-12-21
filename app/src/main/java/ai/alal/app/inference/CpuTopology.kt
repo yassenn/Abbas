@@ -45,7 +45,9 @@ object CpuTopology {
         val fast = known.count { it > slowest * 11 / 10 }
         // Two fast cores alone are slower than four mixed threads on most 6+2 chips, so
         // never go below 2, and top up to 4 only when the slow cluster is not much slower.
-        val closeClusters = slowest * 10 >= fastest * 8
+        // 75 %: Snapdragon 8 Elite has six 3.5 GHz and two 4.5 GHz cores (79 %); on a Galaxy S25,
+        // 4 threads write twice as fast as the 2 prime cores alone.
+        val closeClusters = slowest * 100 >= fastest * 75
         // No efficiency cores at all (Snapdragon 8 Elite: 6 cores at 3.5 GHz + 2 at 4.5 GHz).
         // Efficiency cores top out near 2.4 GHz, so a "slow" cluster at 3 GHz or more is made
         // of big cores. Measured on a Galaxy S25 with a 2B model: 2 threads 12.7 tokens/s,

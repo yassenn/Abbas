@@ -22,7 +22,7 @@ private const val IDLE_RELEASE_MS = 60_000L
  * Wraps sherpa-onnx OfflineTts. Loaded lazily on first speak (never at app start) on a background thread,
  * and released after [IDLE_RELEASE_MS] idle so the voice model does not hold RAM the LLM needs.
  */
-class NeuralTtsEngine {
+class NeuralTtsEngine(private val llmOnGpu: () -> Boolean = { false }) {
     companion object {
         /** Set by the on-device speed benchmark to try other thread counts; null in normal use. */
         @Volatile var threadOverride: Int? = null
@@ -35,8 +35,17 @@ class NeuralTtsEngine {
     private val idleScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
     @Volatile private var idleJob: kotlinx.coroutines.Job? = null
 
+    /** While held (a voice conversation is open) the voice stays loaded between replies. */
+    @Volatile private var held = false
+
+    fun hold(on: Boolean) {
+        held = on
+        touch()
+    }
+
     private fun touch() {
         idleJob?.cancel()
+        if (held) return
         idleJob = idleScope.launch(Dispatchers.Default) { kotlinx.coroutines.delay(IDLE_RELEASE_MS); release() }
     }
     private var tts: OfflineTts? = null
@@ -92,9 +101,12 @@ class NeuralTtsEngine {
         // the fast cores. Piper is faster than real time on two threads; Kokoro needs more.
         val cores = Runtime.getRuntime().availableProcessors()
         // Measured on a Galaxy S25: Piper, Kitten and Matcha are far faster than real time on
-        // two threads; Kokoro and Supertonic use four.
+        // two threads; Kokoro and Supertonic use four, or more when the language model runs on
+        // the graphics chip and leaves the processor free for the voice.
         val light = pack.engine == NeuralEngineType.PIPER || pack.engine == NeuralEngineType.MATCHA
-        val threads = (threadOverride ?: if (light) 2 else 4).coerceAtMost(cores).coerceAtLeast(1)
+        val heavyThreads = if (llmOnGpu()) cores - 2 else 4
+        val threads = (threadOverride ?: if (light) 2 else heavyThreads).coerceAtMost(cores).coerceAtLeast(1)
+        if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "voice engine threads=$threads")
         val f = NeuralPackFiles.discover(dir, pack.engine)
         val model = when (pack.engine) {
             NeuralEngineType.KOKORO -> {
