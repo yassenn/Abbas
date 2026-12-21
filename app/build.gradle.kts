@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -22,7 +24,7 @@ val rustHostLib = rustCrateDir.resolve(
 // Release signing. Set alal.storeFile / alal.storePassword / alal.keyAlias / alal.keyPassword in
 // local.properties (git-ignored) to sign with a real key. Without them the release build is
 // signed with this machine's debug key, which only installs over builds signed with that key.
-val localProps = java.util.Properties().apply {
+val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 fun signProp(name: String): String? = localProps.getProperty(name) ?: project.findProperty(name)?.toString()
