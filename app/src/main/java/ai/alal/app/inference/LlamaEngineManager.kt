@@ -258,7 +258,7 @@ class LlamaEngineManager(private val context: Context) {
     @Volatile var contextOverride: Int = 0
 
     private fun effectiveContext(model: ModelConfig): Int =
-        ai.alal.app.data.ContextWindow.effective(contextOverride, model.contextSize, model.trainedContext)
+        ai.alal.app.data.ContextWindow.effective(contextOverride, model.contextSize, model.trainedContext, totalRamBytes)
 
     /** n_ctx of the loaded model, or 4096 when none is loaded. */
     fun activeContext(): Int = _currentModel.value?.let { effectiveContext(it) } ?: 4096
@@ -360,10 +360,20 @@ class LlamaEngineManager(private val context: Context) {
             onProgress(1f, "Loading model into memory...")
             try {
                 llamaEngine?.loadModel(ggufFile.absolutePath)
+                // Threads follow the phone's fast cores instead of a flat "half the cores".
+                val threads = CpuTopology.detect()
                 llamaEngine?.createContext(
                     nCtx = nCtx,
-                    nThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(2),
-                    nBatch = 512
+                    nThreads = threads.generation,
+                    // Batch size makes no measurable difference to prompt speed (64..1024 within
+                    // 2 % on the host benchmark); 256 halves the scratch memory and lets Stop
+                    // take effect twice as often while a long prompt is being read.
+                    nBatch = 256,
+                    nThreadsBatch = threads.batch
+                )
+                if (BuildConfig.DEBUG) android.util.Log.i(
+                    "Llama",
+                    "Threads: generation=${threads.generation} batch=${threads.batch} fastCores=${threads.performanceCores}"
                 )
                 engineReady = true
                 _currentModel.value = model
@@ -490,6 +500,32 @@ class LlamaEngineManager(private val context: Context) {
     fun stopGeneration() {
         llamaEngine?.stopGeneration()
     }
+
+    /**
+     * Reads [systemPrompt] into the model's cache ahead of the first question, so that
+     * question only waits for its own words to be read. Skipped when the engine is busy:
+     * a real turn always goes first. Safe to call often (an already cached prompt costs
+     * a few milliseconds).
+     */
+    suspend fun warmUp(systemPrompt: String, enableThinking: Boolean) {
+        if (systemPrompt.isBlank()) return
+        withContext(inferenceDispatcher) {
+            if (!inferenceLock.tryLock()) return@withContext
+            try {
+                val engine = llamaEngine?.takeIf { engineReady } ?: return@withContext
+                engine.prefill(listOf("system" to systemPrompt, "user" to "Hi"), enableThinking)
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (BuildConfig.DEBUG) android.util.Log.w("Llama", "Warm-up skipped: ${t.javaClass.simpleName}")
+            } finally {
+                inferenceLock.unlock()
+            }
+        }
+    }
+
+    /** Token counts and timings of the last prompt (no content), or null before the first one. */
+    val lastSubmitStats: LlamaEngine.SubmitStats?
+        get() = llamaEngine?.lastSubmitStats
 
     // ── Cleanup ────────────────────────────────────────────────────
 

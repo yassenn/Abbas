@@ -2,6 +2,7 @@
 
 package ai.alal.app.ui
 
+import ai.alal.app.ui.theme.warning
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.alal.app.data.ModelConfig
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.ChatViewModel
 import ai.alal.app.viewmodel.ModelDownloadState
 
@@ -61,7 +61,7 @@ fun AiHubScreen(
         val gb = String.format("%.1f", blocked.estimatedRamBytes / (1024 * 1024 * 1024.0))
         AlertDialog(
             onDismissRequest = { ramBlockedModel = null },
-            icon = { Icon(Icons.Outlined.Memory, contentDescription = null, tint = Color(0xFFB26A00)) },
+            icon = { Icon(Icons.Outlined.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.warning) },
             title = { Text("Device can't run this model") },
             text = {
                 Text(
@@ -72,7 +72,7 @@ fun AiHubScreen(
             },
             confirmButton = {
                 TextButton(onClick = { ramBlockedModel = null }) {
-                    Text("OK", color = AlalBlue, fontWeight = FontWeight.SemiBold)
+                    Text("OK", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             }
         )
@@ -167,7 +167,7 @@ fun AiHubScreen(
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = AlalBlue,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 12.dp, bottom = 2.dp)
                     )
                 }
@@ -195,7 +195,7 @@ fun AiHubScreen(
                     "Gated models (e.g. newer Qwen / Gemma / Llama releases) need a " +
                         "Hugging Face read token. Accept the license on the model page first.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -204,19 +204,19 @@ fun AiHubScreen(
                 item {
                     OutlinedButton(
                         onClick = { showClearOrphans = true },
-                        border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(
                             Icons.Outlined.DeleteSweep,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
-                            tint = Color.Gray
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "Clear unused models (${orphaned.count} • ${orphaned.megabytes} MB)",
-                            color = Color.Gray
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -226,10 +226,10 @@ fun AiHubScreen(
                 item {
                     OutlinedButton(
                         onClick = { viewModel.cancelAllDownloads() },
-                        border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Cancel all downloads ($activeDownloads)", color = Color.Gray)
+                        Text("Cancel all downloads ($activeDownloads)", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -240,9 +240,9 @@ fun AiHubScreen(
                     onClick = onOpenChat,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Outlined.Chat, contentDescription = null, modifier = Modifier.size(18.dp), tint = AlalBlue)
+                    Icon(Icons.Outlined.Chat, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text("Go to Chat to load a model", color = AlalBlue, fontWeight = FontWeight.SemiBold)
+                    Text("Go to Chat to load a model", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -255,11 +255,11 @@ private fun LegacyImportCard(modelNames: List<String>, totalMb: Long, onImport: 
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, AlalBlue.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Inventory2, contentDescription = null, tint = AlalBlue, modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.Inventory2, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text(
                 "Models found from Abbas",
@@ -273,12 +273,12 @@ private fun LegacyImportCard(modelNames: List<String>, totalMb: Long, onImport: 
                 "without downloading again. Needs that much free storage; you can " +
                 "uninstall Abbas afterwards to get the space back.",
             style = MaterialTheme.typography.bodySmall,
-            color = Color.Gray
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(10.dp))
         Button(
             onClick = onImport,
-            colors = ButtonDefaults.buttonColors(containerColor = AlalBlue),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(if (modelNames.size == 1) "Import model" else "Import ${modelNames.size} models")
@@ -292,11 +292,11 @@ private fun LegacyOutdatedCard() {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFFB26A00).copy(alpha = 0.08f))
+            .background(MaterialTheme.colorScheme.warning.copy(alpha = 0.08f))
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Info, contentDescription = null, tint = Color(0xFFB26A00), modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.warning, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text(
                 "Update Abbas to bring its models over",
@@ -310,7 +310,7 @@ private fun LegacyOutdatedCard() {
                 "Abbas to the latest version, then come back here to import them. " +
                 "You can also import a .gguf file with the button at the top.",
             style = MaterialTheme.typography.bodySmall,
-            color = Color.Gray
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -321,11 +321,11 @@ private fun HubHeader(downloadedCount: Int, totalCount: Int) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(AlalBlue.copy(alpha = 0.06f))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.06f))
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.CloudDownload, contentDescription = null, tint = AlalBlue, modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.CloudDownload, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text(
                 "Download models here",
@@ -338,13 +338,13 @@ private fun HubHeader(downloadedCount: Int, totalCount: Int) {
             "Weights are stored on device. Downloading never starts the engine — " +
                 "open the Chat tab (or the button below) to load a downloaded model.",
             style = MaterialTheme.typography.bodySmall,
-            color = Color.Gray
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
         Text(
             "$downloadedCount of $totalCount models on device",
             style = MaterialTheme.typography.labelMedium,
-            color = AlalBlue,
+            color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Medium
         )
     }
@@ -375,12 +375,12 @@ private fun AiHubModelCard(
             .clickable(enabled = !isCapable) { onBlocked() },
         colors = CardDefaults.cardColors(
             containerColor = if (isCapable) MaterialTheme.colorScheme.surface
-            else Color.Gray.copy(alpha = 0.12f)
+            else MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
         ),
         shape = RoundedCornerShape(12.dp),
         border = when {
-            isActive -> BorderStroke(1.dp, AlalBlue)
-            isDownloaded -> BorderStroke(1.dp, AlalBlue.copy(alpha = 0.25f))
+            isActive -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+            isDownloaded -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
             else -> null
         }
     ) {
@@ -397,18 +397,18 @@ private fun AiHubModelCard(
                     Text(
                         "~$sizeGb GB RAM",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     model.note?.let {
                         Spacer(Modifier.height(2.dp))
-                        Text(it, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     model.strengths?.takeIf { it.isNotEmpty() }?.let { tags ->
                         Spacer(Modifier.height(2.dp))
                         Text(
                             tags.mapNotNull { t -> STRENGTH_FILTERS.firstOrNull { it.first == t }?.second }.joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall,
-                            color = AlalBlue
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                     if (!isCapable) {
@@ -417,14 +417,14 @@ private fun AiHubModelCard(
                             Icon(
                                 Icons.Outlined.WarningAmber,
                                 contentDescription = null,
-                                tint = Color(0xFFB26A00),
+                                tint = MaterialTheme.colorScheme.warning,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 tooBigReason ?: "Insufficient RAM on this device",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFB26A00)
+                                color = MaterialTheme.colorScheme.warning
                             )
                         }
                     }
@@ -433,7 +433,7 @@ private fun AiHubModelCard(
                         Text(
                             "Loaded in engine",
                             style = MaterialTheme.typography.labelSmall,
-                            color = AlalBlue,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -447,7 +447,7 @@ private fun AiHubModelCard(
                             Icon(
                                 Icons.Default.Close,
                                 contentDescription = "Cancel download",
-                                tint = Color.Gray
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -456,7 +456,7 @@ private fun AiHubModelCard(
                             Icon(
                                 Icons.Default.CheckCircle,
                                 contentDescription = "Downloaded",
-                                tint = AlalBlue,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(Modifier.width(4.dp))
@@ -464,7 +464,7 @@ private fun AiHubModelCard(
                                 Icon(
                                     Icons.Outlined.DeleteOutline,
                                     contentDescription = "Delete weights",
-                                    tint = Color.Gray
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -474,8 +474,8 @@ private fun AiHubModelCard(
                             onClick = onDownload,
                             enabled = isCapable,
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = AlalBlue.copy(alpha = 0.12f),
-                                contentColor = AlalBlue
+                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                contentColor = MaterialTheme.colorScheme.primary
                             )
                         ) {
                             Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -491,8 +491,8 @@ private fun AiHubModelCard(
                 LinearProgressIndicator(
                     progress = downloadState.progress.coerceIn(0f, 1f),
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                    color = AlalBlue,
-                    trackColor = AlalBlue.copy(alpha = 0.1f)
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(
@@ -502,7 +502,7 @@ private fun AiHubModelCard(
                     Text(
                         downloadState.status,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.Gray,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -510,7 +510,7 @@ private fun AiHubModelCard(
                     Text(
                         "${(downloadState.progress.coerceIn(0f, 1f) * 100).toInt()}%",
                         style = MaterialTheme.typography.bodySmall,
-                        color = AlalBlue,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -541,14 +541,14 @@ internal fun ModelUpdatesRow(viewModel: ai.alal.app.viewmodel.ChatViewModel) {
             Text("Keep model list updated", style = MaterialTheme.typography.bodyMedium)
             Text(
                 "Weekly on Wi-Fi · list v${ai.alal.app.inference.ModelCatalog.version} · signed and verified",
-                style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         TextButton(onClick = { viewModel.checkModelUpdates() }) { Text("Check now") }
         Switch(
             checked = auto,
             onCheckedChange = { auto = it; ai.alal.app.inference.ModelCatalog.setAutoUpdate(context, it) },
-            colors = SwitchDefaults.colors(checkedTrackColor = AlalBlue)
+            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
         )
     }
 }

@@ -3,35 +3,10 @@ package ai.alal.app.ui.theme
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-
-private val DarkColorScheme = darkColorScheme(
-    primary = AlalBlue,
-    secondary = AlalSecondary,
-    background = AlalBackgroundDark,
-    surface = BotBubbleDark,
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onBackground = Color.White,
-    onSurface = Color.White
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = AlalBlue,
-    secondary = AlalSecondary,
-    background = AlalBackgroundLight,
-    surface = BotBubbleLight,
-    onPrimary = Color.White,
-    onSecondary = Color.Black,
-    onBackground = Color.Black,
-    onSurface = Color.Black
-)
 
 @Composable
 fun GemmaAndroidAppTheme(
@@ -39,7 +14,7 @@ fun GemmaAndroidAppTheme(
     dynamicColor: Boolean = false, // Alal theme should be consistent
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val colorScheme = if (darkTheme) AlalDarkColors else AlalLightColors
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -51,6 +26,8 @@ fun GemmaAndroidAppTheme(
 
     MaterialTheme(
         colorScheme = colorScheme,
+        typography = AlalTypography,
+        shapes = AlalShapes,
         content = content
     )
 }

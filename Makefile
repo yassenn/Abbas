@@ -19,11 +19,12 @@ device-audit:
 voice-hashes:
 	grep -o 'https://[^"]*\.tar\.bz2' app/src/main/java/ai/alal/app/voice/neural/VoicePack.kt | sort -u | xargs python3 scripts/remote-sha256.py
 
-SHERPA_VERSION ?= 1.12.21
+SHERPA_VERSION ?= 1.13.8
 SHERPA_AAR ?= app/libs/sherpa-onnx-static-link-onnxruntime-$(SHERPA_VERSION).aar
-SHERPA_URL ?= https://huggingface.co/csukuangfj/sherpa-onnx-libs/resolve/main/android/aar/$(SHERPA_VERSION)/sherpa-onnx-static-link-onnxruntime-$(SHERPA_VERSION).aar
-# Pinned (28713506 bytes). Set empty (SHERPA_SHA256=) to download and print the hash only.
-SHERPA_SHA256 ?= 6d1bf9a2ede218d9f33115f494058b83ae5c2af8a8275e64353c3de8c83a2603
+SHERPA_URL ?= https://github.com/k2-fsa/sherpa-onnx/releases/download/v$(SHERPA_VERSION)/sherpa-onnx-static-link-onnxruntime-$(SHERPA_VERSION).aar
+# Pinned (38691998 bytes). 1.13.8 is the last release with the built-in espeak-ng phonemizer:
+# 2.0 removed it, and every Piper, Kokoro, Kitten and Matcha pack stops speaking there. Set empty (SHERPA_SHA256=) to download and print the hash only.
+SHERPA_SHA256 ?= b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471
 
 vendor-sherpa:
 	python3 scripts/fetch-verified.py $(SHERPA_URL) $(SHERPA_AAR) $(SHERPA_SHA256)

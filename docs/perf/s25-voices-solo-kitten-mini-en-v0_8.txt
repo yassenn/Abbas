@@ -1,0 +1,17 @@
+label=solo-kitten-mini-en-v0_8
+device=SM-S931B
+app_version=1.7.14-cpu
+battery_temp_c=35.7
+voice_packs=kitten-mini-en-v0_8
+stt_pack=streaming-zipformer-en-20M
+tts_threads=app default
+tts_load_ms=610
+tts_voices=8
+tts_first_sentence_ms=1845
+tts_audio_ms=2928
+tts_realtime_factor=0.63
+tts_first_clause_ms=1343
+stt_load_ms=165
+stt_decode_ms=50
+stt_realtime_factor=0.02
+stt_end_of_turn_wait_ms=1000

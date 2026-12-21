@@ -2,7 +2,7 @@ package ai.alal.app.voice
 
 /**
  * Pure-Kotlin text preparation for read-aloud. No Android imports so it can be unit tested.
- * Strips everything that sounds wrong when spoken (markdown, code, <think> blocks, URLs)
+ * Strips everything that sounds wrong when spoken (markdown, code, <think> blocks, URLs, emoji)
  * and splits the result into chunks under the TTS engine's input limit.
  */
 object SpeechText {
@@ -23,20 +23,36 @@ object SpeechText {
     private val QUOTE = Regex("(?m)^\\s*>+\\s?")
     private val EMPHASIS = Regex("\\*+|~~|__")
     private val HORIZONTAL_SPACE = Regex("[ \\t]+")
+    private val SPACE_BEFORE_MARK = Regex("[ \\t]+([.,!?;:])")
     private val BLANK_LINES = Regex("\\n\\s*\\n+")
+    private val HTML_TAG = Regex("</?[a-zA-Z][^<>\\n]{0,80}>")
+    private val CITATION = Regex("\\[\\d{1,3}(?:\\s*[,–-]\\s*\\d{1,3})*]")
+    private val LATEX = Regex("\\$\\$.*?\\$\\$", RegexOption.DOT_MATCHES_ALL)
+    // Pictographs, dingbats, flags, arrows-as-emoji, skin tones, joiners and variation selectors.
+    private val EMOJI = Regex(
+        "[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{2190}-\\x{21FF}\\x{2300}-\\x{23FF}" +
+            "\\x{25A0}-\\x{25FF}\\x{FE00}-\\x{FE0F}\\x{200D}\\x{20E3}\\x{E0020}-\\x{E007F}\\x{2022}\\x{25CF}]"
+    )
     private val SENTENCE_BOUNDARY = Regex("(?<=[.!?…。！？])\\s+|\\n+")
 
-    /** Removes markdown, code, <think> blocks and URLs; returns plain speakable text. */
-    fun clean(input: String): String {
+    /**
+     * Removes markdown, code, <think> blocks, URLs, HTML tags, citation marks and emoji; returns
+     * plain speakable text. [keepParagraphs] keeps one blank line between paragraphs.
+     */
+    fun clean(input: String, keepParagraphs: Boolean = false): String {
         var t = input
         t = THINK_CLOSED.replace(t, " ")
         t = THINK_OPEN.replace(t, " ")
         t = FENCE_CLOSED.replace(t, " ")
         t = FENCE_OPEN.replace(t, " ")
+        t = LATEX.replace(t, " ")
         t = IMAGE.replace(t, " ")
         t = LINK.replace(t, "$1")
         t = URL.replace(t, " ")
         t = INLINE_CODE.replace(t, "$1")
+        t = HTML_TAG.replace(t, " ")
+        t = CITATION.replace(t, "")
+        t = EMOJI.replace(t, " ")
         t = TABLE_SEPARATOR.replace(t, " ")
         t = RULE.replace(t, " ")
         t = HEADING.replace(t, "")
@@ -45,8 +61,9 @@ object SpeechText {
         t = EMPHASIS.replace(t, "")
         t = t.replace('|', ' ')
         t = HORIZONTAL_SPACE.replace(t, " ")
+        t = SPACE_BEFORE_MARK.replace(t, "$1")
         t = t.lines().joinToString("\n") { it.trim() }
-        t = BLANK_LINES.replace(t, "\n")
+        t = BLANK_LINES.replace(t, if (keepParagraphs) "\n\n" else "\n")
         return t.trim()
     }
 

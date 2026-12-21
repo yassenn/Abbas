@@ -29,6 +29,31 @@ class LlamaEngine(private val context: Context) {
      * @param start the opening marker (may be absent from the stream if pre-opened)
      * @param ends every marker that closes the reasoning section
      */
+    /**
+     * What the last prompt submission cost. Numbers only (no prompt content), so it is
+     * safe to log and to show.
+     *
+     * @param promptTokens tokens in the rendered prompt
+     * @param reusedTokens tokens that were still in the KV cache from the previous turn
+     * @param evaluatedTokens tokens the model had to read for this turn
+     * @param droppedTurns oldest turns dropped to fit the context window
+     * @param renderMs chat-template rendering + tokenization
+     * @param prefillMs prompt evaluation
+     */
+    data class SubmitStats(
+        val promptTokens: Int,
+        val reusedTokens: Int,
+        val evaluatedTokens: Int,
+        val droppedTurns: Int,
+        val renderMs: Int,
+        val prefillMs: Int
+    )
+
+    /** Stats of the most recent [chat] prompt, or null before the first one. */
+    @Volatile
+    var lastSubmitStats: SubmitStats? = null
+        private set
+
     data class ThinkingTags(
         val supported: Boolean,
         val start: String,
@@ -116,11 +141,12 @@ class LlamaEngine(private val context: Context) {
      */
     fun createContext(nCtx: Int = DEFAULT_CONTEXT_SIZE,
                       nThreads: Int = DEFAULT_THREADS,
-                      nBatch: Int = DEFAULT_BATCH) {
+                      nBatch: Int = DEFAULT_BATCH,
+                      nThreadsBatch: Int = nThreads) {
         check(modelLoaded) { "No model loaded" }
 
-        Log.i(TAG, "Creating context: nCtx=$nCtx, threads=$nThreads")
-        val result = LlamaJni.createContext(nCtx, nThreads, nBatch)
+        Log.i(TAG, "Creating context: nCtx=$nCtx, threads=$nThreads, batchThreads=$nThreadsBatch")
+        val result = LlamaJni.createContext(nCtx, nThreads, nThreadsBatch, nBatch)
         if (result != 0) {
             throw RuntimeException("Failed to create context (error code $result)")
         }
@@ -150,25 +176,18 @@ class LlamaEngine(private val context: Context) {
     ): Flow<String> = flow {
         check(contextCreated) { "No context created" }
 
-        // Build JSON for JNI
-        val jsonArray = JSONArray()
-        for ((role, content) in messages) {
-            jsonArray.put(JSONObject().apply {
-                put("role", role)
-                put("content", content)
-            })
-        }
-        val jsonStr = JSONObject().apply {
-            put("messages", jsonArray)
-        }.toString()
+        val jsonStr = messagesJson(messages)
 
         Log.d(TAG, "Submitting ${messages.size} messages, maxTokens=$maxTokens, thinking=$enableThinking")
         val result = LlamaJni.submitMessages(jsonStr, maxTokens, enableThinking)
+        lastSubmitStats = LlamaJni.lastSubmitStats()?.takeIf { it.size >= 6 }?.let {
+            SubmitStats(it[0], it[1], it[2], it[3], it[4], it[5])
+        }
         if (result != 0) {
             throw RuntimeException(
                 when (result) {
                     3 -> "This message is too long for the model's context window. Shorten it or pick a larger context size."
-                    4 -> "This model's chat template rejected the conversation. Start a new chat or try another model."
+                    4 -> "This model's chat template could not format the conversation. Start a new chat or try another model."
                     else -> "Failed to submit messages (error code $result)"
                 }
             )
@@ -180,7 +199,13 @@ class LlamaEngine(private val context: Context) {
         val pending = java.io.ByteArrayOutputStream()
         while (true) {
             val tokenBytes = LlamaJni.nextToken() ?: break
-            if (tokenBytes.isNotEmpty()) pending.write(tokenBytes, 0, tokenBytes.size)
+            if (tokenBytes.isEmpty()) continue
+            // Common case: nothing carried over and the piece is whole characters.
+            if (pending.size() == 0 && longestValidUtf8Prefix(tokenBytes) == tokenBytes.size) {
+                emit(String(tokenBytes, Charsets.UTF_8))
+                continue
+            }
+            pending.write(tokenBytes, 0, tokenBytes.size)
 
             val buffered = pending.toByteArray()
             val validLen = longestValidUtf8Prefix(buffered)
@@ -197,6 +222,27 @@ class LlamaEngine(private val context: Context) {
             emit(String(pending.toByteArray(), Charsets.UTF_8))
         }
         Log.d(TAG, "Generation complete")
+    }
+
+    /**
+     * Evaluate [messages] into the model's cache without generating anything. The next
+     * [chat] that starts with the same turns only has to read what is new. Returns false
+     * when the prompt could not be evaluated (nothing is thrown: warming is optional).
+     */
+    fun prefill(messages: List<Pair<String, String>>, enableThinking: Boolean): Boolean {
+        if (!contextCreated) return false
+        return LlamaJni.submitMessages(messagesJson(messages), 1, enableThinking) == 0
+    }
+
+    private fun messagesJson(messages: List<Pair<String, String>>): String {
+        val jsonArray = JSONArray()
+        for ((role, content) in messages) {
+            jsonArray.put(JSONObject().apply {
+                put("role", role)
+                put("content", content)
+            })
+        }
+        return JSONObject().apply { put("messages", jsonArray) }.toString()
     }
 
     /**

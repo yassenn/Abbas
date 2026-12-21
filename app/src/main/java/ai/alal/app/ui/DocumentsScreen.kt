@@ -17,7 +17,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.alal.app.data.DocumentWithChunkCount
-import ai.alal.app.ui.theme.AlalBlue
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -41,7 +40,7 @@ fun DocumentsScreen(
                 Icon(
                     Icons.Outlined.Description,
                     contentDescription = null,
-                    tint = Color.Gray.copy(alpha = 0.5f),
+                    tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                     modifier = Modifier.size(64.dp)
                 )
                 Spacer(Modifier.height(16.dp))
@@ -54,7 +53,7 @@ fun DocumentsScreen(
                 Text(
                     "Attach a PDF, .docx or text file from the chat composer (+ → Attach file) to add it here.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
             }
@@ -66,7 +65,7 @@ fun DocumentsScreen(
         Text(
             "${documents.size} document${if (documents.size == 1) "" else "s"} in the knowledge base",
             style = MaterialTheme.typography.labelMedium,
-            color = Color.Gray,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 12.dp)
         )
         LazyColumn(
@@ -95,7 +94,7 @@ private fun DocumentRow(doc: DocumentWithChunkCount, onDelete: () -> Unit) {
             Icon(
                 Icons.Outlined.Description,
                 contentDescription = null,
-                tint = AlalBlue,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(28.dp)
             )
             Spacer(Modifier.width(12.dp))
@@ -113,14 +112,14 @@ private fun DocumentRow(doc: DocumentWithChunkCount, onDelete: () -> Unit) {
                     Icon(
                         Icons.Outlined.Chat,
                         contentDescription = null,
-                        tint = AlalBlue.copy(alpha = 0.8f),
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
                         modifier = Modifier.size(12.dp)
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         doc.sessionTitle ?: "No chat",
                         style = MaterialTheme.typography.labelSmall,
-                        color = AlalBlue.copy(alpha = 0.9f),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -129,14 +128,14 @@ private fun DocumentRow(doc: DocumentWithChunkCount, onDelete: () -> Unit) {
                 Text(
                     "${doc.chunkCount} chunk${if (doc.chunkCount == 1) "" else "s"} · ${formatDate(doc.addedAt)}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             IconButton(onClick = onDelete) {
                 Icon(
                     Icons.Outlined.DeleteOutline,
                     contentDescription = "Remove document",
-                    tint = Color.Gray.copy(alpha = 0.7f)
+                    tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
                 )
             }
         }

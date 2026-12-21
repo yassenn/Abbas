@@ -10,7 +10,6 @@ import ai.alal.app.data.SummaryOptions
 import ai.alal.app.data.SummaryPromptEntity
 import ai.alal.app.ui.SummaryInstructionsCard
 import ai.alal.app.ui.SummarySettingsCard
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.PersonalViewModel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -97,17 +96,17 @@ internal fun SummariesSettingsPage(vm: PersonalViewModel, onBack: () -> Unit) {
                     Text("Background summaries", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         if (sources.background) "Next run: ${nextRun(sources.lastRunAt, o.scheduleHours)}" else "Off — summaries only run when you tap Run summary now",
-                        style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(checked = sources.background, onCheckedChange = vm::setBackground, colors = SwitchDefaults.colors(checkedTrackColor = AlalBlue))
+                Switch(checked = sources.background, onCheckedChange = vm::setBackground, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary))
             }
             Chips("Every", listOf("1", "2", "4", "8", "12", "24"), o.scheduleHours.toString(), { "$it h" }) { v ->
                 vm.updateSummaryOptions { it.copy(scheduleHours = v.toInt()) }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Only while charging", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = o.requireCharging, onCheckedChange = { c -> vm.updateSummaryOptions { it.copy(requireCharging = c) } }, colors = SwitchDefaults.colors(checkedTrackColor = AlalBlue))
+                Switch(checked = o.requireCharging, onCheckedChange = { c -> vm.updateSummaryOptions { it.copy(requireCharging = c) } }, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary))
             }
         }
 
@@ -128,7 +127,7 @@ internal fun SummariesSettingsPage(vm: PersonalViewModel, onBack: () -> Unit) {
                     )
                 }
             }
-            Text("Unselected sources stay available to chat but are left out of summaries. Turn collection on in Phone data.", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            Text("Unselected sources stay available to chat but are left out of summaries. Turn collection on in Phone data.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         SettingsSection("Style") {
@@ -139,22 +138,22 @@ internal fun SummariesSettingsPage(vm: PersonalViewModel, onBack: () -> Unit) {
             Chips("Length", listOf("BRIEF", "STANDARD", "DETAILED"), o.length, { cap(it) }) { v -> vm.updateSummaryOptions { it.copy(length = v) } }
             Chips("Group by", listOf("IMPORTANCE", "PERSON", "SOURCE", "TIME"), o.grouping, { cap(it) }) { v -> vm.updateSummaryOptions { it.copy(grouping = v) } }
             Chips("Tone", listOf("NEUTRAL", "CASUAL", "PROFESSIONAL", "KEYWORDS"), o.tone, { cap(it) }) { v -> vm.updateSummaryOptions { it.copy(tone = v) } }
-            Text("Example: ${styleExample(o)}", style = MaterialTheme.typography.bodySmall, color = AlalBlue)
+            Text("Example: ${styleExample(o)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             SummaryInstructionsCard(vm, sources)
             SummarySettingsCard(vm, sources)
         }
 
         SettingsSection("Prompts") {
             if (presets.isEmpty()) {
-                Text("No saved prompts yet.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Text("No saved prompts yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             presets.forEach { p -> PromptRow(p, vm::renamePromptPreset, vm::deletePromptPreset) }
             OutlinedButton(onClick = { adding = true }) { Text("Add prompt") }
-            Text("Prompts are listed in the order they were saved; reordering is not supported yet.", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            Text("Prompts are listed in the order they were saved; reordering is not supported yet.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         SettingsSection("Actions") {
-            Button(onClick = vm::summarizeNow, enabled = progress == null, colors = ButtonDefaults.buttonColors(containerColor = AlalBlue)) {
+            Button(onClick = vm::summarizeNow, enabled = progress == null, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
                 Text(progress ?: "Run summary now")
             }
             OutlinedButton(onClick = { confirmReset = true }) { Text("Reset to defaults", color = MaterialTheme.colorScheme.error) }
@@ -165,7 +164,7 @@ internal fun SummariesSettingsPage(vm: PersonalViewModel, onBack: () -> Unit) {
 @Composable
 private fun Chips(label: String, values: List<String>, selected: String, name: (String) -> String, onPick: (String) -> Unit) {
     Column {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = Color.Gray)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             values.forEach { v -> FilterChip(selected = v == selected, onClick = { onPick(v) }, label = { Text(name(v)) }) }
         }

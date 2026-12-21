@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.net.Uri
@@ -101,6 +102,20 @@ class ChatViewModel(
 
     fun toggleWebSearch() {
         _isWebSearchEnabled.value = !_isWebSearchEnabled.value
+    }
+
+    // Agent memory in chat: recalled as background unless switched off for a chat.
+    private val memoryPrefs = ai.alal.app.agent.MemoryPrefs(context)
+    private val _chatsWithoutMemory = MutableStateFlow(memoryPrefs.chatsWithoutMemory)
+    val chatsWithoutMemory: StateFlow<Set<String>> = _chatsWithoutMemory.asStateFlow()
+
+    /** Switches memory on or off for the current chat (a new chat gets its session first). */
+    fun toggleMemory() {
+        val id = ensureSession()
+        val off = _chatsWithoutMemory.value
+        val next = if (id in off) off - id else off + id
+        _chatsWithoutMemory.value = next
+        viewModelScope.launch(Dispatchers.IO) { memoryPrefs.chatsWithoutMemory = next }
     }
 
     // User-tunable sampling parameters (temperature, top_p, penalties, seed, max_tokens).
@@ -157,6 +172,7 @@ class ChatViewModel(
             .putStringSet("sys_style_ids", settings.styleIds.toSet())
             .putStringSet("sys_option_ids", settings.optionIds.toSet())
             .apply()
+        warmUpSystemPrompt()
     }
 
     fun resetSystemPromptSettings() = updateSystemPromptSettings(SystemPromptSettings())
@@ -555,6 +571,7 @@ class ChatViewModel(
             if (result.isSuccess) {
                 prefs.edit().putString("last_model_id", model.id).apply()
                 _uiState.value = ChatUiState.Ready
+                warmUpSystemPrompt()
             } else {
                 val exception = result.exceptionOrNull()
                 when (exception) {
@@ -865,6 +882,7 @@ class ChatViewModel(
 
         // RAG + inference on background thread — never touches Main
         viewModelScope.launch(Dispatchers.Default + exceptionHandler) {
+            val trace = ai.alal.app.perf.PerfTrace()
             // Follow-ups like "and tomorrow?" are searched together with the previous question.
             val searchQuery = retrievalQuery(text)
             // Questions about the user's own phone data never go to the web, so personal
@@ -896,6 +914,7 @@ class ChatViewModel(
                 }
             }
 
+            trace.mark("web")
             val ctxSize = llmEngineManager.activeContext()
             val contextChunks = knowledgeRepository.search(
                 searchQuery, topK = if (ctxSize >= 8192) 6 else 4, sessionId = sessionId
@@ -906,8 +925,8 @@ class ChatViewModel(
                 ""
             }
 
-            val currentDate = java.time.LocalDate.now()
-                .format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy"))
+            trace.mark("documents")
+            val currentDate = currentDateLine()
 
             val ctxMode = if (personalSettings.chatAutoContextEnabled) {
                 ContextPolicy.Mode.fromName(personalSettings.contextMode)
@@ -932,9 +951,10 @@ class ChatViewModel(
             }
             val actionInstructions =
                 if (PhoneActionParser.looksLikeActionRequest(text)) PhoneActionParser.instructions(personalSettings.writeCapabilities()) else ""
+            trace.mark("phone_data")
 
             val finalContext = buildString {
-                appendLine("Current Date: $currentDate")
+                appendLine(currentDate)
                 if (webContext.isNotBlank()) {
                     appendLine()
                     appendLine(
@@ -987,7 +1007,7 @@ class ChatViewModel(
             // Stop (or a chat switch) during retrieval removed the placeholder: do not start
             // generating an answer the user already cancelled.
             if (_generatingMessage.value?.id != botMessageId) return@launch
-            generateInternal(text, sessionId, botMessageId, finalContext)
+            generateInternal(text, sessionId, botMessageId, finalContext, trace)
         }
     }
 
@@ -1275,7 +1295,56 @@ class ChatViewModel(
         _generatingMessage.update { m -> if (m != null && m.id == id) change(m) else m }
     }
 
-    private fun generateInternal(query: String, sessionId: String, botMessageId: String? = null, context: String = "") {
+    /** Longer answers repaint less often: each repaint re-lays-out the growing last block. */
+    private fun uiIntervalMs(chars: Int): Long = when {
+        chars < 600 -> 50L
+        chars < 2_000 -> 80L
+        chars < 6_000 -> 120L
+        else -> 200L
+    }
+
+    private fun currentDateLine(): String = "Current Date: " + java.time.LocalDate.now()
+        .format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy"))
+
+    /** The system turn: persona and rules, then the tool manifest, then retrieved context. */
+    private fun systemContextOf(manifest: String, context: String): String = buildString {
+        val persona = _systemPromptSettings.value.buildPrompt()
+        if (persona.isNotBlank()) {
+            appendLine(persona)
+            appendLine()
+        }
+        if (manifest.isNotBlank()) {
+            appendLine(manifest)
+            appendLine()
+        }
+        append(context.trim())
+    }.trim()
+
+    private var warmUpJob: Job? = null
+
+    /**
+     * Reads the system turn of a plain chat (no web, document or phone context) into the
+     * model's cache in the background, so the first question after loading a model, starting
+     * a new chat or changing the persona does not wait for it. Text never leaves the device.
+     */
+    private fun warmUpSystemPrompt() {
+        warmUpJob?.cancel()
+        warmUpJob = viewModelScope.launch(Dispatchers.Default + exceptionHandler) {
+            delay(400) // settle: several settings toggles in a row warm once
+            if (_uiState.value != ChatUiState.Ready || _generatingMessage.value != null) return@launch
+            val settings = _generationSettings.value
+            val thinking = settings.enableThinking && llmEngineManager.thinkingTags.supported
+            llmEngineManager.warmUp(systemContextOf("", currentDateLine()), thinking)
+        }
+    }
+
+    private fun generateInternal(
+        query: String,
+        sessionId: String,
+        botMessageId: String? = null,
+        context: String = "",
+        trace: ai.alal.app.perf.PerfTrace = ai.alal.app.perf.PerfTrace()
+    ) {
         val effectiveId = botMessageId ?: UUID.randomUUID().toString()
         generatingSessionId = sessionId
         // Only set generating message if not already showing (e.g. from regenerate which doesn't pre-set it)
@@ -1306,18 +1375,20 @@ class ChatViewModel(
                         ""
                     }
                 } else ""
-                val systemContext = buildString {
-                    val persona = _systemPromptSettings.value.buildPrompt()
-                    if (persona.isNotBlank()) {
-                        appendLine(persona)
-                        appendLine()
+                // Remembered preferences, corrections and relevant facts. Last, so the fixed
+                // start of the system prompt stays the same from turn to turn.
+                val memory = if (sessionId in _chatsWithoutMemory.value) "" else try {
+                    withContext(Dispatchers.IO) {
+                        ai.alal.app.agent.MemoryRecall.block(ai.alal.app.data.AppDatabase.getInstance(this@ChatViewModel.context).agentDao(), query)
                     }
-                    if (manifest.isNotBlank()) {
-                        appendLine(manifest)
-                        appendLine()
-                    }
-                    append(context.trim())
-                }.trim()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    ""
+                }
+                val systemContext = systemContextOf(manifest, context).let { base ->
+                    if (memory.isBlank()) base else (base + "\n\n" + memory).trim()
+                }
 
                 // Capture the current history to avoid concurrent modification issues.
                 // The current turn's RAW user message may already have been mirrored into
@@ -1331,7 +1402,12 @@ class ChatViewModel(
                 }
 
                 var fullContent = ""
+                // Tokens are appended here; a String is built only when the UI is repainted
+                // (appending to a String per token copied the whole answer every time).
+                val streamed = StringBuilder()
                 var lastUiUpdateTime = 0L
+                var firstTokenMs: Long? = null
+                trace.mark("prepare")
 
                 // Thinking only where the model supports it, and with room left for the answer:
                 // reasoning traces from small models often eat the whole token budget.
@@ -1354,14 +1430,21 @@ class ChatViewModel(
 
                 while (true) {
                     fullContent = ""
+                    streamed.setLength(0)
                     lastUiUpdateTime = 0L
                     llmEngineManager.generateResponse(turnPrompt, turnHistory, effective, systemContext).collect { chunk ->
-                        fullContent += chunk
+                        streamed.append(chunk)
                         tokenCount += 1
+                        if (firstTokenMs == null) {
+                            firstTokenMs = trace.elapsedMs()
+                            trace.milestone("first_token")
+                        }
 
                         val currentTime = System.currentTimeMillis()
-                        // Throttle UI updates to every 100ms to prevent UI thread saturation
-                        if (currentTime - lastUiUpdateTime > 100) {
+                        // The first token is shown at once; after that repaints are paced so
+                        // the UI thread keeps up on slow phones.
+                        if (currentTime - lastUiUpdateTime > uiIntervalMs(streamed.length)) {
+                            fullContent = streamed.toString()
                             val split = splitThinking(toUi(fullContent))
                             if (thoughtEndTimeMs == null && split.closed && split.thought != null) thoughtEndTimeMs = currentTime
 
@@ -1378,6 +1461,7 @@ class ChatViewModel(
                             lastUiUpdateTime = currentTime
                         }
                     }
+                    fullContent = streamed.toString()
                     // Stopped or superseded while streaming: this turn is over; whoever
                     // ended it already saved what was shown.
                     if (_generatingMessage.value?.id != effectiveId) return@launch
@@ -1424,6 +1508,19 @@ class ChatViewModel(
 
                 val endTimeMs = System.currentTimeMillis()
                 val totalTimeMs = endTimeMs - startTimeMs
+                if (ai.alal.app.perf.PerfTrace.enabled) {
+                    // Durations and token counts only: never the question or the answer.
+                    llmEngineManager.lastSubmitStats?.let { st ->
+                        trace.put("prompt_tok", st.promptTokens.toLong())
+                        trace.put("reused_tok", st.reusedTokens.toLong())
+                        trace.put("evaluated_tok", st.evaluatedTokens.toLong())
+                        trace.put("render", st.renderMs.toLong())
+                        trace.put("prefill", st.prefillMs.toLong())
+                    }
+                    trace.put("generated_tok", tokenCount.toLong())
+                    trace.put("total", trace.elapsedMs())
+                    android.util.Log.i("AlalPerf", trace.summary())
+                }
 
                 val finalThoughtTimeMs = when {
                     thoughtEndTimeMs != null -> thoughtEndTimeMs!! - startTimeMs
@@ -1441,6 +1538,7 @@ class ChatViewModel(
                         thoughtTimeMs = finalThoughtTimeMs,
                         generationTimeMs = generateTimeMs,
                         tokensPerSecond = tps,
+                        firstTokenMs = firstTokenMs,
                         // Action cards only when the user asked for an action: text from
                         // messages, mail, web pages or documents can't trigger one.
                         text = finalGeneratingMsg.text.trim().let {

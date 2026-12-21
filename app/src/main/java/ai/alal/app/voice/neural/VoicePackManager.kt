@@ -51,6 +51,18 @@ class VoicePackManager(context: Context) {
             emit(DownloadProgress(0.85f, "Extracting…"))
             tmp.deleteRecursively()
             extractTarBz2(archive, tmp)
+            // Files published apart from the archive: each has its own pinned checksum.
+            for (extra in pack.extraFiles) {
+                emit(DownloadProgress(0.9f, "Downloading ${extra.fileName}…"))
+                val file = File(root, extra.fileName)
+                try {
+                    downloader.downloadModel(root, extra.baseUrl, extra.fileName).collect { }
+                    if (!Sha256Verify.matches(file, extra.sha256)) throw IOException("Checksum mismatch; download discarded")
+                    if (!file.renameTo(File(tmp, extra.fileName))) throw IOException("Could not install voice pack")
+                } finally {
+                    file.delete()
+                }
+            }
             val target = packDir(pack)
             target.deleteRecursively()
             if (!tmp.renameTo(target)) throw IOException("Could not install voice pack")

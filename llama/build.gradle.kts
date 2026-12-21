@@ -30,8 +30,10 @@ android {
                 arguments += "-DLLAMA_OPENSSL=OFF"
                 arguments += "-DGGML_NATIVE=OFF"
                 arguments += "-DGGML_BACKEND_DL=ON"
-                arguments += "-DGGML_CPU_ALL_VARIANTS=OFF"
-                arguments += "-DGGML_CPU_ARM_ARCH=armv8-a"
+                // One CPU library per instruction set (baseline, dotprod, fp16, i8mm, SVE2, SME);
+                // the best one the phone supports is picked when the engine starts. A single
+                // baseline ARMv8 build left dotprod and i8mm unused on every recent phone.
+                arguments += "-DGGML_CPU_ALL_VARIANTS=ON"
                 arguments += "-DGGML_LLAMAFILE=OFF"
             }
         }

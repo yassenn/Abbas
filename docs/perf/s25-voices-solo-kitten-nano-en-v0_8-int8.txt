@@ -1,0 +1,17 @@
+label=solo-kitten-nano-en-v0_8-int8
+device=SM-S931B
+app_version=1.7.14-cpu
+battery_temp_c=35.6
+voice_packs=kitten-nano-en-v0_8-int8
+stt_pack=streaming-zipformer-en-20M
+tts_threads=app default
+tts_load_ms=625
+tts_voices=8
+tts_first_sentence_ms=1142
+tts_audio_ms=3565
+tts_realtime_factor=0.32
+tts_first_clause_ms=726
+stt_load_ms=168
+stt_decode_ms=62
+stt_realtime_factor=0.02
+stt_end_of_turn_wait_ms=1100

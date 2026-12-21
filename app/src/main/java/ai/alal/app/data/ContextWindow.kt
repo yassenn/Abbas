@@ -19,10 +19,26 @@ object ContextWindow {
     fun snap(value: Int, options: List<Int> = STEPS): Int =
         options.minByOrNull { Math.abs(it - value) } ?: value
 
-    /** [stored] == 0 means "use the model's default". Result is always one of [options] unless default is off-grid. */
-    fun effective(stored: Int, modelDefault: Int, trainedContext: Int): Int {
+    /** Phones with less RAM than this default to [LOW_RAM_DEFAULT] instead of a model's larger default. */
+    const val LOW_RAM_BYTES = 6_500_000_000L
+    const val LOW_RAM_DEFAULT = 4096
+
+    /**
+     * A model's default context on this phone. The KV cache is reserved up front
+     * (about [KV_BYTES_PER_TOKEN] per token), so an 8192 default costs a low-RAM phone
+     * several hundred MB it needs for the model itself. [totalRamBytes] <= 0 = unknown.
+     */
+    fun deviceDefault(modelDefault: Int, totalRamBytes: Long): Int =
+        if (totalRamBytes in 1 until LOW_RAM_BYTES) minOf(modelDefault, LOW_RAM_DEFAULT) else modelDefault
+
+    /**
+     * [stored] == 0 means "use the model's default" (lowered on low-RAM phones, see
+     * [deviceDefault]); a size the user picked is never lowered. Result is always one of
+     * [options] unless default is off-grid.
+     */
+    fun effective(stored: Int, modelDefault: Int, trainedContext: Int, totalRamBytes: Long = 0): Int {
         val opts = options(trainedContext)
-        val base = if (stored > 0) snap(stored.coerceAtMost(opts.last()), opts) else modelDefault
+        val base = if (stored > 0) snap(stored.coerceAtMost(opts.last()), opts) else deviceDefault(modelDefault, totalRamBytes)
         val safe = if (base <= 0) 4096 else base
         val capped = if (trainedContext > 0) minOf(safe, trainedContext) else safe
         return maxOf(capped, MIN_NCTX)

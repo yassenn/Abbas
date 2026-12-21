@@ -28,9 +28,10 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 215
-        versionName = "1.6.54-cpu"
+        versionCode = 239
+        versionName = "1.7.15-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
+        manifestPlaceholders["sharePermission"] = "ai.alal.permission.SHARE_MODELS"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
 
         // -PlegacyBridge=true builds a one-time update for the old "Abbas" install
@@ -39,9 +40,19 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 215
-            versionName = "1.6.54-cpu-bridge"
+            versionCode = 239
+            versionName = "1.7.15-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
+        }
+
+        // -PbenchId=true installs the build next to the real app as "Alal Bench"
+        // (ai.alal.app.bench) with its own storage, so speed tests never touch the
+        // real app's chats, models or settings.
+        if (project.findProperty("benchId")?.toString() == "true") {
+            applicationIdSuffix = ".bench"
+            manifestPlaceholders["appLabel"] = "Alal Bench"
+            // Two installed apps cannot declare the same permission.
+            manifestPlaceholders["sharePermission"] = "ai.alal.bench.permission.SHARE_MODELS"
         }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -112,10 +123,10 @@ android {
 }
 
 // Single place to change the on-device neural TTS runtime version.
-val sherpaOnnxVersion = "1.12.21"
+val sherpaOnnxVersion = "1.13.8"
 
 dependencies {
-    // sherpa-onnx (Apache-2.0): on-device neural TTS (Kokoro / Piper). Not on Maven Central, so the AAR is
+    // sherpa-onnx (Apache-2.0): on-device neural TTS (Kokoro, Piper, Matcha, Kitten, Supertonic). Not on Maven Central, so the AAR is
     // vendored in app/libs (git-ignored; fetch with `make vendor-sherpa`). arm64-v8a is kept in abiFilters.
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-$sherpaOnnxVersion.aar"))
     // Apache-2.0: extracts .tar.bz2 voice packs (pure Java).
@@ -166,8 +177,14 @@ dependencies {
 
     // llama.cpp LLM Local dependency
     implementation(project(":llama"))
+    // stable-diffusion.cpp for on-device image generation (own static ggml, separate library).
+    implementation(project(":imagegen"))
     // Gson for model config parsing
     implementation("com.google.code.gson:gson:2.10.1")
+
+    // JavaScript engine for the agent's sandboxed run_code tool. Pure JVM, interpreted, no network.
+    // 1.7.15.1 is the last line that needs only Java 8 APIs (minSdk 26); 1.8+ needs Java 11 APIs.
+    implementation("org.mozilla:rhino:1.7.15.1")
 
     testImplementation("junit:junit:4.13.2")
     // Real org.json for JVM unit tests (the android.jar copy is a throwing stub).

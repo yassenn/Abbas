@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.ui.theme.GemmaAndroidAppTheme
 import kotlinx.coroutines.launch
 
@@ -55,12 +54,12 @@ class ImportActivity : ComponentActivity() {
                             Spacer(Modifier.height(16.dp))
                             Button(
                                 onClick = { runImport(pending) },
-                                colors = ButtonDefaults.buttonColors(containerColor = AlalBlue)
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                             ) { Text("Import") }
                             TextButton(onClick = { finish() }) { Text("Cancel") }
                             return@Column
                         }
-                        if (!done) CircularProgressIndicator(color = AlalBlue)
+                        if (!done) CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(16.dp))
                         Text(status, fontWeight = FontWeight.Medium)
                         if (done) {
@@ -70,7 +69,7 @@ class ImportActivity : ComponentActivity() {
                                     packageManager.getLaunchIntentForPackage(packageName)?.let { startActivity(it) }
                                     finish()
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = AlalBlue)
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                             ) { Text("Open Alal") }
                             TextButton(onClick = { finish() }) { Text("Close") }
                         }

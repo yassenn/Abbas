@@ -14,11 +14,20 @@ object LlamaJni {
     /** Load a GGUF model from the given file path. Returns 0 on success. */
     external fun loadModel(modelPath: String): Int
 
-    /** Create inference context. Returns 0 on success. */
-    external fun createContext(nCtx: Int, nThreads: Int, nBatch: Int): Int
+    /**
+     * Create inference context. [nThreadsBatch] is used for prompt evaluation and
+     * [nThreads] for token-by-token generation. Returns 0 on success.
+     */
+    external fun createContext(nCtx: Int, nThreads: Int, nThreadsBatch: Int, nBatch: Int): Int
 
     /** Set sampling parameters (temperature, top_p, seed). */
     external fun setSamplerParams(temp: Float, topP: Float, seed: Int)
+
+    /**
+     * Counts and timings of the last [submitMessages], never prompt content:
+     * [promptTokens, reusedTokens, evaluatedTokens, droppedTurns, renderMs, prefillMs].
+     */
+    external fun lastSubmitStats(): IntArray?
 
     /** Clear chat history and KV cache. */
     external fun resetChat()
@@ -28,6 +37,8 @@ object LlamaJni {
      *
      * JSON format: {"messages":[{"role":"user","content":"..."},{"role":"assistant","content":"..."},...]}
      * [enableThinking] false suppresses the model's reasoning trace (search mode).
+     * The longest token prefix shared with the previous submission stays in the KV
+     * cache, so a follow-up turn only evaluates what is new.
      * Returns 0 on success.
      */
     external fun submitMessages(messagesJson: String, maxTokens: Int, enableThinking: Boolean): Int

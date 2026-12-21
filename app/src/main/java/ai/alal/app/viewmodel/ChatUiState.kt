@@ -11,7 +11,9 @@ data class ChatMessage(
     val thoughtTimeMs: Long? = null,
     val generationTimeMs: Long? = null,
     val tokensPerSecond: Float? = null,
-    val context: String? = null
+    val context: String? = null,
+    /** Time from Send to the first token, for the reply just generated (not stored). */
+    val firstTokenMs: Long? = null
 )
 
 data class ModelDownloadState(

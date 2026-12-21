@@ -350,8 +350,12 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeFolder(uri: String) {
         try {
-            getApplication<Application>().contentResolver
-                .releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // The agent workspace may hold the same folder; its read grant must survive.
+            val inWorkspace = uri in ai.alal.app.repository.WorkspaceStore.get(getApplication()).uris()
+            if (!inWorkspace) {
+                getApplication<Application>().contentResolver
+                    .releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
         } catch (_: Exception) { }
         settings.removeFolder(uri)
         refresh()

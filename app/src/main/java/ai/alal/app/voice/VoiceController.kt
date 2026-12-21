@@ -17,6 +17,15 @@ class VoicePrefs(context: Context) {
     private val _speechRate = MutableStateFlow(prefs.getFloat(KEY_RATE, 1.0f).coerceIn(0.5f, 2.0f))
     val speechRate: StateFlow<Float> = _speechRate
 
+    /** Speaking over a reply stops it even on the loudspeaker (needs the phone's echo canceller). */
+    private val _bargeInOnSpeaker = MutableStateFlow(prefs.getBoolean(KEY_BARGE_IN, true))
+    val bargeInOnSpeaker: StateFlow<Boolean> = _bargeInOnSpeaker
+
+    fun setBargeInOnSpeaker(v: Boolean) {
+        _bargeInOnSpeaker.value = v
+        prefs.edit().putBoolean(KEY_BARGE_IN, v).apply()
+    }
+
     fun setVoiceInputEnabled(v: Boolean) {
         _voiceInputEnabled.value = v
         prefs.edit().putBoolean(KEY_INPUT, v).apply()
@@ -37,6 +46,7 @@ class VoicePrefs(context: Context) {
         const val KEY_INPUT = "voice_input_enabled"
         const val KEY_AUTO_READ = "auto_read_replies"
         const val KEY_RATE = "speech_rate"
+        const val KEY_BARGE_IN = "barge_in_on_speaker"
     }
 }
 
@@ -49,6 +59,12 @@ class VoiceController(context: Context) {
     fun speak(messageId: String, text: String) {
         input.cancel()
         output.speak(messageId, text, prefs.speechRate.value)
+    }
+
+    /** Starts reading a reply that is still being written; see [SpeechOutput.beginStream]. */
+    fun beginReply(messageId: String): Boolean {
+        input.cancel()
+        return output.beginStream(messageId, prefs.speechRate.value)
     }
 
     fun stopSpeaking() = output.stop()

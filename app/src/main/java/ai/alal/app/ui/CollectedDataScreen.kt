@@ -8,7 +8,6 @@ package ai.alal.app.ui
 import ai.alal.app.data.AppDatabase
 import ai.alal.app.data.PersonalDao
 import ai.alal.app.data.PersonalSource
-import ai.alal.app.ui.theme.AlalBlue
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -163,17 +162,17 @@ private suspend fun loadPage(dao: PersonalDao, key: String, query: String, offse
 @Composable
 fun CollectedDataEntryCard() {
     var open by rememberSaveable { mutableStateOf(false) }
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         Column(Modifier.padding(16.dp)) {
             Text("Collected data", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
                 "See which types of data this app has collected and browse each one. Everything stays on this device.",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
-            Button(onClick = { open = true }, colors = ButtonDefaults.buttonColors(containerColor = AlalBlue)) {
+            Button(onClick = { open = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
                 Text("View collected data")
             }
         }
@@ -249,17 +248,17 @@ private fun TypesPage(onClose: () -> Unit, onOpen: (DataType) -> Unit) {
         when {
             error != null -> ErrorBox("Couldn't read the collected data ($error).") { retry++ }
             list == null -> CenterBox { CircularProgressIndicator() }
-            list.isEmpty() -> CenterBox { Text("Nothing has been collected yet.", color = Color.Gray) }
+            list.isEmpty() -> CenterBox { Text("Nothing has been collected yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(list, key = { it.key }) { t ->
                     OutlinedCard(
                         onClick = { onOpen(t) },
                         shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                     ) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Text(t.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(t.description, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                            Text(t.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 "${t.count} item(s) · ${dayStamp(t.oldest)} → ${dayStamp(t.newest)}",
@@ -357,7 +356,7 @@ private fun TablePage(key: String, label: String, onBack: () -> Unit) {
             error != null -> ErrorBox("Couldn't load rows ($error).") { error = null; retry++ }
             loading -> CenterBox { CircularProgressIndicator() }
             rows.isEmpty() -> CenterBox {
-                Text(if (query.isEmpty()) "No rows." else "No rows match your search.", color = Color.Gray)
+                Text(if (query.isEmpty()) "No rows." else "No rows match your search.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             else -> Box(Modifier.fillMaxSize().horizontalScroll(horizontal)) {
                 LazyColumn(state = listState, modifier = Modifier.width(TABLE_WIDTH).fillMaxSize()) {
@@ -369,7 +368,7 @@ private fun TablePage(key: String, label: String, onBack: () -> Unit) {
                     items(rows, key = { it.key }) { r ->
                         Column(Modifier.clickable { detail = r }) {
                             TableLine(stamp(r.time), r.who, r.preview, bold = false)
-                            Divider(color = Color.Gray.copy(alpha = 0.15f))
+                            Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
                         }
                     }
                     if (loadingMore) {
@@ -392,7 +391,7 @@ private fun TablePage(key: String, label: String, onBack: () -> Unit) {
             text = {
                 SecureDialogWindow()
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(stamp(r.time), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    Text(stamp(r.time), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                     Text(r.full)
                 }

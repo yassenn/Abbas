@@ -44,7 +44,11 @@ class RoomPersonalDataSource(private val dao: PersonalDao) : PersonalDataSource 
 
 object PersonalMcp {
     fun create(dao: PersonalDao, zone: ZoneId = ZoneId.systemDefault()): McpServer =
-        McpServer(McpToolRegistry(PersonalTools.all(RoomPersonalDataSource(dao), zone)))
+        McpServer(registry(dao, zone))
+
+    /** The same tools as [create], for callers (the agent runtime) that drive the registry directly. */
+    fun registry(dao: PersonalDao, zone: ZoneId = ZoneId.systemDefault()): McpToolRegistry =
+        McpToolRegistry(PersonalTools.all(RoomPersonalDataSource(dao), zone))
 }
 
 object PersonalTools {

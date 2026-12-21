@@ -57,7 +57,6 @@ import ai.alal.app.data.PersonalSource
 import ai.alal.app.data.TodoEntity
 import ai.alal.app.personal.HealthCollector
 import androidx.health.connect.client.PermissionController
-import ai.alal.app.ui.theme.AlalBlue
 import ai.alal.app.viewmodel.PersonalViewModel
 import ai.alal.app.viewmodel.SourceState
 import com.halilibo.richtext.markdown.Markdown
@@ -239,7 +238,7 @@ private fun SummariesPage(viewModel: PersonalViewModel, sources: SourceState, on
         // ── The summaries list: its own area, separate from the header cards above ──
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Divider(color = Color.Gray.copy(alpha = 0.2f))
+                Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                 SectionHeader("Summaries", Icons.Outlined.AutoAwesome) {
                     if (busy) {
                         TextButton(onClick = viewModel::cancelSummaryTask) { Text("Cancel") }
@@ -390,19 +389,19 @@ private fun EmptyState(icon: ImageVector, title: String, body: String, actionLab
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(40.dp))
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
         Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FilledTonalButton(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) { Text(actionLabel) }
     }
 }
 
 @Composable
 private fun RoutineCard(text: String?) {
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = AlalBlue, modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Your routine", fontWeight = FontWeight.SemiBold)
             }
@@ -411,7 +410,7 @@ private fun RoutineCard(text: String?) {
                 Text(
                     "Turn on App usage (and Location for places) in Summary settings, and Alal will learn your daily routine.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
                 Material3RichText {
@@ -442,16 +441,16 @@ private fun ControlCard(
     onSummarize: () -> Unit,
     enabled: Boolean
 ) {
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     onClick = onSummarize,
                     enabled = enabled && progress == null,
-                    colors = ButtonDefaults.buttonColors(containerColor = AlalBlue)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     if (progress != null) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                         Spacer(Modifier.width(8.dp))
                     }
                     Text("Summarize now")
@@ -463,7 +462,7 @@ private fun ControlCard(
                         if (sources.lastRunAt > 0) append(" · last run ${formatStamp(sources.lastRunAt)}")
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -507,7 +506,7 @@ internal fun SourcesCard(sources: SourceState, counts: Map<String, Int>, viewMod
         uri?.let(viewModel::addFolder)
     }
 
-    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+    OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
         Column(Modifier.padding(vertical = 8.dp)) {
             GroupLabel("Messages & calls")
             SourceRow(Icons.Outlined.Sms, "Text messages", countLabel(counts[PersonalSource.SMS.name]), sources.sms) { on ->
@@ -642,7 +641,7 @@ internal fun SourcesCard(sources: SourceState, counts: Map<String, Int>, viewMod
                 Text(
                     "If Alal is greyed out in Accessibility: open App info → ⋮ menu → Allow restricted settings, then try again.",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 56.dp)
                 )
                 TextButton(onClick = { open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, withPackage = true) }, modifier = Modifier.padding(start = 48.dp)) {
@@ -653,7 +652,7 @@ internal fun SourcesCard(sources: SourceState, counts: Map<String, Int>, viewMod
             Text(
                 "Android keeps other apps' own data (e.g. WhatsApp history) private. Notifications are collected from the moment access is granted; the screen reader captures what you view.",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.Gray,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
         }
@@ -665,7 +664,7 @@ private fun GroupLabel(text: String) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
-        color = AlalBlue,
+        color = MaterialTheme.colorScheme.primary,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp)
     )
@@ -685,11 +684,11 @@ internal fun WriteAccessSection(viewModel: PersonalViewModel, sources: SourceSta
             Text(
                 "Choose what Alal may do for you from chat. Every action appears as a card you must Confirm — nothing happens on its own.",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         run {
-            OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.15f))) {
+            OutlinedCard(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))) {
                 Column(Modifier.padding(vertical = 8.dp)) {
                     GroupLabel("Phone")
                     SourceRow(Icons.Outlined.Alarm, "Alarms & timers", "Set alarms and timers in your Clock app", w.alarms) { on ->
@@ -720,7 +719,7 @@ internal fun WriteAccessSection(viewModel: PersonalViewModel, sources: SourceSta
             Text(
                 "Android doesn't let any app send email or WhatsApp messages silently from your accounts, so those open as drafts and you press send. Text messages are the only thing Alal can send directly. Phone settings stay read-only.",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.Gray
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (!sources.contacts) {
@@ -728,7 +727,7 @@ internal fun WriteAccessSection(viewModel: PersonalViewModel, sources: SourceSta
                 Text(
                     "Tip: turn on Contacts in Sources so you can say “text Mom” instead of typing numbers.",
                     style = MaterialTheme.typography.labelSmall,
-                    color = AlalBlue
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -746,13 +745,13 @@ private fun SourceRow(
 ) {
     ListItem(
         headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.Gray) },
-        leadingContent = { Icon(icon, contentDescription = null, tint = AlalBlue) },
+        supportingContent = { Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         trailingContent = {
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(checkedTrackColor = AlalBlue)
+                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
             )
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -763,7 +762,7 @@ private fun SourceRow(
 @Composable
 private fun SectionHeader(title: String, icon: ImageVector, trailing: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = AlalBlue, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         trailing()
@@ -772,7 +771,7 @@ private fun SectionHeader(title: String, icon: ImageVector, trailing: @Composabl
 
 @Composable
 private fun EmptyLine(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(vertical = 4.dp))
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
 }
 
 @Composable
@@ -782,13 +781,13 @@ private fun TodoRow(todo: TodoEntity, onToggle: (Boolean) -> Unit, onDelete: () 
         Checkbox(
             checked = todo.done,
             onCheckedChange = onToggle,
-            colors = CheckboxDefaults.colors(checkedColor = AlalBlue)
+            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
         )
         Column(Modifier.weight(1f)) {
             Text(
                 todo.text,
                 textDecoration = if (todo.done) TextDecoration.LineThrough else null,
-                color = if (todo.done) Color.Gray else MaterialTheme.colorScheme.onBackground
+                color = if (todo.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onBackground
             )
             val meta = listOfNotNull(
                 todo.dueAt?.let { "Due ${formatStamp(it)}" },
@@ -798,12 +797,12 @@ private fun TodoRow(todo: TodoEntity, onToggle: (Boolean) -> Unit, onDelete: () 
                 Text(
                     meta,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (overdue) MaterialTheme.colorScheme.error else Color.Gray
+                    color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
         IconButton(onClick = onDelete) {
-            Icon(Icons.Outlined.Delete, contentDescription = "Delete to-do", tint = Color.Gray, modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.Delete, contentDescription = "Delete to-do", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -835,7 +834,7 @@ private fun DigestCard(
     }
     OutlinedCard(
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) AlalBlue else Color.Gray.copy(alpha = 0.15f)),
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
         modifier = Modifier.combinedClickable(
             onClickLabel = if (selecting) "Toggle selection" else "Open summary",
             onLongClickLabel = "Show actions",
@@ -850,22 +849,22 @@ private fun DigestCard(
                         checked = selected,
                         onCheckedChange = { onToggleSelect() },
                         modifier = Modifier.semantics { contentDescription = "Select summary $title" },
-                        colors = CheckboxDefaults.colors(checkedColor = AlalBlue)
+                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                     )
                 }
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (digest.pinned) {
-                            Icon(Icons.Outlined.PushPin, contentDescription = "Pinned", tint = AlalBlue, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Outlined.PushPin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                         }
                         Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
-                    Text(relative, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                    Text(relative, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Box {
                     IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "More actions for $title", tint = Color.Gray, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "More actions for $title", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
