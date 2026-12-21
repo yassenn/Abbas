@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import ai.alal.app.BuildConfig
+import ai.alal.app.inference.PromptLayout
 import ai.alal.app.inference.LlamaEngineManager
 import ai.alal.app.personal.PersonalSettings
 import ai.alal.app.personal.PersonalSummarizer
@@ -340,6 +341,18 @@ class ChatViewModel(
     }
 
     private val llmHistory = mutableListOf<LlamaEngineManager.ChatMessage>()
+
+    /**
+     * Questions of the open chat that were sent with a small context block, keyed by the
+     * question as typed: later turns send them again exactly as the model read them, so its
+     * cache still matches. In memory only, cleared with the chat, at most 64 entries.
+     */
+    @Volatile private var sentTurnsSession: String? = null
+    private val sentUserTurns: MutableMap<String, String> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 64
+        }
+    )
     private var messagesJob: Job? = null
     private var initJob: Job? = null
 
@@ -883,7 +896,7 @@ class ChatViewModel(
 
         val cloud = activeCloud()
         // A cloud regenerate carries no retrieved context: phone data never leaves the phone.
-        generateInternal(lastUserMessage.text, sessionId, context = if (cloud != null) currentDateLine() else lastUserMessage.context ?: "", cloud = cloud)
+        generateInternal(lastUserMessage.text, sessionId, context = if (cloud != null) "" else lastUserMessage.context ?: "", cloud = cloud)
     }
 
     fun sendMessage(text: String) {
@@ -974,7 +987,6 @@ class ChatViewModel(
             }
 
             trace.mark("documents")
-            val currentDate = currentDateLine()
 
             val ctxMode = if (personalSettings.chatAutoContextEnabled) {
                 ContextPolicy.Mode.fromName(personalSettings.contextMode)
@@ -1003,10 +1015,9 @@ class ChatViewModel(
                 if (cloud == null && PhoneActionParser.looksLikeActionRequest(text)) PhoneActionParser.instructions(personalSettings.writeCapabilities()) else ""
             trace.mark("phone_data")
 
+            // Only what belongs to this question. The date is part of the fixed system turn.
             val finalContext = buildString {
-                appendLine(currentDate)
                 if (webContext.isNotBlank()) {
-                    appendLine()
                     appendLine(
                         "You have live web search results below. Use them to answer the " +
                             "user's question and cite sources like [1]. Do not claim you lack " +
@@ -1463,9 +1474,21 @@ class ChatViewModel(
                 } catch (e: Exception) {
                     ""
                 }
-                val systemContext = systemContextOf(manifest, context).let { base ->
-                    if (memory.isBlank()) base else (base + "\n\n" + memory).trim()
+                // The system turn is exactly what warmUpSystemPrompt() cached: persona, reply
+                // language and date. Everything that changes from turn to turn goes with the
+                // question at the end of the prompt, so the model reads only what is new
+                // instead of the whole chat (see PromptLayout).
+                if (sentTurnsSession != sessionId) {
+                    sentUserTurns.clear()
+                    sentTurnsSession = sessionId
                 }
+                val systemContext = systemContextOf("", currentDateLine())
+                // A context saved by an older version starts with its own date line.
+                val turnContext = context.trim().let { c ->
+                    if (c.startsWith("Current Date: ")) c.substringAfter('\n', "").trim() else c
+                }
+                val turnBlock = listOf(manifest, turnContext, memory).filter { it.isNotBlank() }.joinToString("\n\n")
+                val sentQuery = PromptLayout.userTurn(turnBlock, query)
 
                 // Capture the current history to avoid concurrent modification issues.
                 // The current turn's RAW user message may already have been mirrored into
@@ -1475,6 +1498,12 @@ class ChatViewModel(
                 val historySnapshot = synchronized(llmHistory) {
                     llmHistory.toList().let { h ->
                         if (h.isNotEmpty() && h.last().role == "user") h.dropLast(1) else h
+                    }
+                }.let { h ->
+                    // Earlier questions as the on-device model read them (with their small
+                    // context blocks), so its cache still matches. A cloud model gets the plain chat.
+                    if (cloud != null) h else h.map { m ->
+                        if (m.role != "user") m else sentUserTurns[m.content]?.let { m.copy(content = it) } ?: m
                     }
                 }
 
@@ -1499,7 +1528,7 @@ class ChatViewModel(
                 val toolsActive = toolServer != null && manifest.isNotBlank()
                 val policy = ToolLoopPolicy()
                 var usedTools = false
-                var turnPrompt = query
+                var turnPrompt = sentQuery
                 var turnHistory = historySnapshot
                 fun toUi(raw: String): String = if (toolsActive) ToolCallParser.displayText(raw) else raw
                 fun statusOr(shown: String, raw: String): String =
@@ -1648,6 +1677,9 @@ class ChatViewModel(
                         messageDao.updateSession(sessionId, updated.text.take(30), updated.text.take(100), System.currentTimeMillis())
                     }
 
+                    if (cloud == null) synchronized(sentUserTurns) {
+                        if (PromptLayout.keepInHistory(turnBlock)) sentUserTurns[query] = sentQuery else sentUserTurns.remove(query)
+                    }
                     synchronized(llmHistory) {
                         llmHistory.add(LlamaEngineManager.ChatMessage(role = "user", content = query))
                         llmHistory.add(LlamaEngineManager.ChatMessage(role = "assistant", content = updated.text))

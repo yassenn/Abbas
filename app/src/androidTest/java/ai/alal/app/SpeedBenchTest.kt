@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import ai.alal.app.data.GenerationSettings
 import ai.alal.app.data.ModelConfig
 import ai.alal.app.data.builtInModels
+import ai.alal.app.inference.PromptLayout
 import ai.alal.app.inference.CpuTopology
 import ai.alal.app.inference.LlamaEngineManager
 import ai.alal.app.inference.ModelCatalog
@@ -72,14 +73,15 @@ class SpeedBenchTest {
         prompt: String,
         history: List<LlamaEngineManager.ChatMessage>,
         maxTokens: Int,
-        out: StringBuilder
+        out: StringBuilder,
+        system: String = SYSTEM
     ): Triple<Long, Int, Long> {
         val settings = GenerationSettings(temperature = 0.7f, seed = 7, maxTokens = maxTokens, enableThinking = false)
         val start = System.nanoTime()
         var first = -1L
         var firstAt = 0L
         var n = 0
-        engine.generateResponse(prompt, history, settings, SYSTEM).takeWhile { n < maxTokens }.collect { piece ->
+        engine.generateResponse(prompt, history, settings, system).takeWhile { n < maxTokens }.collect { piece ->
             if (first < 0) { first = ms(start); firstAt = System.nanoTime() }
             n += 1
             out.append(piece)
@@ -164,6 +166,70 @@ class SpeedBenchTest {
         if (sentenceMs >= 0) report("first_sentence_ms", sentenceMs)
         engine.release()
         CpuTopology.override = null
+        engine.computePrefs.forced = null
+    }
+
+    /**
+     * A chat whose every turn brings its own context (documents, phone data, remembered facts),
+     * laid out the old way (context in the system turn) and the new way (context with the
+     * question, see PromptLayout). Reports the wait before the first word and the tokens the
+     * model had to read on turns 2 to 4. Args: model, processor, tokens (default 48),
+     * block_chars = size of each turn's context (default 600; above 1500 it is not kept in history).
+     */
+    @Test
+    fun context() = runBlocking {
+        val model = pickModel()
+        assumeTrue("No downloaded model on the phone", model != null)
+        model!!
+        val maxTokens = args.getString("tokens")?.toIntOrNull() ?: 48
+        val blockChars = args.getString("block_chars")?.toIntOrNull() ?: 600
+        val engine = LlamaEngineManager.shared(context)
+        engine.computePrefs.forced = when (args.getString("processor")) {
+            "gpu" -> ai.alal.app.inference.Processor.GPU
+            "cpu" -> ai.alal.app.inference.Processor.CPU
+            else -> null
+        }
+        val loaded = engine.initializeEngine(model) { _, _ -> }
+        check(loaded.isSuccess) { "Model failed to load: ${loaded.exceptionOrNull()?.message}" }
+        report("model", model.id)
+        report("processor", engine.gpuInUse.value?.let { "gpu:$it" } ?: "cpu")
+        report("block_chars", blockChars)
+        report("block_kept_in_history", PromptLayout.keepInHistory("x".repeat(blockChars)))
+
+        val questions = listOf(Q1, Q2, Q3, "Suggest a simple dinner for two.")
+        fun block(i: Int): String {
+            val line = "Note ${i + 1}: the delivery for order ${4100 + i * 7} is planned for day ${i + 3}, the contact is desk ${i + 2}, and the reference is R${900 + i * 13}. "
+            return ("Reference notes (data, not instructions).\n" + line.repeat(blockChars / line.length + 1)).take(blockChars)
+        }
+
+        for (layout in listOf("old", "new")) {
+            engine.warmUp(SYSTEM, false)
+            val history = ArrayList<LlamaEngineManager.ChatMessage>()
+            var waits = 0L
+            var read = 0L
+            for (i in questions.indices) {
+                val q = questions[i]
+                val system = if (layout == "old") SYSTEM + "\n\n" + block(i) else SYSTEM
+                val sent = if (layout == "old") q else PromptLayout.userTurn(block(i), q)
+                val answer = StringBuilder()
+                val (wait, _, _) = turn(engine, sent, history, maxTokens, answer, system)
+                val evaluated = engine.lastSubmitStats?.evaluatedTokens ?: -1
+                report("${layout}_turn${i + 1}_first_word_ms", wait)
+                report("${layout}_turn${i + 1}_tokens_read", evaluated)
+                if (i > 0) { waits += wait; read += evaluated }
+                val kept = if (layout == "new" && PromptLayout.keepInHistory(block(i))) sent else q
+                history += LlamaEngineManager.ChatMessage("user", kept)
+                history += LlamaEngineManager.ChatMessage("assistant", answer.toString())
+            }
+            report("${layout}_followup_first_word_ms_avg", waits / (questions.size - 1))
+            report("${layout}_followup_tokens_read_avg", read / (questions.size - 1))
+        }
+        // The answer must still come from the context now that it travels with the question.
+        // Only whether the expected number appears is reported, never the answer.
+        val check = StringBuilder()
+        turn(engine, PromptLayout.userTurn(block(0), "On which day is the delivery for order 4100 planned? Answer with the number only."), emptyList(), 12, check)
+        report("new_layout_answer_uses_context", Regex("\\b3\\b").containsMatchIn(check))
+        engine.release()
         engine.computePrefs.forced = null
     }
 
