@@ -20,7 +20,7 @@ class ArabicSpeechTest {
 
     @Test fun arabicSentencesAreSplitAtArabicMarks() {
         val chunks = SpeechPlan.plan("السلام عليكم، كيف داير؟ لاباس عليك. أنا مزيان", english = false, arabic = true)
-        assertEquals(listOf("السلام عليكم، كيف داير؟", "لاباس عليك.", "أنا مزيان"), chunks.map { it.text })
+        assertEquals(listOf("السلام عليكم, كيف داير?", "لاباس عليك.", "أنا مزيان"), chunks.map { it.text })
         assertEquals(SpeechPlan.PAUSE_QUESTION, chunks[0].pauseAfterMs)
     }
 
@@ -32,8 +32,12 @@ class ArabicSpeechTest {
     @Test fun aReplyBeingWrittenIsReleasedAtTheArabicQuestionMark() {
         val stream = SpeechStream(english = false, arabic = true)
         assertTrue(stream.push("واش بغيتي").isEmpty())
-        assertEquals(listOf("واش بغيتي نعاونك؟"), stream.push("واش بغيتي نعاونك؟ عندي").map { it.text })
+        assertEquals(listOf("واش بغيتي نعاونك?"), stream.push("واش بغيتي نعاونك؟ عندي").map { it.text })
         assertEquals(listOf("عندي شي أفكار"), stream.finish("واش بغيتي نعاونك؟ عندي شي أفكار").map { it.text })
+    }
+
+    @Test fun arabicPunctuationBecomesTheKindTheVoicePausesAt() {
+        assertEquals("واخا, شنو بغيتي? مزيان; صافي.", ArabicSpeech.normalize("واخا، شنو بغيتي؟ مزيان؛ صافي۔"))
     }
 
     @Test fun languageCodesRoundTrip() {

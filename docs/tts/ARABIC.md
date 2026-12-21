@@ -62,4 +62,18 @@ recognizer word for word, which is the evidence that the voice is intelligible.
 - How natural the Darija answers are depends on the chat model. No Darija chat model was
   added to the signed catalogue.
 - Modern Standard Arabic speech is untested; the recognizer is tuned for Darija.
+- Interrupting by voice on the loudspeaker is off by default (1.9.1). Measured on a Galaxy S25
+  at full volume with `scripts/darija-playback-test.sh`: with the echo canceller on, the
+  microphone still heard 3.0 to 7.5 s of each 8 to 11 s reply as speech and the cut-in rule
+  fired 5 to 13 times per reply, the first time 1.4 to 2.8 s in. That stopped every reply
+  mid-word. Tap the circle to interrupt, or use headphones. Playing the reply as a call
+  (voice-communication stream) cut this to 0 to 4 cut-ins per reply but moves the reply to
+  the call volume, so it was not adopted.
+- The voice learned from 3.35 hours of short everyday phrases (median 19 letters). It says
+  everyday Darija well and stumbles on rarer or formal words: read back by the recognizer,
+  30 everyday sentences came back with about 1 word in 4 changed (the recognizer's own error
+  on real speech is about the same), a weather forecast in formal words with half. Speed,
+  noise settings and cutting sentences shorter made no measurable difference.
+- The phonemizer drops Arabic punctuation (، ؛ ؟), so it is turned into , ; ? before speaking;
+  otherwise the voice does not pause there.
 - The app's own menus stay in English.

@@ -42,7 +42,8 @@ object ArabicScript {
 /**
  * Prepares Arabic-script text for the Darija voice: the voice was trained on plain Arabic
  * letters, so letters it never saw are mapped to the ones its model card names, and marks
- * that are not pronounced are dropped. Pure Kotlin, unit tested.
+ * that are not pronounced are dropped. Arabic punctuation becomes its Latin twin, which is
+ * the only kind the voice pauses at. Pure Kotlin, unit tested.
  */
 object ArabicSpeech {
     private val TATWEEL_AND_MARKS = Regex("[ـ‎‏؜]")
@@ -59,6 +60,11 @@ object ArabicSpeech {
                     'ی' -> 'ي'
                     'ک' -> 'ك'
                     in '٠'..'٩' -> '0' + (c - '٠')
+                    // The phonemizer drops Arabic punctuation, and with it the pause.
+                    '،' -> ','
+                    '؛' -> ';'
+                    '؟' -> '?'
+                    '۔' -> '.'
                     else -> c
                 }
             )

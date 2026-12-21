@@ -129,7 +129,8 @@ fun ConversationSettingsSection(voice: VoiceController) {
         SettingsToggleRow(
             "Interrupt by speaking on the loudspeaker",
             if (MicCapture.echoCancellerAvailable)
-                "Turn off if Alal cuts itself off. With headphones you can always interrupt by speaking."
+                "Off: tap the circle to interrupt. On many phones Alal hears its own voice on the loudspeaker and " +
+                    "cuts itself off mid-word. With headphones you can always interrupt by speaking."
             else "This phone has no echo canceller. Use headphones, or tap the circle to interrupt.",
             checked = bargeIn && MicCapture.echoCancellerAvailable,
             enabled = MicCapture.echoCancellerAvailable,

@@ -17,8 +17,12 @@ class VoicePrefs(context: Context) {
     private val _speechRate = MutableStateFlow(prefs.getFloat(KEY_RATE, 1.0f).coerceIn(0.5f, 2.0f))
     val speechRate: StateFlow<Float> = _speechRate
 
-    /** Speaking over a reply stops it even on the loudspeaker (needs the phone's echo canceller). */
-    private val _bargeInOnSpeaker = MutableStateFlow(prefs.getBoolean(KEY_BARGE_IN, true))
+    /**
+     * Speaking over a reply stops it even on the loudspeaker. Off unless switched on: measured
+     * on a Galaxy S25, the echo canceller lets enough of Alal's own voice through that it
+     * stopped itself one to three seconds into every reply.
+     */
+    private val _bargeInOnSpeaker = MutableStateFlow(prefs.getBoolean(KEY_BARGE_IN, false))
     val bargeInOnSpeaker: StateFlow<Boolean> = _bargeInOnSpeaker
 
     /** The language the hands-free voice conversation is held in. */
