@@ -19,6 +19,14 @@ val rustHostLib = rustCrateDir.resolve(
     }
 )
 
+// Release signing. Set alal.storeFile / alal.storePassword / alal.keyAlias / alal.keyPassword in
+// local.properties (git-ignored) to sign with a real key. Without them the release build is
+// signed with this machine's debug key, which only installs over builds signed with that key.
+val localProps = java.util.Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+fun signProp(name: String): String? = localProps.getProperty(name) ?: project.findProperty(name)?.toString()
+
 android {
     namespace = "ai.alal.app"
     compileSdk = 34
@@ -28,8 +36,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 251
-        versionName = "1.9.1-cpu"
+        versionCode = 260
+        versionName = "2.0.0-cpu"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["sharePermission"] = "ai.alal.permission.SHARE_MODELS"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
@@ -40,8 +48,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 251
-            versionName = "1.9.1-cpu-bridge"
+            versionCode = 260
+            versionName = "2.0.0-cpu-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
@@ -81,8 +89,18 @@ android {
         }
     }
 
+    signingConfigs {
+        create("ship") {
+            storeFile = file(signProp("alal.storeFile") ?: "${System.getProperty("user.home")}/.android/debug.keystore")
+            storePassword = signProp("alal.storePassword") ?: "android"
+            keyAlias = signProp("alal.keyAlias") ?: "androiddebugkey"
+            keyPassword = signProp("alal.keyPassword") ?: "android"
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("ship")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
