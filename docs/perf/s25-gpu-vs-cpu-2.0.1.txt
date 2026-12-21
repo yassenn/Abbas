@@ -16,3 +16,15 @@ Gemma 4 E2B  CPU 1.7.13   4856        4678            49.0         15.5         
 Precision 1.7.7 note (GPU, Qwen3.5 2B): prompt ~226 tok/s vs ~80 CPU, writing 18-19 both.
 
 Policy from 2.0.2: every model on the CPU by default (Qwen: GPU writes only 12-20 % faster but reads prompts 2.3x slower, first reply 2x slower, loads 3x slower; Gemma: GPU writes 2x slower). "Always use the graphics chip" puts every model on the GPU.
+
+Gemma 4 E2B recheck, alternating CPU/GPU, battery 34.4-34.9 C, phone idle (dist/bench/*203-*gemma-cool*):
+                        load ms   first reply ms  prompt tok/s  write tok/s  follow-up first ms  follow-up tok/s  warm first ms
+CPU r1                    4690        4841            60.0         13.8            827               16.5             252
+CPU r2                    4089        2486            92.1         24.2            357               17.8             383
+GPU r1                    8762         709           352.8          9.9            364                4.3             188
+GPU r2                    8273         692           347.3         11.0            344                4.4             221
+Follow-up turns reuse the same cache on CPU as in 1.7.13 (284 reused, 19 read), so the lower CPU
+follow-up speed (16.5-17.8 vs 20.7) is not a prompt-cache miss. The GPU reuses less (263, 76 read).
+Verdict: Gemma stays on the CPU. The GPU wins only the first word of a new chat; follow-up first
+words tie (~0.35 s) and the GPU writes follow-ups 4x slower. "warm first" (system prompt already
+read) is ~0.25 s on both, so reading the system prompt ahead of time is what fixes the first-word wait.
