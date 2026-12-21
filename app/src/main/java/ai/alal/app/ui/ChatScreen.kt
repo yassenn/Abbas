@@ -54,6 +54,7 @@ import ai.alal.app.personal.PhoneActionParser
 import com.halilibo.richtext.markdown.Markdown
 import com.halilibo.richtext.ui.material3.Material3RichText
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.compose.ui.platform.LocalContext
@@ -1034,14 +1035,22 @@ fun MessageList(
     val lastMessage = messages.lastOrNull()
     val lastMessageId = lastMessage?.id
 
-    // Whether the list follows the answer as it grows. Only the reader changes it: when a
-    // scroll ends, the list follows if it ended at the very bottom and stops following if
-    // it ended anywhere else. (Checking "is the bottom visible" on every new word failed:
-    // a new line pushes the bottom off screen before the check runs.)
+    // Whether the list follows the answer as it grows. Only the reader's own gestures change
+    // it. The moment a finger drags the list, following stops, so new words cannot pull a
+    // flick back down while it is still moving. When that gesture comes to rest, following
+    // resumes only if it ended at the very bottom. The list's own scrolling never changes it.
     var follow by remember { mutableStateOf(true) }
+    val dragged by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling) follow = !listState.canScrollForward
+        var byReader = false
+        snapshotFlow { dragged to listState.isScrollInProgress }.collect { (dragging, moving) ->
+            if (dragging) {
+                byReader = true
+                follow = false
+            } else if (!moving && byReader) {
+                byReader = false
+                follow = !listState.canScrollForward
+            }
         }
     }
     // A new message (sent or received) always brings the list back to the bottom.
