@@ -13,9 +13,10 @@ class PerfTraceTest {
         t.milestone("first_token")
         now = 30_000_000; t.milestone("first_token") // first occurrence wins
         t.put("prompt_tok", 321)
+        t.put("phone_data_chars", 4915)
         assertEquals(13L, t["web"])
         assertEquals(7L, t["documents"])
         assertEquals(20L, t["first_token"])
-        assertEquals("web=13ms documents=7ms first_token=20ms prompt_tok=321", t.summary())
+        assertEquals("web=13ms documents=7ms first_token=20ms prompt_tok=321 phone_data_chars=4915", t.summary())
     }
 }

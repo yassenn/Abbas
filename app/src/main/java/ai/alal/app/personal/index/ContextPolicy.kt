@@ -23,11 +23,16 @@ object ContextPolicy {
     const val BM25_THRESHOLD = 4.0
     const val MIN_NCTX_FOR_DATA = 2048
     const val MIN_NCTX_FOR_TOOLS = 4096
-    const val MAX_BUDGET_CHARS = 16000
+    const val MAX_BUDGET_CHARS = 12000
     const val DEFAULT_BUDGET_PERCENT = 20
     const val MIN_BUDGET_PERCENT = 5
     const val MAX_BUDGET_PERCENT = 50
-    const val CHARS_PER_TOKEN = 4
+    /**
+     * Characters per token of phone data. Ordinary prose is about 4, but phone data is names,
+     * numbers, dates and short lines: on the S25 a block sized at 4 came out at about 2,400
+     * tokens where 1,640 were allowed. At 3 the block costs the share of the context it was given.
+     */
+    const val CHARS_PER_TOKEN = 3
     const val ALREADY_PROVIDED_NOTE = "(already provided above)"
 
     private val greeting = Regex(
@@ -171,7 +176,7 @@ object ContextPolicy {
         return contactName.split(Regex("[^\\p{L}\\p{N}]+")).any { it.equals(w, ignoreCase = true) }
     }
 
-    /** Character budget of the data block: [percent]% of n_ctx tokens at 4 chars/token, capped; 0 when n_ctx is small. */
+    /** Character budget of the data block: [percent]% of n_ctx tokens at [CHARS_PER_TOKEN], capped; 0 when n_ctx is small. */
     fun budgetChars(nCtx: Int, percent: Int = DEFAULT_BUDGET_PERCENT): Int {
         if (nCtx < MIN_NCTX_FOR_DATA) return 0
         val pct = percent.coerceIn(MIN_BUDGET_PERCENT, MAX_BUDGET_PERCENT)

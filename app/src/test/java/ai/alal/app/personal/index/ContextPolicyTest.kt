@@ -92,14 +92,16 @@ class ContextPolicyTest {
     @Test fun budgetScalesWithContext() {
         assertEquals(0, ContextPolicy.budgetChars(1024))
         assertEquals(0, ContextPolicy.budgetChars(2047))
-        assertEquals(1228, ContextPolicy.budgetChars(2048, 15))
-        assertEquals(2457, ContextPolicy.budgetChars(4096, 15))
-        assertEquals(6553, ContextPolicy.budgetChars(8192, 20))
-        assertEquals(16000, ContextPolicy.budgetChars(32768, 15))
-        assertEquals(16000, ContextPolicy.budgetChars(32768, 99))
-        // 8192 x 50% x 4 = 16384 chars, capped at 16000; 6144 x 50% x 4 = 12288 stays under the cap.
-        assertEquals(16000, ContextPolicy.budgetChars(8192, 50))
-        assertEquals(6144 * 50 * 4 / 100, ContextPolicy.budgetChars(6144, 50))
+        // Phone data runs at about 3 characters per token, so that is what the budget counts.
+        assertEquals(3, ContextPolicy.CHARS_PER_TOKEN)
+        assertEquals(921, ContextPolicy.budgetChars(2048, 15))
+        assertEquals(1843, ContextPolicy.budgetChars(4096, 15))
+        assertEquals(4915, ContextPolicy.budgetChars(8192, 20))
+        assertEquals(12000, ContextPolicy.budgetChars(32768, 15))
+        assertEquals(12000, ContextPolicy.budgetChars(32768, 99))
+        // 8192 x 50% x 3 = 12288 chars, capped at 12000; 6144 x 50% x 3 = 9216 stays under the cap.
+        assertEquals(12000, ContextPolicy.budgetChars(8192, 50))
+        assertEquals(6144 * 50 * 3 / 100, ContextPolicy.budgetChars(6144, 50))
         assertEquals(20, ContextPolicy.DEFAULT_BUDGET_PERCENT)
         assertEquals(ContextPolicy.budgetChars(8192, 20), ContextPolicy.budgetChars(8192))
         assertTrue(ContextPolicy.budgetChars(4096, 5) < ContextPolicy.budgetChars(4096, 50))

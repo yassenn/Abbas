@@ -1023,6 +1023,11 @@ class ChatViewModel(
             val actionInstructions =
                 if (cloud == null && PhoneActionParser.looksLikeActionRequest(text)) PhoneActionParser.instructions(personalSettings.writeCapabilities()) else ""
             trace.mark("phone_data")
+            // Sizes only, never the text: what each part of the context costs the model to read.
+            trace.put("web_chars", webContext.length.toLong())
+            trace.put("documents_chars", localContext.length.toLong())
+            trace.put("phone_data_chars", autoPhoneData.length.toLong())
+            trace.put("phone_activity_chars", phoneContext.length.toLong())
 
             // Only what belongs to this question. The date is part of the fixed system turn.
             val finalContext = buildString {
@@ -1226,7 +1231,8 @@ class ChatViewModel(
         PersonalSummarizer.collect(context, recordLocation = false)
         val contextSize = llmEngineManager.activeContext()
         // When the automatic data block is present, recent items are already in it; keep room for the extras only.
-        val budget = if (skipRecent) 1_200 else (contextSize * 6 / 5).coerceIn(1_200, 10_000)
+        // About 30% of the context, counted at the 3 characters per token phone data really costs.
+        val budget = if (skipRecent) 900 else (contextSize * 9 / 10).coerceIn(900, 7_500)
         val since = System.currentTimeMillis() - 48L * 60 * 60 * 1000
         val lines = ArrayList<String>()
         var used = 0

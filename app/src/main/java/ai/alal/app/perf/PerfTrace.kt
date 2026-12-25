@@ -3,7 +3,7 @@ package ai.alal.app.perf
 /**
  * Stage timings for one chat turn, from Send to the finished answer.
  *
- * Holds durations and token counts only: never the question, the answer or any
+ * Holds durations, token counts and sizes only: never the question, the answer or any
  * retrieved text, so a trace line is safe to log. Logging happens only when [enabled]
  * (debug builds). Pure Kotlin, unit tested.
  */
@@ -35,7 +35,7 @@ class PerfTrace(private val clock: () -> Long = System::nanoTime) {
 
     /** "retrieval=12ms prefill=840ms first_token=901ms ..." in insertion order. */
     fun summary(): String = stages.entries.joinToString(" ") { (k, v) ->
-        if (k.endsWith("_tok") || k.endsWith("_count")) "$k=$v" else "$k=${v}ms"
+        if (k.endsWith("_tok") || k.endsWith("_count") || k.endsWith("_chars")) "$k=$v" else "$k=${v}ms"
     }
 
     companion object {
