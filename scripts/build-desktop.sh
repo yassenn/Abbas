@@ -31,10 +31,12 @@
 #   PKG_MAINTAINER  maintainer line of the .deb            (default: "unknown <unknown@localhost>")
 #   PKG_CATEGORIES  desktop entry categories               (default: "Utility;")
 #   APPIMAGETOOL    the appimagetool program               (default: appimagetool on PATH)
+#   APPIMAGETOOL_SHA256  checksum the appimagetool file must have before it is run
+#                   (default: the official 1.9.1 x86_64 release's, see below; "any" to skip)
 #   GRADLE_LOCK     lock file shared by everyone building here (default: /tmp/gradle-build.lock)
 #   GRADLE_WORKERS  --max-workers                          (default: 2)
 set -uo pipefail
-if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,35p' "$0"; exit 0; fi
+if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,37p' "$0"; exit 0; fi
 
 project="$(cd "$1" 2>/dev/null && pwd)" || { echo "No such project folder: $1" >&2; exit 2; }
 shift
@@ -190,6 +192,11 @@ if [[ $status -eq 0 && -d "$app_dir" ]]; then
         appimage)
           tool="${APPIMAGETOOL:-appimagetool}"
           if ! command -v "$tool" >/dev/null; then say "appimage: skipped, appimagetool is not installed on this machine"; continue; fi
+          # https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          want="${APPIMAGETOOL_SHA256:-ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0}"
+          if [[ "$want" != "any" && "$(sha256sum "$(command -v "$tool")" | cut -d' ' -f1)" != "$want" ]]; then
+            say "appimage: FAILED, $(command -v "$tool") does not have the expected checksum, so it was not run"; status=1; continue
+          fi
           dir="$stage/$name.AppDir"
           mkdir -p "$dir/usr"
           cp -a "$app_dir/$name" "$dir/usr/app"
@@ -199,7 +206,11 @@ if [[ $status -eq 0 && -d "$app_dir" ]]; then
           image="$dist/$name-$version-$arch.AppImage"
           if ARCH="$arch" "$tool" --no-appstream "$dir" "$image" >> "$log" 2>&1; then
             chmod +x "$image"; artifact "$image"; packaged=$((packaged + 1))
-            if [[ "$secs" -gt 0 ]]; then start_check "AppImage" "$secs" "$dist/$name-appimage-start.log" "$image" || status=1; fi
+            if [[ "$secs" -gt 0 ]]; then
+              # Without FUSE an AppImage cannot mount itself; it then unpacks itself to run.
+              if [[ -e /dev/fuse ]] && command -v fusermount >/dev/null; then start_check "AppImage" "$secs" "$dist/$name-appimage-start.log" "$image" || status=1
+              else start_check "AppImage, extract-and-run for lack of FUSE" "$secs" "$dist/$name-appimage-start.log" "$image" --appimage-extract-and-run || status=1; fi
+            fi
           else say "appimage: FAILED, see $log"; status=1; fi
           ;;
         *) say "package: unknown format $fmt" ;;

@@ -284,6 +284,34 @@ object SelfTest {
         }
     }
 
+    /**
+     * `Alal --self-test-agent-probe <model file> [runs]`: the same small task several times with the
+     * desktop wording of the agent's instructions and with the shared code's own, to tell a wording
+     * problem from the model's own variation. Prints counts only.
+     */
+    fun agentProbe(modelPath: String?, runs: Int): Int {
+        requireNotNull(modelPath) { "give the path of a model file" }
+        NativeLibs.loadLlama()
+        for (desktop in listOf(true, false)) {
+            ai.alal.desktop.agent.DesktopWording.enabled = desktop
+            var passed = 0
+            repeat(runs) { i ->
+                val scratch = Files.createTempDirectory("alal-self-test").toFile()
+                try {
+                    runBlocking { agentTask(modelPath, scratch) }
+                    passed++
+                } catch (e: IllegalStateException) {
+                    println("self-test: probe, ${if (desktop) "desktop" else "shared"} wording, run ${i + 1}: ${e.message}")
+                } finally {
+                    scratch.deleteRecursively()
+                }
+            }
+            println("self-test: probe, ${if (desktop) "desktop" else "shared"} wording: $passed of $runs runs wrote the file")
+        }
+        ai.alal.desktop.agent.DesktopWording.enabled = true
+        return 0
+    }
+
     private const val AGENT_FACT = "Alal agent test 7421"
 
     private suspend fun CoroutineScope.agentTask(modelPath: String, scratch: File) {

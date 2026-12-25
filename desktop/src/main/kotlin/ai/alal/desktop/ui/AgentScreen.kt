@@ -79,6 +79,8 @@ enum class AgentSection(val label: String) { Tasks("Tasks"), Schedules("Schedule
 
 /** What is typed and chosen on the Agent screen. Kept outside it so the screen check can set it. */
 class AgentUi {
+    /** Index of the waiting step whose plan or arguments the person is editing, or null. */
+    var editingStep by mutableStateOf<Int?>(null)
     var section by mutableStateOf(AgentSection.Tasks)
     var goal by mutableStateOf("")
     var redirect by mutableStateOf("")
@@ -303,7 +305,7 @@ private fun ColumnScope.RunView(center: AgentCenter, state: AgentState, ui: Agen
             OutlinedButton(onClick = { center.newTask(); ui.goal = "" }) { Text("New task") }
         }
     }
-    state.pending?.let { ApprovalCard(center, it) }
+    state.pending?.let { ApprovalCard(center, it, ui) }
     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         items(state.steps, key = { it.index }) { StepCard(it) }
         if (!state.running) {
@@ -336,7 +338,7 @@ private fun ColumnScope.RunView(center: AgentCenter, state: AgentState, ui: Agen
 }
 
 @Composable
-private fun ApprovalCard(center: AgentCenter, step: AgentStep) {
+private fun ApprovalCard(center: AgentCenter, step: AgentStep, ui: AgentUi) {
     val plan = step.kind == AgentStepKind.PLAN
     Block(color = MaterialTheme.colorScheme.secondaryContainer) {
         Text(if (plan) "Approve this plan?" else "Allow this action?", style = MaterialTheme.typography.titleMedium)
@@ -352,7 +354,7 @@ private fun ApprovalCard(center: AgentCenter, step: AgentStep) {
                 modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
             )
         }
-        var editing by androidx.compose.runtime.remember(step.index) { mutableStateOf(false) }
+        val editing = ui.editingStep == step.index
         var draft by androidx.compose.runtime.remember(step.index) { mutableStateOf(if (plan) step.summary else step.argsJson.orEmpty()) }
         var problem by androidx.compose.runtime.remember(step.index) { mutableStateOf<String?>(null) }
         if (editing) {
@@ -368,14 +370,17 @@ private fun ApprovalCard(center: AgentCenter, step: AgentStep) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 Button(onClick = {
                     val reason = ApprovalEdit.problem(plan, draft)
-                    if (reason != null) problem = reason else center.decide(ApprovalDecision.Edit(draft.trim()))
+                    if (reason != null) problem = reason else {
+                        ui.editingStep = null
+                        center.decide(ApprovalDecision.Edit(draft.trim()))
+                    }
                 }) { Text("Use this") }
-                OutlinedButton(onClick = { editing = false; problem = null }) { Text("Back") }
+                OutlinedButton(onClick = { ui.editingStep = null; problem = null }) { Text("Back") }
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 Button(onClick = { center.decide(ApprovalDecision.Approve) }) { Text(if (plan) "Approve plan" else "Allow") }
-                OutlinedButton(onClick = { editing = true }) { Text(if (plan) "Edit plan" else "Edit first") }
+                OutlinedButton(onClick = { ui.editingStep = step.index }) { Text(if (plan) "Edit plan" else "Edit first") }
                 OutlinedButton(onClick = { center.decide(ApprovalDecision.Reject) }) { Text(if (plan) "Reject plan" else "Don't allow") }
             }
         }

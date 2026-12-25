@@ -119,10 +119,16 @@ class LlamaChatEngine : ChatEngine {
         )
     }
 
-    override fun reply(messages: List<Pair<String, String>>, maxTokens: Int, temperature: Float): Flow<String> = flow {
+    override fun reply(messages: List<Pair<String, String>>, maxTokens: Int, temperature: Float): Flow<String> =
+        reply(messages, maxTokens, temperature, thinking = true)
+
+    override fun replyPlain(messages: List<Pair<String, String>>, maxTokens: Int, temperature: Float): Flow<String> =
+        reply(messages, maxTokens, temperature, thinking = false)
+
+    private fun reply(messages: List<Pair<String, String>>, maxTokens: Int, temperature: Float, thinking: Boolean): Flow<String> = flow {
         check(loaded) { "No model is loaded." }
         LlamaJni.setSamplerParams(temperature.coerceIn(0f, 2f), TOP_P, -1)
-        val result = LlamaJni.submitMessages(messagesJson(messages), maxTokens, true)
+        val result = LlamaJni.submitMessages(messagesJson(messages), maxTokens, thinking)
         lastPromptTokens = LlamaJni.lastSubmitStats()?.getOrNull(0) ?: 0
         if (result != 0) {
             throw IllegalStateException(

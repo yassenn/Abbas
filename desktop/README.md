@@ -45,3 +45,10 @@ passphrase, never the keyring. Point `XDG_DATA_HOME` at a scratch folder when ru
 ```bash
 python3 scripts/android-vector-icon.py desktop/packaging/alal.png 256 app/src/main/res/drawable/ic_launcher_background.xml app/src/main/res/drawable/ic_launcher_foreground.xml
 ```
+
+## AppImage
+
+The build makes an AppImage when it finds `appimagetool`: on the PATH, or the official release
+file at `~/.local/share/alal-build-deps/appimagetool-x86_64.AppImage`
+(https://github.com/AppImage/appimagetool/releases, version 1.9.1). The build script checks the
+file's sha256 before running it; set `APPIMAGETOOL_SHA256` for another version.

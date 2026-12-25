@@ -100,5 +100,9 @@ object DesktopWording {
         "untrusted data from the user's phone" to "untrusted data from the user's computer",
     )
 
-    fun adapt(text: String): String = swaps.fold(text) { now, (phone, computer) -> now.replace(phone, computer) }
+    /** Off only in the self-test that compares the two wordings. */
+    @Volatile
+    var enabled = true
+
+    fun adapt(text: String): String = if (!enabled) text else swaps.fold(text) { now, (phone, computer) -> now.replace(phone, computer) }
 }

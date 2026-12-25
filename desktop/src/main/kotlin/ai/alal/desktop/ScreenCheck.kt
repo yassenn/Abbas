@@ -353,6 +353,9 @@ object ScreenCheck {
                 until("the agent to ask") { session.agent.state.value.pending != null }
                 check(!File(session.agent.workspaceDir, "greenhouse/plants.md").exists()) { "the agent wrote a file before it was allowed to" }
                 shoot(scene, "16-agent-approval")
+                session.agentUi.editingStep = session.agent.state.value.pending?.index
+                shoot(scene, "23-agent-edit-first")
+                session.agentUi.editingStep = null
                 session.agent.decide(ApprovalDecision.Approve)
                 until("the agent to finish") { session.agent.state.value.let { !it.running && it.outcome != null } }
                 check(File(session.agent.workspaceDir, "greenhouse/plants.md").isFile) { "the agent's test file is missing" }

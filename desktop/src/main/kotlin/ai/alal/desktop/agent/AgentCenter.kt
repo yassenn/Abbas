@@ -112,9 +112,9 @@ class ChatAgentModel(private val chat: ChatController) : AgentModel {
     /** The reply without the model's reasoning, which is never an instruction or an answer. */
     private fun visible(engine: ChatEngine, messages: List<Pair<String, String>>): Flow<String> = flow {
         val raw = StringBuilder()
-        engine.reply(messages, MAX_TOKENS, TEMPERATURE).collect { raw.append(it) }
+        engine.replyPlain(messages, MAX_TOKENS, TEMPERATURE).collect { raw.append(it) }
         val markers = engine.thinkingMarkers()
-        emit(splitThinking(raw.toString(), markers.start, markers.ends, markers.supported).text)
+        emit(splitThinking(raw.toString(), markers.start, markers.ends, markers.supported, thinkingEnabled = false).text)
     }
 
     private companion object {

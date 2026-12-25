@@ -50,6 +50,14 @@ interface ChatEngine {
     /** Loads the model file at [path], replacing any loaded model. */
     suspend fun load(path: String, options: EngineOptions = EngineOptions()): LoadedModel
 
+    /**
+     * The reply with the model's reasoning switched off, where the model can do that. The agent
+     * asks this way, as the Android app does: a model that reasons first can put its tool call
+     * inside the reasoning, where it is never read.
+     */
+    fun replyPlain(messages: List<Pair<String, String>>, maxTokens: Int, temperature: Float): Flow<String> =
+        reply(messages, maxTokens, temperature)
+
     /** Streams the reply to [messages] (role to content, oldest first) piece by piece. */
     fun reply(
         messages: List<Pair<String, String>>,
