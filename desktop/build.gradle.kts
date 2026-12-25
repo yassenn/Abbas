@@ -26,6 +26,8 @@ kotlin {
         kotlin.include("ai/alal/llama/LlamaJni.kt")
         // The desktop stand-in for Android's generated BuildConfig.
         kotlin.include("ai/alal/app/BuildConfig.kt")
+        // The desktop's offline version of the Android app's ModelCatalog object.
+        kotlin.include("ai/alal/app/inference/ModelCatalogDesktop.kt")
         // The patterns apply to every source folder of this set: the desktop code plus the listed shared files.
         kotlin.include("ai/alal/desktop/**")
         kotlin.include(sharedSources)
@@ -41,10 +43,41 @@ dependencies {
     implementation("org.json:json:20261213")
     implementation("org.mozilla:rhino:1.7.15.1")
 
+    // Encrypted storage: SQLite with SQLCipher-compatible page encryption (SQLite3 Multiple Ciphers).
+    implementation("io.github.willena:sqlite-jdbc:3.53.4.0")
+    // The database key lives in the desktop keyring (Secret Service, over D-Bus).
+    implementation("de.swiesend:secret-service:1.8.1-jdk17")
+    // Argon2id, for the passphrase fallback when there is no keyring.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    // The libraries above log through SLF4J. Nothing is logged: this binding discards it all.
+    implementation("org.slf4j:slf4j-nop:2.0.20")
+    // Room's annotations only (no Room runtime), so the Android entities and DAO interfaces
+    // compile unchanged and the desktop database keeps their table and column names.
+    implementation("androidx.room:room-common:2.8.5")
+
     testImplementation("junit:junit:4.13.2")
 }
 
+// The catalogue's public key, read from the Android source so there is one copy of it.
+val catalogKey by tasks.registering {
+    val source = rootDir.resolve("../app/src/main/java/ai/alal/app/inference/ModelCatalog.kt")
+    val out = layout.buildDirectory.file("generated/catalog/alal-catalog.properties")
+    inputs.file(source)
+    outputs.file(out)
+    doLast {
+        val key = Regex("""PUBLIC_KEY\s*=\s*"([A-Za-z0-9+/=]+)"""").find(source.readText())?.groupValues?.get(1)
+            ?: error("PUBLIC_KEY not found in ${source.path}")
+        out.get().asFile.apply { parentFile.mkdirs() }.writeText("publicKey=$key\n")
+    }
+}
+
 tasks.processResources {
+    // The signed model catalogue and its public key, bundled so it is verified offline.
+    from(rootDir.resolve("../catalog")) {
+        include("models.json", "models.json.sig")
+        into("catalog")
+    }
+    from(catalogKey)
     val appVersion = project.version.toString()
     inputs.property("version", appVersion)
     filesMatching("alal-desktop.properties") { expand("version" to appVersion) }
@@ -105,7 +138,8 @@ compose.desktop {
             packageName = "Alal"
             packageVersion = project.version.toString()
             description = "Private AI that runs on this computer"
-            modules("jdk.unsupported")
+            // java.sql: the encrypted database driver. The rest: the D-Bus client that talks to the keyring.
+            modules("jdk.unsupported", "java.sql", "java.naming", "java.security.jgss", "java.management", "jdk.security.auth")
             appResourcesRootDir.set(appResources)
         }
     }

@@ -1,5 +1,6 @@
 package ai.alal.desktop.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,10 +19,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,57 +53,145 @@ import ai.alal.app.ui.theme.Space
 import ai.alal.desktop.chat.ChatController
 import ai.alal.desktop.chat.ChatMessage
 import ai.alal.desktop.chat.ChatState
+import ai.alal.desktop.chat.Conversation
 import ai.alal.desktop.chat.ModelState
 import ai.alal.desktop.chat.Role
 import java.io.File
 
+/** Saved conversations on the left, the open one on the right. */
 @Composable
 fun ChatScreen(state: ChatState, controller: ChatController, onPickModel: () -> Unit) {
-    when (val model = state.model) {
-        ModelState.None -> ModelPrompt(
-            AlalIcons.Chat, "Load a model to start",
-            "Choose a GGUF model file on this computer. The model runs here and nothing you write leaves it.",
-            "Choose a model file", onPickModel,
-        )
-        is ModelState.Loading -> LoadingModel(model.path)
-        is ModelState.Failed -> ModelPrompt(
-            AlalIcons.Error, "Couldn't load ${File(model.path).name}", model.reason,
-            "Choose another file", onPickModel,
-        )
-        is ModelState.Ready -> Conversation(state, model.model.name, controller)
+    Row(Modifier.fillMaxSize()) {
+        ConversationList(state, controller)
+        Divider()
+        ConversationPane(state, controller, onPickModel)
     }
 }
 
 @Composable
-private fun Conversation(state: ChatState, modelName: String, controller: ChatController) {
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl),
+private fun ConversationList(state: ChatState, controller: ChatController) {
+    var renaming by remember { mutableStateOf<Conversation?>(null) }
+    var deleting by remember { mutableStateOf<Conversation?>(null) }
+
+    Column(Modifier.width(264.dp).fillMaxHeight().padding(vertical = Space.l)) {
+        Text("Chat", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = Space.l))
+        Spacer(Modifier.size(Space.m))
+        OutlinedButton(
+            onClick = controller::newChat,
+            enabled = state.currentId != null || state.messages.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.l),
         ) {
+            Icon(AlalIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(Space.s))
+            Text("New chat")
+        }
+        Spacer(Modifier.size(Space.m))
+        if (state.conversations.isEmpty()) {
             Text(
-                modelName,
-                style = MaterialTheme.typography.labelLarge,
+                "Conversations you have are saved here, encrypted on this computer.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.padding(horizontal = Space.l),
             )
-            TextButton(onClick = controller::newChat, enabled = state.messages.isNotEmpty()) {
-                Icon(AlalIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(Space.s))
-                Text("New chat")
+        } else {
+            LazyColumn(contentPadding = PaddingValues(horizontal = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                items(state.conversations, key = { it.id }) { conversation ->
+                    val selected = conversation.id == state.currentId
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background)
+                            .clickable { controller.open(conversation.id) }
+                            .padding(horizontal = Space.s, vertical = Space.s),
+                    ) {
+                        Text(
+                            conversation.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (selected) {
+                            Row {
+                                TextButton(onClick = { renaming = conversation }) { Text("Rename") }
+                                TextButton(onClick = { deleting = conversation }) { Text("Delete") }
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+
+    renaming?.let { conversation ->
+        var title by remember(conversation.id) { mutableStateOf(conversation.title) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Rename conversation") },
+            text = {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(ChatController.MAX_TITLE) },
+                    label = { Text("Name") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { controller.rename(conversation.id, title); renaming = null },
+                    enabled = title.isNotBlank(),
+                ) { Text("Rename") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
+        )
+    }
+
+    deleting?.let { conversation ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete “${conversation.title}”?") },
+            text = { Text("This conversation and all its messages are removed from this computer. This can't be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = { controller.delete(conversation.id); deleting = null },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Delete conversation") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep conversation") } },
+        )
+    }
+}
+
+@Composable
+private fun ConversationPane(state: ChatState, controller: ChatController, onPickModel: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        val model = state.model
+        Text(
+            when (model) {
+                is ModelState.Ready -> model.model.name
+                is ModelState.Loading -> loadingText(model)
+                else -> "No model loaded"
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl).padding(top = Space.xl, bottom = Space.s),
+        )
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.messages.isEmpty()) {
                 Text(
-                    "Ask anything. The reply is written on this computer.",
+                    if (model is ModelState.Ready) "Ask anything. The reply is written on this computer."
+                    else "Load a model to start. It runs on this computer and nothing you write leaves it.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center).padding(Space.xl),
+                    modifier = Modifier.align(Alignment.Center).padding(Space.xl).widthIn(max = 420.dp),
                 )
             } else {
                 MessageList(state.messages)
@@ -105,7 +199,45 @@ private fun Conversation(state: ChatState, modelName: String, controller: ChatCo
         }
 
         state.error?.let { ErrorBanner(it, controller::dismissError) }
-        Composer(state.generating, onSend = controller::send, onStop = controller::stop)
+        when (model) {
+            is ModelState.Ready -> Composer(state.generating, onSend = controller::send, onStop = controller::stop)
+            is ModelState.Loading -> ModelBar {
+                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Space.m))
+                Text(
+                    loadingText(model) + if (model.checking) ". Checking it against the model list." else ". Large models can take a minute.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            is ModelState.Failed -> ModelBar {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    Text("Couldn't load ${File(model.path).name}", style = MaterialTheme.typography.titleSmall)
+                    Text(model.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.width(Space.l))
+                Button(onClick = onPickModel) { Text("Choose another file") }
+            }
+            ModelState.None -> ModelBar {
+                Text("No model is loaded.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Button(onClick = onPickModel) {
+                    Icon(AlalIcons.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(Space.s))
+                    Text("Choose a model file")
+                }
+            }
+        }
+    }
+}
+
+/** Takes the composer's place while there is no model to write to. */
+@Composable
+private fun ModelBar(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl).padding(bottom = Space.l),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(Space.l), content = content)
     }
 }
 
@@ -114,7 +246,7 @@ private fun MessageList(messages: List<ChatMessage>) {
     val list = rememberLazyListState()
     val last = messages.last()
     // Follow the reply as it is written.
-    LaunchedEffect(messages.size, last.text.length, last.thought?.length) {
+    LaunchedEffect(messages.size, last.id, last.text.length, last.thought?.length) {
         list.scrollToItem(messages.lastIndex, Int.MAX_VALUE / 2)
     }
     SelectionContainer {
@@ -164,7 +296,7 @@ private fun AssistantMessage(message: ChatMessage) {
         val notes = buildList {
             if (message.stopped) add("Stopped")
             message.stats?.let { stats ->
-                add("${stats.tokens} tokens")
+                stats.tokens?.let { add("$it tokens") }
                 stats.tokensPerSecond?.let { add("%.1f tokens/s".format(it)) }
             }
         }
@@ -180,7 +312,7 @@ private fun AssistantMessage(message: ChatMessage) {
 
 /** The model's reasoning: closed by default, opened with a click. */
 @Composable
-private fun Thought(id: Long, thought: String, thinking: Boolean) {
+private fun Thought(id: String, thought: String, thinking: Boolean) {
     var open by remember(id) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Row(

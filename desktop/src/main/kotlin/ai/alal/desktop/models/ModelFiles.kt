@@ -1,0 +1,58 @@
+package ai.alal.desktop.models
+
+import ai.alal.app.data.ModelConfig
+import java.io.File
+import java.security.MessageDigest
+
+/** What checking a local model file against the model list found. */
+sealed interface ImportCheck {
+    /** The file is in the list and its checksum matches. */
+    data class Verified(val entry: ModelConfig) : ImportCheck
+
+    /** The file has a listed name but different contents: damaged, cut short or changed. */
+    data class Mismatch(val entry: ModelConfig) : ImportCheck
+
+    /** The file is not in the list, so there is nothing to check it against. */
+    data object NotListed : ImportCheck
+}
+
+object ModelFiles {
+    /** The list entry a file with this name claims to be, if any. */
+    fun entryFor(file: File, catalogue: List<ModelConfig>): ModelConfig? =
+        catalogue.firstOrNull { it.ggufFile.equals(file.name, ignoreCase = true) && !it.sha256.isNullOrEmpty() }
+
+    /** Reads the whole file to compare its SHA-256 with the list's; slow for large files. */
+    fun check(file: File, catalogue: List<ModelConfig>): ImportCheck {
+        val entry = entryFor(file, catalogue) ?: return ImportCheck.NotListed
+        return if (sha256(file).equals(entry.sha256, ignoreCase = true)) ImportCheck.Verified(entry) else ImportCheck.Mismatch(entry)
+    }
+
+    fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 20)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+}
+
+/** How much memory this computer has, to say which models fit. */
+object Memory {
+    // Left for the system and other programs when judging whether a model fits.
+    private const val HEADROOM_BYTES = 2_000_000_000L
+
+    /** Total RAM in bytes from the text of /proc/meminfo, or 0 when it cannot tell. */
+    fun totalBytes(meminfo: String): Long =
+        Regex("""^MemTotal:\s+(\d+)\s*kB""", RegexOption.MULTILINE).find(meminfo)?.groupValues?.get(1)?.toLongOrNull()?.times(1024) ?: 0L
+
+    fun totalBytes(): Long = try { totalBytes(File("/proc/meminfo").readText()) } catch (_: Exception) { 0L }
+
+    /** True, false, or null when this computer's memory is unknown. */
+    fun fits(model: ModelConfig, totalRam: Long): Boolean? =
+        if (totalRam <= 0) null else model.estimatedRamBytes + HEADROOM_BYTES <= totalRam
+}

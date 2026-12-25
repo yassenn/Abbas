@@ -78,4 +78,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         ${LLAMA_SRC}/ggml/include
         ${LLAMA_SRC}/ggml/src)
 
+# Nothing from the JNI sources is printed (see quiet_log.h).
+target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -include ${CMAKE_CURRENT_LIST_DIR}/quiet_log.h)
+
 target_link_libraries(${CMAKE_PROJECT_NAME} llama llama-common mtmd)

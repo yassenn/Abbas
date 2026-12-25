@@ -1,6 +1,13 @@
 package ai.alal.desktop
 
 import ai.alal.app.core.RustCore
+import ai.alal.app.data.ChatSessionEntity
+import ai.alal.app.data.MessageEntity
+import ai.alal.app.inference.ModelCatalog
+import ai.alal.desktop.data.DataDir
+import ai.alal.desktop.data.LockState
+import ai.alal.desktop.data.SecretServiceKeyring
+import ai.alal.desktop.data.Vault
 import ai.alal.desktop.chat.LlamaChatEngine
 import ai.alal.desktop.nativelib.NativeLibs
 import kotlinx.coroutines.runBlocking
@@ -16,6 +23,8 @@ object SelfTest {
     fun run(modelPath: String?): Int = try {
         println("self-test: Alal ${AppInfo.version}, libraries in ${NativeLibs.dir ?: "(missing)"}")
         println("self-test: rust core ${if (RustCore.available) "loaded" else "not loaded (Kotlin fallback)"}")
+        println("self-test: model list ${if (ModelCatalog.verified) "signature verified, ${ModelCatalog.models.size} models" else "NOT verified"}")
+        check(ModelCatalog.verified) { "the bundled model list failed its signature check" }
         NativeLibs.loadLlama()
         println("self-test: model engine loaded")
         if (modelPath != null) runBlocking { chat(modelPath) }
@@ -25,6 +34,50 @@ object SelfTest {
         println("self-test: FAILED, ${e.message ?: e.javaClass.simpleName}")
         1
     }
+
+    /**
+     * `Alal --self-test-store write|read|forget`: checks that a conversation survives a
+     * restart. `write` saves a fixed test conversation in the encrypted store, `read` (a
+     * new process) finds it and removes it, `forget` removes the store's key from the
+     * keyring. Meant to be run with XDG_DATA_HOME pointing at a scratch folder.
+     */
+    fun store(step: String?): Int = try {
+        val keyring = SecretServiceKeyring()
+        val vault = Vault(DataDir.default(), keyring)
+        if (step == "forget") {
+            keyring.delete(vault.databaseFile)
+            println("self-test: store key removed from the keyring")
+        } else {
+            val open = vault.start() as? LockState.Open ?: error("the store did not open with the keyring")
+            open.database.use { db ->
+                runBlocking {
+                    when (step) {
+                        "write" -> {
+                            db.messages.insertSession(ChatSessionEntity(TEST_ID, "Self-test", TEST_TEXT, 1L))
+                            db.messages.insertMessage(MessageEntity(id = TEST_ID, sessionId = TEST_ID, text = TEST_TEXT, isUser = true, timestamp = 1L))
+                            println("self-test: store write ok, key kept in ${open.keyKeptIn.name.lowercase()}, file ${db.file}")
+                        }
+                        "read" -> {
+                            val found = db.messages.messages(TEST_ID).any { it.text == TEST_TEXT } &&
+                                db.messages.sessions().any { it.id == TEST_ID }
+                            db.messages.deleteMessagesForSession(TEST_ID)
+                            db.messages.deleteSession(TEST_ID)
+                            check(found) { "the conversation written before the restart was not found" }
+                            println("self-test: store read ok, the conversation survived a restart")
+                        }
+                        else -> error("use write, read or forget")
+                    }
+                }
+            }
+        }
+        0
+    } catch (e: Throwable) {
+        println("self-test: FAILED, ${e.message ?: e.javaClass.simpleName}")
+        1
+    }
+
+    private const val TEST_ID = "alal-self-test"
+    private const val TEST_TEXT = "Alal self-test conversation"
 
     private suspend fun chat(modelPath: String) {
         val engine = LlamaChatEngine()

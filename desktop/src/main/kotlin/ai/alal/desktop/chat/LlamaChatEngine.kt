@@ -35,7 +35,7 @@ class LlamaChatEngine : ChatEngine {
     var lastPromptTokens: Int = 0
         private set
 
-    override suspend fun load(path: String): LoadedModel = withContext(dispatcher) {
+    override suspend fun load(path: String, options: EngineOptions): LoadedModel = withContext(dispatcher) {
         val file = File(path)
         if (!file.isFile) throw IllegalStateException("That file no longer exists.")
         if (!file.canRead()) throw IllegalStateException("Alal is not allowed to read that file.")
@@ -54,25 +54,25 @@ class LlamaChatEngine : ChatEngine {
         if (LlamaJni.loadModel(file.absolutePath, false) != 0) {
             throw IllegalStateException("The model could not be loaded. The file may be damaged, or of a kind this version does not support.")
         }
-        val plan = Threads.forThisComputer()
-        if (LlamaJni.createContext(CONTEXT_TOKENS, plan.generate, plan.batch, BATCH) != 0) {
+        val plan = if (options.threads > 0) ThreadPlan(options.threads, options.threads) else Threads.forThisComputer()
+        if (LlamaJni.createContext(options.contextTokens, plan.generate, plan.batch, BATCH) != 0) {
             LlamaJni.unload()
             throw IllegalStateException("There is not enough free memory to run this model.")
         }
         loaded = true
-        LlamaJni.setSamplerParams(TEMPERATURE, TOP_P, -1)
         markers = readMarkers()
         LoadedModel(
             name = file.name.removeSuffix(".gguf"),
             path = file.absolutePath,
             sizeBytes = file.length(),
             threads = plan.generate,
-            contextTokens = CONTEXT_TOKENS,
+            contextTokens = options.contextTokens,
         )
     }
 
-    override fun reply(messages: List<Pair<String, String>>, maxTokens: Int): Flow<String> = flow {
+    override fun reply(messages: List<Pair<String, String>>, maxTokens: Int, temperature: Float): Flow<String> = flow {
         check(loaded) { "No model is loaded." }
+        LlamaJni.setSamplerParams(temperature.coerceIn(0f, 2f), TOP_P, -1)
         val result = LlamaJni.submitMessages(messagesJson(messages), maxTokens, true)
         lastPromptTokens = LlamaJni.lastSubmitStats()?.getOrNull(0) ?: 0
         if (result != 0) {
@@ -135,9 +135,7 @@ class LlamaChatEngine : ChatEngine {
     }
 
     companion object {
-        const val CONTEXT_TOKENS = 8192
         private const val BATCH = 512
-        private const val TEMPERATURE = 0.7f
         private const val TOP_P = 0.95f
     }
 }

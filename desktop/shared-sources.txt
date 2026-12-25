@@ -1,18 +1,13 @@
 # Kotlin files of the Android app that the desktop build compiles straight from
 # app/src/main/java (no copies). One path per line, relative to that folder.
 # A file belongs here only if it compiles on the desktop JVM without changes.
+# Room entities and DAO interfaces are here too: they only need Room's annotations.
 #
 # Left out for now. They have no Android imports but need a type from a file that does
-# (Room entities, the model catalogue, the voice pack manager), so they wait for those:
-#   ai/alal/app/agent/SkillStore.kt
-#   ai/alal/app/data/ModelConfig.kt
-#   ai/alal/app/data/SummaryMigration.kt
+# (summary storage on Android preferences, the voice pack manager, phone data tools):
 #   ai/alal/app/mcp/PersonalTools.kt
-#   ai/alal/app/personal/index/PersonalIndexLogic.kt
 #   ai/alal/app/personal/SummaryManager.kt
 #   ai/alal/app/personal/SummaryPrompts.kt
-#   ai/alal/app/viewmodel/ChatUiState.kt
-#   ai/alal/app/viewmodel/SummaryListModel.kt
 #   ai/alal/app/voice/neural/NeuralPackFiles.kt
 #   ai/alal/app/voice/neural/PiperVoiceAssembler.kt
 #   ai/alal/app/voice/neural/VoicePack.kt
@@ -24,12 +19,25 @@
 #   ai/alal/app/repository/WebSearchRepository.kt
 
 ai/alal/app/agent/AgentSchedule.kt
+ai/alal/app/agent/SkillStore.kt
 ai/alal/app/core/NativeCore.kt
 ai/alal/app/core/RustCore.kt
+ai/alal/app/data/AgentEntities.kt
+ai/alal/app/data/ChatSessionEntity.kt
+ai/alal/app/data/ChunkEntity.kt
 ai/alal/app/data/ContextWindow.kt
+ai/alal/app/data/DocumentEntity.kt
 ai/alal/app/data/EmailAccount.kt
 ai/alal/app/data/GenerationSettings.kt
+ai/alal/app/data/KnowledgeDao.kt
+ai/alal/app/data/MessageDao.kt
+ai/alal/app/data/MessageEntity.kt
+ai/alal/app/data/ModelConfig.kt
 ai/alal/app/data/ModelFit.kt
+ai/alal/app/data/PersonalDao.kt
+ai/alal/app/data/PersonalEntities.kt
+ai/alal/app/data/PersonalIndexEntity.kt
+ai/alal/app/data/SummaryMigration.kt
 ai/alal/app/data/SummaryOptions.kt
 ai/alal/app/data/SystemPromptSettings.kt
 ai/alal/app/inference/CpuTopology.kt
@@ -50,12 +58,15 @@ ai/alal/app/perf/PerfTrace.kt
 ai/alal/app/personal/DigestParser.kt
 ai/alal/app/personal/index/ChatContextBuilder.kt
 ai/alal/app/personal/index/ContextPolicy.kt
+ai/alal/app/personal/index/PersonalIndexLogic.kt
 ai/alal/app/repository/Retrieval.kt
 ai/alal/app/ui/MarkdownBlocks.kt
 ai/alal/app/ui/promptbuilder/PromptBuilder.kt
 ai/alal/app/ui/settings/SettingsRegistry.kt
 ai/alal/app/ui/theme/Color.kt
 ai/alal/app/ui/theme/Type.kt
+ai/alal/app/viewmodel/ChatUiState.kt
+ai/alal/app/viewmodel/SummaryListModel.kt
 ai/alal/app/viewmodel/ThinkingSplit.kt
 ai/alal/app/voice/conversation/ConversationMachine.kt
 ai/alal/app/voice/neural/Sha256Verify.kt

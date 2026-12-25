@@ -7,13 +7,7 @@ import ai.alal.app.ui.theme.AlalDarkColors
 import ai.alal.app.ui.theme.AlalLightColors
 import ai.alal.app.ui.theme.AlalShapes
 import ai.alal.app.ui.theme.AlalTypography
-
-/** What the person picked in Settings. Kept in memory only for now. */
-enum class ThemeChoice(val label: String) {
-    System("Match system"),
-    Light("Light"),
-    Dark("Dark"),
-}
+import ai.alal.desktop.data.ThemeChoice
 
 /**
  * The Android app's Material 3 theme on the desktop. Colours, type and shapes come from

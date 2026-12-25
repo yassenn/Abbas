@@ -5,31 +5,42 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import ai.alal.desktop.chat.ChatController
+import ai.alal.app.inference.ModelCatalog
 import ai.alal.desktop.chat.LlamaChatEngine
+import ai.alal.desktop.data.DataDir
+import ai.alal.desktop.data.SecretServiceKeyring
+import ai.alal.desktop.data.Vault
 import ai.alal.desktop.nativelib.NativeLibs
 import ai.alal.desktop.ui.AlalDesktopApp
+import ai.alal.desktop.ui.AppModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.swing.Swing
-import kotlinx.coroutines.Dispatchers
 import java.awt.Dimension
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
     NativeLibs.prepareCore()
-    if (args.firstOrNull() == "--self-test") {
-        exitProcess(SelfTest.run(args.getOrNull(1)))
+    ModelCatalog.loadBundled()
+    when (args.firstOrNull()) {
+        "--self-test" -> exitProcess(SelfTest.run(args.getOrNull(1)))
+        "--self-test-store" -> exitProcess(SelfTest.store(args.getOrNull(1)))
     }
 
-    val controller = ChatController(LlamaChatEngine(), CoroutineScope(SupervisorJob() + Dispatchers.Swing))
-    // `Alal --model <file.gguf>` opens with that model loading.
-    args.indexOf("--model").takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }?.let(controller::loadModel)
+    val model = AppModel(
+        vault = Vault(DataDir.default(), SecretServiceKeyring()),
+        engine = LlamaChatEngine(),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Swing),
+        // `Alal --model <file.gguf>` opens with that model loading.
+        startModel = args.indexOf("--model").takeIf { it >= 0 }?.let { args.getOrNull(it + 1) },
+    )
+    model.start()
     application {
-        val state = rememberWindowState(size = DpSize(1100.dp, 720.dp))
+        val state = rememberWindowState(size = DpSize(1180.dp, 760.dp))
         Window(onCloseRequest = ::exitApplication, title = AppInfo.NAME, state = state) {
-            window.minimumSize = Dimension(720, 480)
-            AlalDesktopApp(controller, window)
+            window.minimumSize = Dimension(860, 520)
+            AlalDesktopApp(model, window)
         }
     }
 }

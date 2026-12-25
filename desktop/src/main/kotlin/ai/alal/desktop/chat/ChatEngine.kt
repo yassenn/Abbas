@@ -18,6 +18,9 @@ data class LoadedModel(
     val contextTokens: Int,
 )
 
+/** How a model is loaded. [threads] 0 means one per physical core. */
+data class EngineOptions(val threads: Int = 0, val contextTokens: Int = 8192)
+
 /**
  * A local model that can hold a conversation. The chat screen's state logic talks to this
  * and not to the native code, so it can be tested without a model.
@@ -26,10 +29,14 @@ data class LoadedModel(
  */
 interface ChatEngine {
     /** Loads the model file at [path], replacing any loaded model. */
-    suspend fun load(path: String): LoadedModel
+    suspend fun load(path: String, options: EngineOptions = EngineOptions()): LoadedModel
 
     /** Streams the reply to [messages] (role to content, oldest first) piece by piece. */
-    fun reply(messages: List<Pair<String, String>>, maxTokens: Int = DEFAULT_MAX_TOKENS): Flow<String>
+    fun reply(
+        messages: List<Pair<String, String>>,
+        maxTokens: Int = DEFAULT_MAX_TOKENS,
+        temperature: Float = DEFAULT_TEMPERATURE,
+    ): Flow<String>
 
     fun thinkingMarkers(): ThinkingMarkers
 
@@ -41,5 +48,6 @@ interface ChatEngine {
 
     companion object {
         const val DEFAULT_MAX_TOKENS = 2048
+        const val DEFAULT_TEMPERATURE = 0.7f
     }
 }

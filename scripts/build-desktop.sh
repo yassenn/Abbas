@@ -18,14 +18,15 @@
 #   NEED_TOOLS      extra programs the build needs, e.g. "cmake cargo c++" (default: none)
 #   NATIVE_DIR      folder of bundled native libraries, relative to the project, to list
 #                   in the report and require to be non-empty (default: none)
-#   SELFTEST_ARGS   run each packaged app once with these arguments and require exit 0;
-#                   its "self-test:" lines go into the report (default: none = skip)
-#   SELFTEST_TIMEOUT  seconds allowed for that run          (default: 600)
+#   SELFTEST_ARGS   run each packaged app with these arguments and require exit 0; several
+#                   runs are separated by ";" and happen in order, each a new process.
+#                   Their "self-test:" lines go into the report (default: none = skip)
+#   SELFTEST_TIMEOUT  seconds allowed for each run          (default: 600)
 #   SMOKE_SECONDS   start each packaged app for this long and check it stays up (default: 0 = skip)
 #   GRADLE_LOCK     lock file shared by everyone building here (default: /tmp/gradle-build.lock)
 #   GRADLE_WORKERS  --max-workers                          (default: 2)
 set -uo pipefail
-if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,26p' "$0"; exit 0; fi
+if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,27p' "$0"; exit 0; fi
 
 project="$(cd "$1" 2>/dev/null && pwd)" || { echo "No such project folder: $1" >&2; exit 2; }
 shift
@@ -118,11 +119,17 @@ if [[ $status -eq 0 && -d "$app_dir" ]]; then
 
     # 6. Optional self-test: the packaged app checks itself and exits.
     if [[ -n "${SELFTEST_ARGS:-}" ]]; then
-      out="$dist/$name-selftest.log"
-      # shellcheck disable=SC2086
-      timeout "${SELFTEST_TIMEOUT:-600}" "$app/bin/$name" $SELFTEST_ARGS > "$out" 2>&1; rc=$?
-      grep '^self-test:' "$out" | tee -a "$report"
-      if [[ $rc -ne 0 ]]; then say "self-test: FAILED (exit $rc), see $out"; status=1; fi
+      out="$dist/$name-selftest.log"; : > "$out"
+      IFS=';' read -ra runs <<< "$SELFTEST_ARGS"
+      for run in "${runs[@]}"; do
+        [[ -n "${run// /}" ]] || continue
+        part="$(mktemp)"
+        # shellcheck disable=SC2086
+        timeout "${SELFTEST_TIMEOUT:-600}" "$app/bin/$name" $run > "$part" 2>&1; rc=$?
+        grep '^self-test:' "$part" | tee -a "$report"
+        cat "$part" >> "$out"; rm -f "$part"
+        if [[ $rc -ne 0 ]]; then say "self-test: FAILED (exit $rc) for: ${run%% /*}, see $out"; status=1; fi
+      done
     fi
 
     # 7. Optional start check. Stops only the process started here.
