@@ -316,10 +316,13 @@ class ChatViewModel(
         _currentSessionId.value?.let { return it }
         val newId = UUID.randomUUID().toString()
         _currentSessionId.value = newId
+        val projectId = pendingProjectId
+        pendingProjectId = null
         viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
             messageDao.insertSession(
                 ChatSessionEntity(id = newId, title = initialTitle, lastMessage = "")
             )
+            if (projectId != null) ai.alal.app.projects.ProjectStore.moveChat(projectDao, newId, projectId)
         }
         loadMessages(newId)
         return newId
@@ -1495,7 +1498,11 @@ class ChatViewModel(
                     sentUserTurns.clear()
                     sentTurnsSession = sessionId
                 }
-                val systemContext = systemContextOf("", currentDateLine())
+                // A project's own text comes last in the system turn. Never sent to a cloud model.
+                val project = if (cloud != null) "" else projectBlock(sessionId)
+                val systemContext = systemContextOf("", currentDateLine()).let { base ->
+                    if (project.isBlank()) base else base + "\n\n" + project
+                }
                 // A context saved by an older version starts with its own date line.
                 val turnContext = context.trim().let { c ->
                     if (c.startsWith("Current Date: ")) c.substringAfter('\n', "").trim() else c
@@ -1744,10 +1751,39 @@ class ChatViewModel(
         )
     }
 
+    // ── Projects ─────────────────────────────────────────────────────
+
+    private val projectDao = ai.alal.app.data.AppDatabase.getInstance(context).projectDao()
+    /** The project the next new chat is created in (set by "New chat in project"). */
+    @Volatile private var pendingProjectId: Long? = null
+
+    /** Starts an empty chat that will belong to [projectId] once its first message is sent. */
+    fun newChatInProject(projectId: Long) {
+        newChat()
+        pendingProjectId = projectId
+    }
+
+    /**
+     * What the chat's project adds to the system turn: its instructions, notes and file excerpts,
+     * or "" outside a project. It is the same text every turn and goes after the fixed start of
+     * the system turn, so the model's cache still covers everything before it and, from the
+     * second turn on, the block itself.
+     */
+    private suspend fun projectBlock(sessionId: String): String = try {
+        withContext(Dispatchers.IO) {
+            ai.alal.app.projects.ProjectStore.blockForChat(projectDao, sessionId, llmEngineManager.activeContext())
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        ""
+    }
+
     fun newChat() {
         // Ends a reply that is still streaming (saved to its own chat) so the model does
         // not keep decoding, unseen, for a chat the user has left.
         stopGeneration()
+        pendingProjectId = null
         _currentSessionId.value = null
         _dbMessages.value = emptyList()
         _generatingMessage.value = null

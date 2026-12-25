@@ -213,6 +213,8 @@ fun ChatScreen(
     }
 
     var agentTaskToOpen by remember { mutableStateOf<Long?>(null) }
+    var showProjects by remember { mutableStateOf(false) }
+    var projectToOpen by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(openAgentTask) {
         if (openAgentTask != null) {
             agentTaskToOpen = openAgentTask
@@ -222,6 +224,25 @@ fun ChatScreen(
     }
     if (showAgentTasks) {
         AgentTaskScreen(onClose = { showAgentTasks = false; agentTaskToOpen = null }, openTaskId = agentTaskToOpen)
+    }
+
+    if (showProjects) {
+        ProjectsScreen(
+            onClose = { showProjects = false; projectToOpen = null },
+            onOpenChat = { id ->
+                viewModel.selectSession(id); currentTab = AppTab.CHAT
+                showProjects = false; projectToOpen = null
+            },
+            onNewChat = { projectId ->
+                viewModel.newChatInProject(projectId); currentTab = AppTab.CHAT
+                showProjects = false; projectToOpen = null
+            },
+            onOpenTask = { taskId ->
+                agentTaskToOpen = taskId; showAgentTasks = true
+                showProjects = false; projectToOpen = null
+            },
+            openProjectId = projectToOpen
+        )
     }
 
     ModalNavigationDrawer(
@@ -392,6 +413,16 @@ fun ChatScreen(
                 
                 Divider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
 
+                NavigationDrawerItem(
+                    label = { Text("Projects") },
+                    selected = false,
+                    onClick = {
+                        showProjects = true
+                        scope.launch { drawerState.close() }
+                    },
+                    icon = { Icon(Icons.Outlined.Folder, contentDescription = null) },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                )
                 NavigationDrawerItem(
                     label = { Text("Agent Tasks") },
                     selected = false,
