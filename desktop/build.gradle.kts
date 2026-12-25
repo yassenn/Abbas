@@ -21,6 +21,11 @@ kotlin {
     jvmToolchain(17)
     sourceSets.main {
         kotlin.srcDir(sharedRoot)
+        // The JNI class of the llama.cpp engine, also compiled from where it lives.
+        kotlin.srcDir(rootDir.resolve("../llama/src/main/java"))
+        kotlin.include("ai/alal/llama/LlamaJni.kt")
+        // The desktop stand-in for Android's generated BuildConfig.
+        kotlin.include("ai/alal/app/BuildConfig.kt")
         // The patterns apply to every source folder of this set: the desktop code plus the listed shared files.
         kotlin.include("ai/alal/desktop/**")
         kotlin.include(sharedSources)
@@ -30,7 +35,6 @@ kotlin {
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
-    implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
     // Used by the shared agent and tool code. Android ships org.json; the desktop JVM does not.
@@ -46,8 +50,51 @@ tasks.processResources {
     filesMatching("alal-desktop.properties") { expand("version" to appVersion) }
 }
 
+// Native code: the vendored llama.cpp with the Android app's JNI wrapper (native/CMakeLists.txt)
+// and the Rust core, both built for this computer and bundled inside the app. CPU only.
+val nativeDir = layout.buildDirectory.dir("native")
+val nativeJobs = providers.gradleProperty("nativeJobs")
+    .orElse((Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(2).toString())
+
+val cmakeConfigure by tasks.registering(Exec::class) {
+    inputs.file("native/CMakeLists.txt")
+    outputs.file(nativeDir.map { it.file("llama/CMakeCache.txt") })
+    commandLine(
+        "cmake", "-S", "native", "-B", nativeDir.get().dir("llama").asFile.path,
+        "-DCMAKE_BUILD_TYPE=Release", "-DJAVA_HOME=${System.getProperty("java.home")}",
+    )
+}
+
+// Always asks the native build tool, which rebuilds only what changed.
+val cmakeBuild by tasks.registering(Exec::class) {
+    dependsOn(cmakeConfigure)
+    commandLine("cmake", "--build", nativeDir.get().dir("llama").asFile.path, "--target", "alal-llama", "-j", nativeJobs.get())
+}
+
+val cargoBuild by tasks.registering(Exec::class) {
+    commandLine(
+        "cargo", "build", "--release", "--locked", "--jobs", nativeJobs.get(),
+        "--manifest-path", rootDir.resolve("../core-rs/Cargo.toml").path,
+        "--target-dir", nativeDir.get().dir("rust").asFile.path,
+    )
+}
+
+// Everything the app loads at run time, in the folder Compose packs for linux-x64.
+val appResources = layout.buildDirectory.dir("appResources")
+val nativeLibs by tasks.registering(Sync::class) {
+    dependsOn(cmakeBuild, cargoBuild)
+    from(nativeDir.map { it.dir("llama/lib") }) { include("*.so") }
+    from(nativeDir.map { it.dir("llama/bin") }) { include("*.so") }
+    from(nativeDir.map { it.dir("rust/release") }) { include("libalal_core.so") }
+    into(appResources.map { it.dir("linux-x64") })
+}
+
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(nativeLibs) }
+
 tasks.test {
     useJUnit()
+    dependsOn(nativeLibs)
+    systemProperty("alal.native.dir", appResources.get().dir("linux-x64").asFile.path)
 }
 
 compose.desktop {
@@ -59,6 +106,7 @@ compose.desktop {
             packageVersion = project.version.toString()
             description = "Private AI that runs on this computer"
             modules("jdk.unsupported")
+            appResourcesRootDir.set(appResources)
         }
     }
 }

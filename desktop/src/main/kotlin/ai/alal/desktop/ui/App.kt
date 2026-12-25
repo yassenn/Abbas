@@ -26,6 +26,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,11 +38,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ai.alal.app.ui.theme.Space
 import ai.alal.app.ui.theme.hairline
+import ai.alal.app.core.RustCore
 import ai.alal.desktop.AppInfo
+import ai.alal.desktop.chat.ChatController
+import java.awt.Frame
 
 /** The whole window: a navigation rail on the left and the selected section beside it. */
 @Composable
-fun AlalDesktopApp() {
+fun AlalDesktopApp(controller: ChatController, window: Frame?) {
+    val chat by controller.state.collectAsState()
+    val pickModel = { pickModelFile(window)?.let(controller::loadModel); Unit }
     var theme by remember { mutableStateOf(ThemeChoice.System) }
     var current by remember { mutableStateOf(Destination.Chat) }
 
@@ -68,6 +74,8 @@ fun AlalDesktopApp() {
                     )
                     when (current) {
                         Destination.Settings -> SettingsScreen(theme) { theme = it }
+                        Destination.Chat -> ChatScreen(chat, controller, pickModel)
+                        Destination.Models -> ModelsScreen(chat.model, chat.generating, pickModel)
                         else -> EmptyState(current)
                     }
                 }
@@ -78,7 +86,7 @@ fun AlalDesktopApp() {
 
 /** A section with nothing in it yet: what will show up here, in the middle of the pane. */
 @Composable
-private fun EmptyState(destination: Destination) {
+internal fun EmptyState(destination: Destination) {
     Box(Modifier.fillMaxSize().padding(Space.xl), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -137,7 +145,15 @@ private fun SettingsScreen(theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit) {
         }
         SettingsGroup("Privacy") {
             Text(
-                "This version makes no network connections. Everything stays on this computer.",
+                "This version makes no network connections. Models run on this computer and chats are kept in memory only, until you close Alal.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(Space.l),
+            )
+        }
+        SettingsGroup("Engine") {
+            Text(
+                if (RustCore.available) "Search and text tools run on the built-in Rust core."
+                else "The Rust core is not available; search and text tools use their built-in fallback.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(Space.l),
             )
@@ -153,7 +169,7 @@ private fun SettingsScreen(theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit) {
 }
 
 @Composable
-private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+internal fun SettingsGroup(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
         Text(
             title,

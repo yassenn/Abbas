@@ -6,19 +6,26 @@
 # <project dir> holds its own ./gradlew. With no tasks given it runs:
 #   compileKotlin test createDistributable
 #
-# Steps: toolchain check, Gradle tasks, test totals, one .tar.gz per packaged app with its
-# sha256, and a report. Exits non-zero when a step fails.
+# Steps: toolchain check, Gradle tasks (which also build any native code the project wires
+# into them), test totals, the bundled native libraries, one .tar.gz per packaged app with
+# its sha256, optional start checks, and a report. Exits non-zero when a step fails.
 #
 # Environment (all optional):
 #   DIST_DIR        where the archive and report go        (default: ./dist under the current folder)
 #   APP_DIR         packaged apps, relative to the project (default: build/compose/binaries/main/app)
 #   APP_VERSION     version used in the archive name       (default: first "...ersion=" line of gradle.properties)
 #   MIN_JAVA        lowest accepted Java major version     (default: 17)
+#   NEED_TOOLS      extra programs the build needs, e.g. "cmake cargo c++" (default: none)
+#   NATIVE_DIR      folder of bundled native libraries, relative to the project, to list
+#                   in the report and require to be non-empty (default: none)
+#   SELFTEST_ARGS   run each packaged app once with these arguments and require exit 0;
+#                   its "self-test:" lines go into the report (default: none = skip)
+#   SELFTEST_TIMEOUT  seconds allowed for that run          (default: 600)
 #   SMOKE_SECONDS   start each packaged app for this long and check it stays up (default: 0 = skip)
 #   GRADLE_LOCK     lock file shared by everyone building here (default: /tmp/gradle-build.lock)
 #   GRADLE_WORKERS  --max-workers                          (default: 2)
 set -uo pipefail
-if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,19p' "$0"; exit 0; fi
+if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,26p' "$0"; exit 0; fi
 
 project="$(cd "$1" 2>/dev/null && pwd)" || { echo "No such project folder: $1" >&2; exit 2; }
 shift
@@ -40,7 +47,7 @@ say "tasks:   ${tasks[*]}"
 
 # 1. Toolchain.
 missing=()
-for tool in java jlink jpackage tar sha256sum; do command -v "$tool" >/dev/null || missing+=("$tool"); done
+for tool in java jlink jpackage tar sha256sum ${NEED_TOOLS:-}; do command -v "$tool" >/dev/null || missing+=("$tool"); done
 [[ -x "$project/gradlew" ]] || missing+=("$project/gradlew")
 java_major=0
 if command -v java >/dev/null; then
@@ -83,7 +90,18 @@ else
   say "tests: no results found"
 fi
 
-# 4. Package and hash.
+# 4. Native libraries bundled with the app.
+if [[ -n "${NATIVE_DIR:-}" ]]; then
+  native="$project/$NATIVE_DIR"
+  count="$(find "$native" -maxdepth 1 -type f \( -name '*.so' -o -name '*.dylib' -o -name '*.dll' \) 2>/dev/null | wc -l)"
+  if [[ "$count" -gt 0 ]]; then
+    say "native: $count libraries, $(du -sh "$native" | cut -f1), in $native"
+  else
+    say "native: FAILED, no libraries in $native"; status=1
+  fi
+fi
+
+# 5. Package and hash.
 version="${APP_VERSION:-$(sed -n 's/^[A-Za-z.]*[Vv]ersion=//p' "$project/gradle.properties" 2>/dev/null | head -1)}"
 version="${version:-0}"
 packaged=0
@@ -98,7 +116,16 @@ if [[ $status -eq 0 && -d "$app_dir" ]]; then
     say "size:     $(du -h "$archive" | cut -f1)"
     say "sha256:   $(sha256sum "$archive" | cut -d' ' -f1)"
 
-    # 5. Optional start check. Stops only the process started here.
+    # 6. Optional self-test: the packaged app checks itself and exits.
+    if [[ -n "${SELFTEST_ARGS:-}" ]]; then
+      out="$dist/$name-selftest.log"
+      # shellcheck disable=SC2086
+      timeout "${SELFTEST_TIMEOUT:-600}" "$app/bin/$name" $SELFTEST_ARGS > "$out" 2>&1; rc=$?
+      grep '^self-test:' "$out" | tee -a "$report"
+      if [[ $rc -ne 0 ]]; then say "self-test: FAILED (exit $rc), see $out"; status=1; fi
+    fi
+
+    # 7. Optional start check. Stops only the process started here.
     secs="${SMOKE_SECONDS:-0}"
     if [[ "$secs" -gt 0 ]]; then
       bin="$app/bin/$name"

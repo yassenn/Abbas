@@ -1,0 +1,143 @@
+package ai.alal.desktop.chat
+
+import ai.alal.desktop.nativelib.NativeLibs
+import ai.alal.llama.LlamaJni
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * The llama.cpp engine, through the same JNI class and native code as the Android app.
+ * CPU only. Every native call runs on one dedicated thread, as the JNI layer requires.
+ * Nothing here logs, and prompts and replies are never written anywhere.
+ */
+class LlamaChatEngine : ChatEngine {
+    private val executor = Executors.newSingleThreadExecutor { task ->
+        // Chat templates are rendered recursively in native code: give the thread room.
+        Thread(null, task, "alal-llama", 32L * 1024 * 1024).apply { isDaemon = true }
+    }
+    private val dispatcher = executor.asCoroutineDispatcher()
+
+    private var initialized = false
+    private var loaded = false
+
+    @Volatile
+    private var markers = ThinkingMarkers.NONE
+
+    /** Counts of the last prompt: tokens in it and tokens the model had to read. Never content. */
+    @Volatile
+    var lastPromptTokens: Int = 0
+        private set
+
+    override suspend fun load(path: String): LoadedModel = withContext(dispatcher) {
+        val file = File(path)
+        if (!file.isFile) throw IllegalStateException("That file no longer exists.")
+        if (!file.canRead()) throw IllegalStateException("Alal is not allowed to read that file.")
+        if (!isGguf(file)) throw IllegalStateException("That is not a GGUF model file.")
+
+        if (!initialized) {
+            val folder = NativeLibs.loadLlama()
+            LlamaJni.init(folder.absolutePath)
+            initialized = true
+        }
+        if (loaded) {
+            LlamaJni.unload()
+            loaded = false
+            markers = ThinkingMarkers.NONE
+        }
+        if (LlamaJni.loadModel(file.absolutePath, false) != 0) {
+            throw IllegalStateException("The model could not be loaded. The file may be damaged, or of a kind this version does not support.")
+        }
+        val plan = Threads.forThisComputer()
+        if (LlamaJni.createContext(CONTEXT_TOKENS, plan.generate, plan.batch, BATCH) != 0) {
+            LlamaJni.unload()
+            throw IllegalStateException("There is not enough free memory to run this model.")
+        }
+        loaded = true
+        LlamaJni.setSamplerParams(TEMPERATURE, TOP_P, -1)
+        markers = readMarkers()
+        LoadedModel(
+            name = file.name.removeSuffix(".gguf"),
+            path = file.absolutePath,
+            sizeBytes = file.length(),
+            threads = plan.generate,
+            contextTokens = CONTEXT_TOKENS,
+        )
+    }
+
+    override fun reply(messages: List<Pair<String, String>>, maxTokens: Int): Flow<String> = flow {
+        check(loaded) { "No model is loaded." }
+        val result = LlamaJni.submitMessages(messagesJson(messages), maxTokens, true)
+        lastPromptTokens = LlamaJni.lastSubmitStats()?.getOrNull(0) ?: 0
+        if (result != 0) {
+            throw IllegalStateException(
+                when (result) {
+                    3 -> "This conversation is too long for the model. Start a new chat or send a shorter message."
+                    4 -> "This model's chat template could not format the conversation. Start a new chat or try another model."
+                    else -> "The model could not read the message (code $result)."
+                }
+            )
+        }
+        val text = Utf8Stream()
+        while (true) {
+            val bytes = LlamaJni.nextToken() ?: break
+            if (bytes.isEmpty()) continue
+            val piece = text.feed(bytes)
+            if (piece.isNotEmpty()) emit(piece)
+        }
+        val rest = text.finish()
+        if (rest.isNotEmpty()) emit(rest)
+    }.flowOn(dispatcher)
+
+    override fun thinkingMarkers(): ThinkingMarkers = markers
+
+    override fun stop() {
+        if (loaded) LlamaJni.stopGeneration()
+    }
+
+    override suspend fun reset() = withContext(dispatcher) {
+        if (loaded) LlamaJni.resetChat()
+    }
+
+    private fun readMarkers(): ThinkingMarkers = try {
+        val o = JSONObject(LlamaJni.getThinkingTags())
+        val ends = o.optJSONArray("ends")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
+        ThinkingMarkers(
+            supported = o.optBoolean("thinking", false),
+            start = o.optString("start", ""),
+            ends = ends.filter { it.isNotEmpty() },
+        )
+    } catch (_: Exception) {
+        ThinkingMarkers.NONE
+    }
+
+    private fun messagesJson(messages: List<Pair<String, String>>): String {
+        val array = JSONArray()
+        for ((role, content) in messages) {
+            array.put(JSONObject().put("role", role).put("content", content))
+        }
+        return JSONObject().put("messages", array).toString()
+    }
+
+    private fun isGguf(file: File): Boolean = try {
+        file.inputStream().use { input ->
+            val magic = ByteArray(4)
+            input.read(magic) == 4 && String(magic, Charsets.US_ASCII) == "GGUF"
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    companion object {
+        const val CONTEXT_TOKENS = 8192
+        private const val BATCH = 512
+        private const val TEMPERATURE = 0.7f
+        private const val TOP_P = 0.95f
+    }
+}

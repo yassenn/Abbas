@@ -4,9 +4,10 @@
 build:
 	./scripts/build-apk.sh
 
-# Linux desktop app (desktop/): compile, test, package, sha256, report in dist/.
+# Linux desktop app (desktop/): native engine, compile, test, package, sha256, report in dist/.
+# Start checks are opt-in, e.g.: make desktop-build SMOKE_SECONDS=8 SELFTEST_ARGS="--self-test /path/model.gguf"
 desktop-build:
-	./scripts/build-desktop.sh desktop
+	NEED_TOOLS="cmake cargo cc c++" NATIVE_DIR=build/appResources/linux-x64 ./scripts/build-desktop.sh desktop
 
 audit:
 	python3 tools/security/android_static_audit.py . --module app --out dist/security-audit.md --fail-on none

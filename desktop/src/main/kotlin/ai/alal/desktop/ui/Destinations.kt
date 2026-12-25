@@ -1,13 +1,5 @@
 package ai.alal.desktop.ui
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
@@ -21,37 +13,37 @@ enum class Destination(
     val emptyBody: String,
 ) {
     Chat(
-        "Chat", Icons.AutoMirrored.Outlined.Chat,
+        "Chat", AlalIcons.Chat,
         "No chats yet",
         "Chats with a model that runs on this computer will appear here. Nothing you write leaves it.",
     ),
     Models(
-        "Models", Icons.Outlined.Memory,
+        "Models", AlalIcons.Models,
         "No models installed",
         "Models you add to this computer will be listed here, with their size and how fast they run.",
     ),
     Documents(
-        "Documents", Icons.Outlined.Description,
+        "Documents", AlalIcons.Documents,
         "No documents added",
         "Files you add will be indexed on this computer so a chat can answer from them.",
     ),
     Images(
-        "Images", Icons.Outlined.Image,
+        "Images", AlalIcons.Images,
         "No images yet",
         "Pictures made by an image model on this computer will be kept here.",
     ),
     Agent(
-        "Agent", Icons.Outlined.SmartToy,
+        "Agent", AlalIcons.Agent,
         "No tasks yet",
         "Tasks you give the agent, and what it did for each one, will be listed here.",
     ),
     Voice(
-        "Voice", Icons.Outlined.Mic,
+        "Voice", AlalIcons.Voice,
         "No voices installed",
         "Speech recognition and spoken replies run on this computer once a voice pack is added.",
     ),
     Settings(
-        "Settings", Icons.Outlined.Settings,
+        "Settings", AlalIcons.Settings,
         "", "",
     ),
 }

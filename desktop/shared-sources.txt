@@ -3,24 +3,14 @@
 # A file belongs here only if it compiles on the desktop JVM without changes.
 #
 # Left out for now. They have no Android imports but need a type from a file that does
-# (Room entities, BuildConfig, the model catalogue), so they wait for those to be ported:
+# (Room entities, the model catalogue, the voice pack manager), so they wait for those:
 #   ai/alal/app/agent/SkillStore.kt
-#   ai/alal/app/core/RustCore.kt
 #   ai/alal/app/data/ModelConfig.kt
 #   ai/alal/app/data/SummaryMigration.kt
-#   ai/alal/app/mcp/AgentRuntime.kt
-#   ai/alal/app/mcp/ChatToolLoop.kt
 #   ai/alal/app/mcp/PersonalTools.kt
-#   ai/alal/app/mcp/TaskSummary.kt
-#   ai/alal/app/mcp/UnattendedPolicy.kt
-#   ai/alal/app/personal/DigestParser.kt
-#   ai/alal/app/personal/index/ChatContextBuilder.kt
-#   ai/alal/app/personal/index/ContextPolicy.kt
 #   ai/alal/app/personal/index/PersonalIndexLogic.kt
 #   ai/alal/app/personal/SummaryManager.kt
 #   ai/alal/app/personal/SummaryPrompts.kt
-#   ai/alal/app/repository/Retrieval.kt
-#   ai/alal/app/ui/promptbuilder/PromptBuilder.kt
 #   ai/alal/app/viewmodel/ChatUiState.kt
 #   ai/alal/app/viewmodel/SummaryListModel.kt
 #   ai/alal/app/voice/neural/NeuralPackFiles.kt
@@ -35,6 +25,7 @@
 
 ai/alal/app/agent/AgentSchedule.kt
 ai/alal/app/core/NativeCore.kt
+ai/alal/app/core/RustCore.kt
 ai/alal/app/data/ContextWindow.kt
 ai/alal/app/data/EmailAccount.kt
 ai/alal/app/data/GenerationSettings.kt
@@ -43,16 +34,25 @@ ai/alal/app/data/SummaryOptions.kt
 ai/alal/app/data/SystemPromptSettings.kt
 ai/alal/app/inference/CpuTopology.kt
 ai/alal/app/inference/PromptLayout.kt
+ai/alal/app/mcp/AgentRuntime.kt
+ai/alal/app/mcp/ChatToolLoop.kt
 ai/alal/app/mcp/CodeSandbox.kt
 ai/alal/app/mcp/ComputerUse.kt
 ai/alal/app/mcp/ImageTools.kt
 ai/alal/app/mcp/McpCore.kt
 ai/alal/app/mcp/MemoryTools.kt
 ai/alal/app/mcp/SkillPack.kt
+ai/alal/app/mcp/TaskSummary.kt
+ai/alal/app/mcp/UnattendedPolicy.kt
 ai/alal/app/mcp/WorkspaceFs.kt
 ai/alal/app/mcp/WorkspaceTools.kt
 ai/alal/app/perf/PerfTrace.kt
+ai/alal/app/personal/DigestParser.kt
+ai/alal/app/personal/index/ChatContextBuilder.kt
+ai/alal/app/personal/index/ContextPolicy.kt
+ai/alal/app/repository/Retrieval.kt
 ai/alal/app/ui/MarkdownBlocks.kt
+ai/alal/app/ui/promptbuilder/PromptBuilder.kt
 ai/alal/app/ui/settings/SettingsRegistry.kt
 ai/alal/app/ui/theme/Color.kt
 ai/alal/app/ui/theme/Type.kt
