@@ -81,7 +81,8 @@ object ScreenCheck {
     }
 
     /** A keyring that lives in memory, so the real one is never touched. */
-    private class MemoryKeyring(private val reachable: Boolean) : Keyring {
+    private class MemoryKeyring(private val reachable: Boolean, private val isLocked: Boolean = false) : Keyring {
+        override fun locked() = isLocked
         private val keys = HashMap<String, ByteArray>()
         override fun available() = reachable
         override fun load(database: File) = keys[database.absolutePath]?.copyOf()
@@ -239,6 +240,14 @@ object ScreenCheck {
             val lockScene = ImageComposeScene(WIDTH * 2, HEIGHT * 2, Density(SCALE), thread) { AlalDesktopApp(locked, null) }
             try { shoot(lockScene, "01-unlock") } finally { lockScene.close() }
 
+            // 1b. A keyring that is there but locked: how to go on, not an error.
+            val shut = AppModel(Vault(File(scratch, "shut"), MemoryKeyring(true, isLocked = true)), DemoEngine(), scope, voiceParts = demoVoice(), imageEngine = DemoImageEngine())
+            shut.start()
+            until("the locked keyring screen") { shut.lock != null }
+            check(shut.lock is LockState.KeyringLocked) { "a locked keyring was not shown as locked" }
+            val shutScene = ImageComposeScene(WIDTH * 2, HEIGHT * 2, Density(SCALE), thread) { AlalDesktopApp(shut, null) }
+            try { shoot(shutScene, "21-keyring-locked") } finally { shutScene.close() }
+
             // 2. The app itself, unlocked, with test data.
             val model = AppModel(Vault(File(scratch, "open"), MemoryKeyring(true)), DemoEngine(), scope, File(scratch, "stand-in.gguf").path, demoVoice(), DemoImageEngine(), { DemoAgentModel() })
             model.start()
@@ -328,6 +337,9 @@ object ScreenCheck {
 
                 model.destination = Destination.Settings
                 shoot(scene, "10-settings")
+                // The whole Settings page on a tall window, graphics card switches included.
+                val tall = ImageComposeScene(WIDTH * 2, HEIGHT * 5, Density(SCALE), thread) { AlalDesktopApp(model, null) }
+                try { shoot(tall, "22-settings-whole") } finally { tall.close() }
 
                 model.destination = Destination.Images
                 shoot(scene, "14-images")

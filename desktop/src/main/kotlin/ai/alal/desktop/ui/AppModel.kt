@@ -111,6 +111,7 @@ class AppModel(
         if (state !is LockState.Open) return
         val settings = SettingsRepository(state.database.settings)
         NativeLibs.imagesOnGpu = settings.settings.value.imagesUseGpu
+        scope.launch { settings.settings.collect { NativeLibs.imagesOnGpu = it.imagesUseGpu } }
         // A model's checksum is remembered in the encrypted settings with the file's size and the time
         // it was last changed, so an unchanged model is not read through again at every start.
         val checks = ModelCheckCache(read = { state.database.settings.all()[it] }, write = state.database.settings::put)

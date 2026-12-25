@@ -25,6 +25,14 @@ interface Keyring {
 }
 
 /** The keyring could be reached but refused or failed. */
+/** No keyring at all: the data is opened with a passphrase. Used by tests, which must never touch the real keyring. */
+object NoKeyring : Keyring {
+    override fun available() = false
+    override fun load(database: File): ByteArray? = null
+    override fun store(database: File, key: ByteArray) = throw KeyringException("No keyring is used here.")
+    override fun delete(database: File) = Unit
+}
+
 open class KeyringException(message: String) : Exception(message)
 
 /** The keyring asked the person to allow something and did not get a yes (or nobody was at the screen). */

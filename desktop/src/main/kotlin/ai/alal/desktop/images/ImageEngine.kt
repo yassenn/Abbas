@@ -14,7 +14,7 @@ import java.io.File
 import javax.imageio.ImageIO
 
 /** An image could not be made. The message is written for the person. */
-open class ImageException(message: String) : Exception(message)
+open class ImageException(message: String, /** The same in a few words, for inside another sentence. */ val reason: String = "it failed") : Exception(message)
 
 /** The person cancelled. Not a failure. */
 class ImageCancelled : ImageException("Image generation was cancelled.")
@@ -32,6 +32,9 @@ data class ImagePreset(val size: Int, val steps: Int, val guidance: Float)
 interface ImageEngine {
     /** Null when images can be made on this computer; otherwise why not, in words for the person. */
     fun unavailable(): String?
+
+    /** Something the person should know about the last image, once (for example that it was drawn on the processor after all). */
+    fun takeNotice(): String? = null
 
     /**
      * Draws one image. Blocks until it is done: call it off the UI thread. With [keepLoaded]
@@ -165,35 +168,120 @@ object Png {
     }
 }
 
+/** One build of the native image engine. */
+interface SdApi {
+    fun create(modelPath: String, threads: Int, keepLoaded: Boolean): Long
+    fun generate(handle: Long, request: ImageRequest, listener: SdProgressListener?): SdImage?
+    fun cancel(handle: Long)
+    fun free(handle: Long)
+    fun lastError(): String
+}
+
+/** The CPU build, through the Android app's JNI class. */
+object CpuSd : SdApi {
+    override fun create(modelPath: String, threads: Int, keepLoaded: Boolean) = SdJni.create(modelPath, threads, keepLoaded)
+    override fun generate(handle: Long, request: ImageRequest, listener: SdProgressListener?) = SdJni.generate(
+        handle, request.prompt, request.negative, request.width, request.height, request.steps, request.guidance, request.seed, listener,
+    )
+    override fun cancel(handle: Long) = SdJni.cancel(handle)
+    override fun free(handle: Long) = SdJni.free(handle)
+    override fun lastError() = SdJni.lastError()
+}
+
+/** The graphics card build (Vulkan). */
+object GpuSd : SdApi {
+    override fun create(modelPath: String, threads: Int, keepLoaded: Boolean) = SdGpuJni.nativeCreate(modelPath, threads, keepLoaded)
+    override fun generate(handle: Long, request: ImageRequest, listener: SdProgressListener?): SdImage? {
+        if (handle == 0L) return null
+        val size = IntArray(2)
+        val rgb = SdGpuJni.nativeGenerate(
+            handle, request.prompt, request.negative, request.width, request.height, request.steps, request.guidance, request.seed, size, listener,
+        ) ?: return null
+        if (size[0] <= 0 || size[1] <= 0 || rgb.size != size[0] * size[1] * 3) return null
+        return SdImage(size[0], size[1], rgb)
+    }
+    override fun cancel(handle: Long) { if (handle != 0L) SdGpuJni.nativeCancel(handle) }
+    override fun free(handle: Long) { if (handle != 0L) SdGpuJni.nativeFree(handle) }
+    override fun lastError() = SdGpuJni.nativeLastError()
+}
+
 /**
- * The image engine: the vendored stable-diffusion.cpp through the Android app's JNI class
- * (SdJni), from the library bundled inside the app. CPU only.
+ * The image engine: the vendored stable-diffusion.cpp, from the libraries bundled inside the
+ * app. Images are drawn on the processor unless the person switched the graphics card on. An
+ * image the card fails to draw is drawn again on the processor, the person is told why, and
+ * the card is left alone until Alal starts again.
  */
-class SdImageEngine : ImageEngine {
+class SdImageEngine(
+    private val cpu: SdApi = CpuSd,
+    private val gpu: () -> SdApi? = { if (NativeLibs.imagesOnGpu && NativeLibs.loadSdGpu()) GpuSd else null },
+    private val check: () -> String? = {
+        when {
+            !ImageCpu.supported() -> "Images cannot be made on this computer: its processor lacks AVX2, which the image engine needs."
+            !NativeLibs.loadSd() -> "The image engine is missing from this copy of Alal. Install Alal again."
+            else -> null
+        }
+    },
+    private val threads: () -> Int = { Threads.forThisComputer().generate },
+) : ImageEngine {
+    private var api: SdApi = cpu
     private var handle = 0L
     private var path: String? = null
 
     @Volatile
     private var drawing = 0L
 
-    override fun unavailable(): String? = when {
-        !ImageCpu.supported() -> "Images cannot be made on this computer: its processor lacks AVX2, which the image engine needs."
-        !NativeLibs.loadSd() -> "The image engine is missing from this copy of Alal. Install Alal again."
-        else -> null
-    }
+    @Volatile
+    private var drawingApi: SdApi = cpu
+
+    @Volatile
+    private var gpuFailed = false
+
+    @Volatile
+    private var notice: String? = null
+
+    /** True when the last image was drawn on the graphics card. */
+    @Volatile
+    var lastOnGpu = false
+        private set
+
+    override fun unavailable(): String? = check()
+
+    override fun takeNotice(): String? = notice.also { notice = null }
 
     @Synchronized
     override fun generate(model: File, request: ImageRequest, keepLoaded: Boolean, onProgress: (ImageProgress) -> Unit): SdImage {
         unavailable()?.let { throw ImageException(it) }
-        if (handle == 0L || path != model.absolutePath) {
+        val card = if (gpuFailed) null else gpu()
+        if (card != null) {
+            try {
+                return draw(card, model, request, keepLoaded, onProgress).also { lastOnGpu = true }
+            } catch (e: ImageCancelled) {
+                throw e
+            } catch (e: ImageException) {
+                gpuFailed = true
+                release()
+                onProgress(ImageProgress("The graphics card could not draw this image. Drawing it on the processor"))
+                notice = "The graphics card could not draw this image (${e.reason}), so it was drawn on the processor. " +
+                    "Images stay on the processor until Alal is started again."
+            }
+        }
+        return draw(cpu, model, request, keepLoaded, onProgress).also { lastOnGpu = false }
+    }
+
+    private fun draw(with: SdApi, model: File, request: ImageRequest, keepLoaded: Boolean, onProgress: (ImageProgress) -> Unit): SdImage {
+        if (handle == 0L || path != model.absolutePath || api !== with) {
             release()
             onProgress(ImageProgress("Loading the image model"))
-            handle = SdJni.create(model.absolutePath, Threads.forThisComputer().generate, keepLoaded)
-            if (handle == 0L) throw ImageException("The image model could not be opened. It may be damaged, or of a kind this version does not support.")
+            api = with
+            handle = with.create(model.absolutePath, threads(), keepLoaded)
+            if (handle == 0L) {
+                throw ImageException("The image model could not be opened. It may be damaged, or of a kind this version does not support.", "the model did not load")
+            }
             path = model.absolutePath
         }
         val h = handle
         drawing = h
+        drawingApi = with
         try {
             val listener = object : SdProgressListener {
                 override fun onProgress(stage: String, completed: Long, total: Long) {
@@ -206,12 +294,10 @@ class SdImageEngine : ImageEngine {
                     )
                 }
             }
-            return SdJni.generate(
-                h, request.prompt, request.negative, request.width, request.height, request.steps, request.guidance, request.seed, listener,
-            ) ?: throw when (SdJni.lastError()) {
+            return with.generate(h, request, listener) ?: throw when (with.lastError()) {
                 "cancelled" -> ImageCancelled()
-                "out of memory" -> ImageException("This computer ran out of memory making the image. Try a smaller size.")
-                else -> ImageException("The image could not be made. The model may be of a kind this version does not support.")
+                "out of memory" -> ImageException("This computer ran out of memory making the image. Try a smaller size.", "it ran out of memory")
+                else -> ImageException("The image could not be made. The model may be of a kind this version does not support.", "drawing failed")
             }
         } finally {
             drawing = 0L
@@ -220,12 +306,12 @@ class SdImageEngine : ImageEngine {
     }
 
     override fun cancel() {
-        SdJni.cancel(drawing)
+        drawingApi.cancel(drawing)
     }
 
     @Synchronized
     override fun release() {
-        if (handle != 0L) SdJni.free(handle)
+        if (handle != 0L) api.free(handle)
         handle = 0L
         path = null
     }

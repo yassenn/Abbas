@@ -7,6 +7,7 @@ import ai.alal.app.data.MessageEntity
 import ai.alal.app.inference.ModelCatalog
 import ai.alal.desktop.data.DataDir
 import ai.alal.desktop.data.LockState
+import ai.alal.desktop.data.NoKeyring
 import ai.alal.desktop.data.SecretServiceKeyring
 import ai.alal.desktop.data.Vault
 import ai.alal.desktop.chat.ChatController
@@ -34,6 +35,8 @@ import kotlinx.coroutines.runBlocking
  * Prints numbers only, never the reply. Exit code 0 means everything worked.
  */
 object SelfTest {
+    private const val MAX_WORD_ERROR_RATE = 0.2
+    private const val TEST_PASSPHRASE = "self-test passphrase, not a secret"
     private const val PROMPT = "Write three short sentences about the sea."
 
     fun run(modelPath: String?): Int = try {
@@ -91,7 +94,6 @@ object SelfTest {
             val started = System.nanoTime()
             val audio = runBlocking { synth.synthesize(sentence, 0, 1.0f) } ?: error("the voice made no sound")
             val took = (System.nanoTime() - started) / 1e9
-            synth.release()
             check(audio.seconds > 0.5) { "the voice made only ${"%.2f".format(audio.seconds)} s of sound" }
             println(
                 "self-test: voice ${voice.id} made ${"%.2f".format(audio.seconds)} s of speech in ${"%.2f".format(took)} s " +
@@ -100,20 +102,43 @@ object SelfTest {
             if (recognition == null) {
                 println("self-test: no speech recognition pack installed, the speech was not recognised back")
             } else {
-                // Brought to the recogniser's 16 kHz by picking the nearest sample, then a second of silence.
+                // An everyday sentence, spoken by the voice and fed to the recogniser the way the microphone
+                // feeds it: 16 kHz, a tenth of a second at a time, with silence before and after.
+                val said = "Please remind me to water the garden tomorrow morning at seven."
+                val spoken = runBlocking { synth.synthesize(said, 0, 1.0f) } ?: error("the voice made no sound")
                 val rate = ai.alal.desktop.voice.Microphone.SAMPLE_RATE
-                val count = (audio.samples.size.toLong() * rate / audio.sampleRate).toInt()
-                val speech = FloatArray(count + rate) { i -> if (i < count) audio.samples[(i.toLong() * audio.sampleRate / rate).toInt()] else 0f }
-                val recognizer = ai.alal.desktop.voice.SherpaRecognizer(recognition.dir)
-                recognizer.accept(speech, speech.size)
-                val text = recognizer.finish().trim()
-                recognizer.release()
-                // The words are the fixed test sentence's, not anything of the person's.
-                println("self-test: recognised back as “${text.lowercase()}”")
-                check(text.contains("computer", ignoreCase = true) || text.contains("speaking", ignoreCase = true)) {
-                    "the synthesised sentence was not recognised"
+                fun hear(speech16k: FloatArray): String {
+                    val all = FloatArray(rate * 3 / 10) + speech16k + FloatArray(rate * 3 / 2)
+                    val recognizer = ai.alal.desktop.voice.SherpaRecognizer(recognition.dir)
+                    try {
+                        var at = 0
+                        val chunk = rate / 10
+                        while (at < all.size) {
+                            val n = minOf(chunk, all.size - at)
+                            recognizer.accept(all.copyOfRange(at, at + n), n)
+                            at += n
+                        }
+                        return recognizer.finish().trim()
+                    } finally {
+                        recognizer.release()
+                    }
                 }
+                val heard = hear(ai.alal.desktop.voice.Resample.to(spoken.samples, spoken.sampleRate, rate))
+                val wer = ai.alal.desktop.voice.WordErrors.rate(said, heard)
+                // The same sentence with one word spoken before it, scored without that word: this small
+                // streaming model loses the first word after it starts, whatever silence comes before.
+                val led = runBlocking { synth.synthesize("Okay. $said", 0, 1.0f) } ?: error("the voice made no sound")
+                val heardLed = hear(ai.alal.desktop.voice.Resample.to(led.samples, led.sampleRate, rate))
+                val werLed = ai.alal.desktop.voice.WordErrors.rate(said, heardLed.trim().substringAfter(' ', ""))
+                // The words are the fixed test sentence's, not anything of the person's.
+                println(
+                    "self-test: speech recognised back as “${heard.lowercase()}”, word error rate ${"%.2f".format(wer)} from a cold start " +
+                        "(limit $MAX_WORD_ERROR_RATE), ${"%.2f".format(werLed)} once a word has been spoken before it"
+                )
+                check(wer <= MAX_WORD_ERROR_RATE) { "the spoken test sentence came back with a word error rate of ${"%.2f".format(wer)}" }
+                check(werLed <= wer) { "the sentence was heard worse after a lead-in word (${"%.2f".format(werLed)})" }
             }
+            synth.release()
         }
         println("self-test: ok")
         0
@@ -140,10 +165,7 @@ object SelfTest {
         val drawn = ai.alal.imagegen.SdJni.generate(handle, "test", "", 256, 256, 1, 1f, 1, null)
         ai.alal.imagegen.SdJni.free(handle)
         check(drawn == null) { "the image engine drew from a model file that does not exist" }
-        println(
-            "self-test: image engine (${if (NativeLibs.sdOnGpu) "graphics card build" else "CPU build"}) " +
-                "loaded in the same process and refused a missing model file"
-        )
+        println("self-test: image engine loaded in the same process and refused a missing model file")
         if (modelPath == null) {
             println("self-test: no image model given, no image was drawn")
         } else {
@@ -156,7 +178,9 @@ object SelfTest {
             val image = engine.generate(file, request, keepLoaded = false) { }
             val took = (System.nanoTime() - started) / 1e9
             val png = ai.alal.desktop.images.Png.encode(image)
-            println("self-test: drew a ${image.width} x ${image.height} image in ${"%.1f".format(took)} s (${request.steps} steps, with loading the model), ${png.size} bytes as PNG, kept in memory only")
+            engine.takeNotice()?.let { println("self-test: note from the image engine: $it") }
+            if (where == "gpu") check(engine.lastOnGpu) { "the image was not drawn on the graphics card" }
+            println("self-test: drew on ${if (engine.lastOnGpu) "the graphics card" else "the processor"} a ${image.width} x ${image.height} image in ${"%.1f".format(took)} s (${request.steps} steps, with loading the model), ${png.size} bytes as PNG, kept in memory only")
         }
         println("self-test: ok")
         0
@@ -171,28 +195,24 @@ object SelfTest {
      * new process) finds it and removes it, `forget` removes the store's key from the
      * keyring. Meant to be run with XDG_DATA_HOME pointing at a scratch folder.
      */
-    fun store(step: String?): Int {
-        val ring = SecretServiceKeyring()
-        if (ring.available() && ring.locked()) {
-            println("self-test: skipped: keyring locked (store ${step ?: ""} was not run)")
-            return 0
-        }
-        return try {
-            storeStep(step)
-        } catch (_: ai.alal.desktop.data.KeyringPermissionException) {
-            println("self-test: skipped: the keyring asks at the screen before removing a key and nobody answered (store ${step ?: ""})")
-            0
-        }
-    }
-
-    private fun storeStep(step: String?): Int = try {
-        val keyring = SecretServiceKeyring()
-        val vault = Vault(DataDir.default(), keyring)
+    fun store(step: String?): Int = try {
+        // No keyring: the scratch store is opened with a fixed test passphrase, so a test never
+        // writes to (or waits on) the person's real keyring. A marker file keeps these steps
+        // away from any folder that is not a test's own.
+        val vault = Vault(DataDir.default(), NoKeyring)
+        val marker = File(vault.dir, "self-test-store.marker")
         if (step == "forget") {
-            keyring.delete(vault.databaseFile)
-            println("self-test: store key removed from the keyring")
+            check(marker.isFile || !vault.databaseFile.exists()) { "this folder holds data that is not a self-test's; nothing was removed" }
+            vault.databaseFile.delete()
+            File(vault.dir, "alal.kdf").delete()
+            marker.delete()
+            println("self-test: store scratch files removed (the keyring is not used by tests)")
         } else {
-            val open = vault.start() as? LockState.Open ?: error("the store did not open with the keyring")
+            check(marker.isFile || !vault.databaseFile.exists()) { "this folder holds data that is not a self-test's; point XDG_DATA_HOME at a scratch folder" }
+            val first = vault.start()
+            check(first is LockState.NeedsPassphrase) { "the scratch store did not ask for a passphrase" }
+            marker.writeText("self-test")
+            val open = vault.unlock(TEST_PASSPHRASE.toCharArray()) as? LockState.Open ?: error("the scratch store did not open with the test passphrase")
             open.database.use { db ->
                 runBlocking {
                     when (step) {
@@ -215,8 +235,6 @@ object SelfTest {
             }
         }
         0
-    } catch (e: ai.alal.desktop.data.KeyringPermissionException) {
-        throw e
     } catch (e: Throwable) {
         println("self-test: FAILED, ${e.message ?: e.javaClass.simpleName}")
         1

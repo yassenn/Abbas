@@ -23,10 +23,18 @@
 #                   Their "self-test:" lines go into the report (default: none = skip)
 #   SELFTEST_TIMEOUT  seconds allowed for each run          (default: 600)
 #   SMOKE_SECONDS   start each packaged app for this long and check it stays up (default: 0 = skip)
+#   NATIVE_OPTIONAL "file|what it gives|what the build needs for it" entries separated by ";":
+#                   the report says for each whether the library was built (default: none)
+#   PKG_FORMATS     extra packages of each packaged app: "deb", "appimage" or both (default: none)
+#   PKG_ICON        PNG icon for those packages            (default: none)
+#   PKG_DESCRIPTION one line about the app                 (default: the app's name)
+#   PKG_MAINTAINER  maintainer line of the .deb            (default: "unknown <unknown@localhost>")
+#   PKG_CATEGORIES  desktop entry categories               (default: "Utility;")
+#   APPIMAGETOOL    the appimagetool program               (default: appimagetool on PATH)
 #   GRADLE_LOCK     lock file shared by everyone building here (default: /tmp/gradle-build.lock)
 #   GRADLE_WORKERS  --max-workers                          (default: 2)
 set -uo pipefail
-if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,27p' "$0"; exit 0; fi
+if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,35p' "$0"; exit 0; fi
 
 project="$(cd "$1" 2>/dev/null && pwd)" || { echo "No such project folder: $1" >&2; exit 2; }
 shift
@@ -102,6 +110,42 @@ if [[ -n "${NATIVE_DIR:-}" ]]; then
   fi
 fi
 
+if [[ -n "${NATIVE_OPTIONAL:-}" && -n "${NATIVE_DIR:-}" ]]; then
+  IFS=';' read -ra optional <<< "$NATIVE_OPTIONAL"
+  for entry in "${optional[@]}"; do
+    IFS='|' read -r lib gives needs <<< "$entry"
+    [[ -n "$lib" ]] || continue
+    if [[ -f "$project/$NATIVE_DIR/$lib" ]]; then say "native: $gives is built in ($lib)"
+    else say "native: WITHOUT $gives; to build it this machine needs $needs"; fi
+  done
+fi
+
+artifact() {  # path
+  say "artifact: $1"
+  say "size:     $(du -h "$1" | cut -f1) ($(stat -c %s "$1") bytes)"
+  say "sha256:   $(sha256sum "$1" | cut -d' ' -f1)"
+}
+
+desktop_entry() {  # name, exec, icon
+  printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nIcon=%s\nTerminal=false\nCategories=%s\n' \
+    "$1" "${PKG_DESCRIPTION:-$1}" "$2" "$3" "${PKG_CATEGORIES:-Utility;}"
+}
+
+# Starts a program for $2 seconds and says whether it stayed up without errors. Stops only what it started.
+start_check() {  # label, seconds, log, command...
+  local label="$1" secs="$2" err="$3"; shift 3
+  if [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then say "start check ($label): skipped, no display"; return 0; fi
+  "$@" > "$err" 2>&1 &
+  local pid=$!
+  sleep "$secs"
+  if kill -0 "$pid" 2>/dev/null; then
+    pkill -P "$pid" 2>/dev/null; kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    if grep -qE 'Exception|Error:' "$err"; then say "start check ($label): FAILED, errors in $err"; return 1; fi
+    say "start check ($label): ok, ran $secs s with no errors"; return 0
+  fi
+  say "start check ($label): FAILED, exited early, see $err"; return 1
+}
+
 # 5. Package and hash.
 version="${APP_VERSION:-$(sed -n 's/^[A-Za-z.]*[Vv]ersion=//p' "$project/gradle.properties" 2>/dev/null | head -1)}"
 version="${version:-0}"
@@ -113,9 +157,55 @@ if [[ $status -eq 0 && -d "$app_dir" ]]; then
     archive="$dist/$name-$version-$os-$arch.tar.gz"
     tar -C "$app_dir" -czf "$archive" "$name" || { say "package: FAILED for $name"; status=1; continue; }
     packaged=$((packaged + 1))
-    say "artifact: $archive"
-    say "size:     $(du -h "$archive" | cut -f1)"
-    say "sha256:   $(sha256sum "$archive" | cut -d' ' -f1)"
+    artifact "$archive"
+    secs="${SMOKE_SECONDS:-0}"
+
+    # 5b. Optional extra packages of the same app folder.
+    lower="$(echo "$name" | tr '[:upper:]' '[:lower:]')"
+    stage="$(mktemp -d)"
+    for fmt in ${PKG_FORMATS:-}; do
+      case "$fmt" in
+        deb)
+          if ! command -v dpkg-deb >/dev/null; then say "deb: skipped, dpkg-deb is not installed"; continue; fi
+          case "$arch" in x86_64) deb_arch=amd64 ;; aarch64) deb_arch=arm64 ;; *) deb_arch="$arch" ;; esac
+          root="$stage/deb"
+          mkdir -p "$root/DEBIAN" "$root/opt" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/icons/hicolor/256x256/apps"
+          cp -a "$app_dir/$name" "$root/opt/$lower"
+          ln -s "/opt/$lower/bin/$name" "$root/usr/bin/$lower"
+          desktop_entry "$name" "/opt/$lower/bin/$name" "$lower" > "$root/usr/share/applications/$lower.desktop"
+          [[ -f "${PKG_ICON:-}" ]] && cp "$PKG_ICON" "$root/usr/share/icons/hicolor/256x256/apps/$lower.png"
+          chmod -R u+rwX,go+rX,go-w "$root"
+          printf 'Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: %s\nInstalled-Size: %s\nSection: utils\nPriority: optional\nDescription: %s\n' \
+            "$lower" "$version" "$deb_arch" "${PKG_MAINTAINER:-unknown <unknown@localhost>}" "$(du -sk "$root" | cut -f1)" "${PKG_DESCRIPTION:-$name}" > "$root/DEBIAN/control"
+          deb="$dist/${lower}_${version}_${deb_arch}.deb"
+          if dpkg-deb --build --root-owner-group "$root" "$deb" >> "$log" 2>&1; then
+            artifact "$deb"; packaged=$((packaged + 1))
+            listing="$(dpkg-deb -c "$deb")"
+            if grep -q "/opt/$lower/bin/$name\$" <<< "$listing" && grep -q "/usr/share/applications/$lower.desktop\$" <<< "$listing"; then
+              say "deb: $(wc -l <<< "$listing") entries; launcher, desktop entry$(grep -q "apps/$lower.png\$" <<< "$listing" && echo ', icon') present; version $(dpkg-deb -f "$deb" Version); not installed"
+            else say "deb: FAILED, the launcher or desktop entry is missing from the package"; status=1; fi
+            command -v desktop-file-validate >/dev/null && { desktop-file-validate "$root/usr/share/applications/$lower.desktop" >> "$log" 2>&1 || { say "deb: FAILED, the desktop entry is not valid"; status=1; }; }
+          else say "deb: FAILED, see $log"; status=1; fi
+          ;;
+        appimage)
+          tool="${APPIMAGETOOL:-appimagetool}"
+          if ! command -v "$tool" >/dev/null; then say "appimage: skipped, appimagetool is not installed on this machine"; continue; fi
+          dir="$stage/$name.AppDir"
+          mkdir -p "$dir/usr"
+          cp -a "$app_dir/$name" "$dir/usr/app"
+          printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/app/bin/%s" "$@"\n' "$name" > "$dir/AppRun"; chmod +x "$dir/AppRun"
+          desktop_entry "$name" "$lower" "$lower" > "$dir/$lower.desktop"
+          [[ -f "${PKG_ICON:-}" ]] && cp "$PKG_ICON" "$dir/$lower.png"
+          image="$dist/$name-$version-$arch.AppImage"
+          if ARCH="$arch" "$tool" --no-appstream "$dir" "$image" >> "$log" 2>&1; then
+            chmod +x "$image"; artifact "$image"; packaged=$((packaged + 1))
+            if [[ "$secs" -gt 0 ]]; then start_check "AppImage" "$secs" "$dist/$name-appimage-start.log" "$image" || status=1; fi
+          else say "appimage: FAILED, see $log"; status=1; fi
+          ;;
+        *) say "package: unknown format $fmt" ;;
+      esac
+    done
+    rm -rf "$stage"
 
     # 6. Optional self-test: the packaged app checks itself and exits.
     if [[ -n "${SELFTEST_ARGS:-}" ]]; then
@@ -132,23 +222,13 @@ if [[ $status -eq 0 && -d "$app_dir" ]]; then
       done
     fi
 
-    # 7. Optional start check. Stops only the process started here.
-    secs="${SMOKE_SECONDS:-0}"
+    # 7. Optional start check, of the archive as someone would unpack it. Stops only the process started here.
     if [[ "$secs" -gt 0 ]]; then
-      bin="$app/bin/$name"
-      if [[ ! -x "$bin" ]]; then say "start check: no launcher at $bin"; status=1; continue; fi
-      if [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then say "start check: skipped, no display"; continue; fi
-      err="$dist/$name-start.log"
-      "$bin" > "$err" 2>&1 &
-      pid=$!
-      sleep "$secs"
-      if kill -0 "$pid" 2>/dev/null; then
-        kill "$pid"; wait "$pid" 2>/dev/null
-        if grep -qE 'Exception|Error:' "$err"; then say "start check: FAILED, errors in $err"; status=1
-        else say "start check: ok, ran $secs s with no errors"; fi
-      else
-        say "start check: FAILED, exited early, see $err"; status=1
-      fi
+      unpacked="$(mktemp -d)"
+      if tar -C "$unpacked" -xzf "$archive" && [[ -x "$unpacked/$name/bin/$name" ]]; then
+        start_check "unpacked archive" "$secs" "$dist/$name-start.log" "$unpacked/$name/bin/$name" || status=1
+      else say "start check: FAILED, no launcher in the unpacked archive"; status=1; fi
+      rm -rf "$unpacked"
     fi
   done
 fi

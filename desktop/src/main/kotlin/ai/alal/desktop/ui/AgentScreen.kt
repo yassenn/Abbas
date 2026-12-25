@@ -352,9 +352,32 @@ private fun ApprovalCard(center: AgentCenter, step: AgentStep) {
                 modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            Button(onClick = { center.decide(ApprovalDecision.Approve) }) { Text(if (plan) "Approve plan" else "Allow") }
-            OutlinedButton(onClick = { center.decide(ApprovalDecision.Reject) }) { Text(if (plan) "Reject plan" else "Don't allow") }
+        var editing by androidx.compose.runtime.remember(step.index) { mutableStateOf(false) }
+        var draft by androidx.compose.runtime.remember(step.index) { mutableStateOf(if (plan) step.summary else step.argsJson.orEmpty()) }
+        var problem by androidx.compose.runtime.remember(step.index) { mutableStateOf<String?>(null) }
+        if (editing) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it; problem = null },
+                label = { Text(if (plan) "Your plan" else "What the action is given (JSON)") },
+                isError = problem != null,
+                supportingText = { Text(problem ?: if (plan) "The agent follows this plan in place of its own." else "The action runs with exactly this, once you choose Use this.") },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = if (plan) null else FontFamily.Monospace),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                Button(onClick = {
+                    val reason = ApprovalEdit.problem(plan, draft)
+                    if (reason != null) problem = reason else center.decide(ApprovalDecision.Edit(draft.trim()))
+                }) { Text("Use this") }
+                OutlinedButton(onClick = { editing = false; problem = null }) { Text("Back") }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                Button(onClick = { center.decide(ApprovalDecision.Approve) }) { Text(if (plan) "Approve plan" else "Allow") }
+                OutlinedButton(onClick = { editing = true }) { Text(if (plan) "Edit plan" else "Edit first") }
+                OutlinedButton(onClick = { center.decide(ApprovalDecision.Reject) }) { Text(if (plan) "Reject plan" else "Don't allow") }
+            }
         }
     }
 }
@@ -619,6 +642,20 @@ private fun ToolsPane(center: AgentCenter, state: AgentState) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Checks what the person typed before it replaces a plan or an action's arguments. */
+object ApprovalEdit {
+    fun problem(plan: Boolean, text: String): String? = when {
+        text.isBlank() -> if (plan) "Write the plan first." else "Write what the action is given first."
+        plan -> null
+        else -> try {
+            org.json.JSONObject(text)
+            null
+        } catch (_: org.json.JSONException) {
+            "This is not complete JSON. It needs to be one object in curly brackets, like the original."
         }
     }
 }

@@ -12,8 +12,14 @@ build:
 # and says which sound devices the app can see.
 # --self-test-agent <model file> gives the agent one small task that writes a file after a confirmation the test answers.
 # --self-test-images [model file] loads the chat and image engines in one process, and draws a small image when given a model.
+# Besides the .tar.gz it makes a .deb, and an AppImage when appimagetool is installed. The icon in desktop/packaging
+# is drawn from the Android launcher icon by scripts/android-vector-icon.py. See desktop/README.md.
 desktop-build:
-	NEED_TOOLS="cmake cargo cc c++" NATIVE_DIR=build/appResources/linux-x64 ./scripts/build-desktop.sh desktop
+	NEED_TOOLS="cmake cargo cc c++" NATIVE_DIR=build/appResources/linux-x64 \
+	NATIVE_OPTIONAL="libalal-gpu-vulkan.so|graphics card support for chat|the Vulkan headers, glslc and the spirv-headers package;libalal-sd-vulkan.so|graphics card support for images|the Vulkan headers, glslc and the spirv-headers package" \
+	PKG_FORMATS="deb appimage" PKG_ICON=desktop/packaging/alal.png PKG_DESCRIPTION="Private AI that runs on this computer" \
+	PKG_MAINTAINER="Alal <noreply@localhost>" PKG_CATEGORIES="Utility;Office;" \
+	./scripts/build-desktop.sh desktop
 
 audit:
 	python3 tools/security/android_static_audit.py . --module app --out dist/security-audit.md --fail-on none

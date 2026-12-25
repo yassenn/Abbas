@@ -25,14 +25,35 @@ object NativeLibs {
     private var llamaLoaded = false
     private var sdLoaded: Boolean? = null
 
-    /** Set before the image engine is first used: load its graphics card build, when this copy has one. */
+    /** The person's choice in Settings: draw images on the graphics card when this copy can. */
     @Volatile
     var imagesOnGpu = false
 
-    /** True once the image engine in use is the graphics card build. */
-    @Volatile
-    var sdOnGpu = false
-        private set
+    private var sdGpuLoaded: Boolean? = null
+
+    /** Loads the image engine's graphics card build, once. False when this copy has none or the driver is missing. */
+    @Synchronized
+    fun loadSdGpu(): Boolean {
+        sdGpuLoaded?.let { return it }
+        val gpu = sdGpuLib()
+        val ok = gpu != null && try {
+            // The image engine takes the first card the driver lists, which on a laptop is the
+            // processor's built-in graphics. It is told which one to use before it is loaded.
+            val folder = loadLlama()
+            ai.alal.llama.LlamaJni.init(folder.absolutePath)
+            val card = if (ai.alal.desktop.chat.Gpu.start() == null) GpuJni.deviceIndex() else -1
+            if (card < 0 || !Stderr.env("GGML_VK_VISIBLE_DEVICES", card.toString())) {
+                false
+            } else {
+                System.load(gpu.absolutePath)
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+        sdGpuLoaded = ok
+        return ok
+    }
 
     /** The chat engine's graphics backend, when this copy of Alal was built with one. */
     fun gpuBackend(): File? = dir?.resolve("libalal-gpu-vulkan.so")?.takeIf { it.isFile }
@@ -49,29 +70,9 @@ object NativeLibs {
     @Synchronized
     fun loadSd(): Boolean {
         sdLoaded?.let { return it }
-        val cpu = dir?.resolve(System.mapLibraryName("alal-sd"))
-        // Only one build of the image engine can be in the process. The graphics card build is
-        // tried first when asked for; without a working driver it does not load, and the CPU build is used.
-        val gpu = if (imagesOnGpu) sdGpuLib() else null
-        val onGpu = gpu != null && try {
-            // The image engine takes the first card the driver lists, which on a laptop is the
-            // processor's built-in graphics. It is told which one to use before it is loaded.
-            val folder = loadLlama()
-            ai.alal.llama.LlamaJni.init(folder.absolutePath)
-            val card = if (ai.alal.desktop.chat.Gpu.start() == null) GpuJni.deviceIndex() else -1
-            if (card < 0 || !Stderr.env("GGML_VK_VISIBLE_DEVICES", card.toString())) {
-                false
-            } else {
-                System.load(gpu.absolutePath)
-                true
-            }
-        } catch (_: Throwable) {
-            false
-        }
-        sdOnGpu = onGpu
-        val lib = if (onGpu) gpu else cpu
+        val lib = dir?.resolve(System.mapLibraryName("alal-sd"))
         val ok = lib != null && lib.isFile && try {
-            if (!onGpu) System.load(lib.absolutePath)
+            System.load(lib.absolutePath)
             val known = ai.alal.imagegen.SdJni::class.java.getDeclaredField("loaded")
             known.isAccessible = true
             known.set(ai.alal.imagegen.SdJni, java.lang.Boolean.TRUE)

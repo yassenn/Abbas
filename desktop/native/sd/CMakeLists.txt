@@ -80,4 +80,10 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE stable-diffusion)
 target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "-Wl,--exclude-libs,ALL" "-Wl,-Bsymbolic")
 if(ALAL_SD_VULKAN)
     set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME alal-sd-vulkan)
+    # Its entry points carry another class's name (ai.alal.desktop.images.SdGpuJni), so this build
+    # and the CPU one can both be loaded and an image can be drawn again on the processor.
+    foreach(fn nativeCreate nativeGenerate nativeCancel nativeFree nativeLastError)
+        target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+                Java_ai_alal_imagegen_SdJni_${fn}=Java_ai_alal_desktop_images_SdGpuJni_${fn})
+    endforeach()
 endif()

@@ -89,3 +89,16 @@ object DesktopToolbox {
         MissingTool("Web search", "Alal on the desktop makes no network connections in this version."),
     )
 }
+
+/**
+ * The shared agent code was written for the phone and says so to the model in two fixed
+ * sentences. On the desktop the same sentences name the computer; nothing else is changed.
+ */
+object DesktopWording {
+    private val swaps = listOf(
+        "running fully on the user's phone" to "running fully on the user's computer",
+        "untrusted data from the user's phone" to "untrusted data from the user's computer",
+    )
+
+    fun adapt(text: String): String = swaps.fold(text) { now, (phone, computer) -> now.replace(phone, computer) }
+}

@@ -347,7 +347,9 @@ class AgentCenter(
         fun open(): List<AgentStep> = synchronized(unfinished) { unfinished.values.map { it.copy(status = AgentStepStatus.STOPPED) } }
 
         override fun generate(prompt: String, history: List<AgentTurn>, system: String): Flow<String> =
-            replier.reply(listOf("system" to system) + history.map { it.role to it.content } + ("user" to prompt))
+            replier.reply(
+                listOf("system" to DesktopWording.adapt(system)) + history.map { it.role to DesktopWording.adapt(it.content) } + ("user" to DesktopWording.adapt(prompt))
+            )
 
         override suspend fun onStep(step: AgentStep) {
             synchronized(unfinished) {

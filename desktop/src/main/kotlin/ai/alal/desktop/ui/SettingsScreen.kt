@@ -134,7 +134,7 @@ fun SettingsScreen(
                 if (NativeLibs.sdGpuLib() != null) {
                     SwitchRow(
                         title = "Use the graphics card for images",
-                        detail = "Off by default. Takes effect the next time Alal starts. If drawing fails with it on, switch it off.",
+                        detail = "Off by default. Used from the next image on. If the card cannot draw an image, it is drawn on the processor and you are told why.",
                         checked = settings.imagesUseGpu,
                         enabled = true,
                         onChange = { on -> update { it.copy(imagesUseGpu = on) } },

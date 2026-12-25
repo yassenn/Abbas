@@ -193,7 +193,8 @@ class ImageController(
             } catch (e: Throwable) {
                 notice = "The image could not be made."
             } finally {
-                _state.update { it.copy(running = false, progress = null, notice = notice) }
+                val said = notice ?: withContext(NonCancellable + io) { engine.takeNotice() }
+                _state.update { it.copy(running = false, progress = null, notice = said) }
                 if (left) withContext(NonCancellable) { close() }
             }
         }
