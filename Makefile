@@ -1,8 +1,12 @@
 # Reusable entry points (also what the remote assistant runs through Claude Connect).
-.PHONY: build audit verify-models verify-candidates device-audit catalog-key catalog catalog-verify voice-hashes vendor-sherpa
+.PHONY: build desktop-build audit verify-models verify-candidates device-audit catalog-key catalog catalog-verify voice-hashes vendor-sherpa
 
 build:
 	./scripts/build-apk.sh
+
+# Linux desktop app (desktop/): compile, test, package, sha256, report in dist/.
+desktop-build:
+	./scripts/build-desktop.sh desktop
 
 audit:
 	python3 tools/security/android_static_audit.py . --module app --out dist/security-audit.md --fail-on none
