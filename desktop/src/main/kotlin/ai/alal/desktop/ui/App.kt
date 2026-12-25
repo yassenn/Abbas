@@ -140,6 +140,7 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                     update = session.settings::update,
                     pickDefaultModel = { pickModelFile(window)?.let { path -> session.settings.update { it.copy(defaultModelPath = path) } } },
                 )
+                Destination.Agent -> AgentScreen(session.agent, session.agentUi, pickSkill = { pickSkillFile(window) })
                 Destination.Images -> ImagesScreen(
                     session.images, session.imagesUi,
                     onOpenModels = { model.destination = Destination.Models },

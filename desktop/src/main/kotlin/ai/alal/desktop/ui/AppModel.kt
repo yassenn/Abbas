@@ -13,6 +13,10 @@ import ai.alal.desktop.data.Vault
 import ai.alal.desktop.docs.DocumentSearch
 import ai.alal.desktop.docs.Library
 import ai.alal.desktop.docs.Summaries
+import ai.alal.desktop.agent.AgentCenter
+import ai.alal.desktop.agent.AgentModel
+import ai.alal.desktop.agent.ChatAgentModel
+import ai.alal.desktop.agent.DesktopWorkspaceFs
 import ai.alal.desktop.chat.ModelState
 import ai.alal.desktop.images.ChatSlot
 import ai.alal.desktop.images.ImageController
@@ -36,7 +40,9 @@ class Session(
     val keyPlace: KeyPlace,
     val voice: VoiceCenter,
     val images: ImageController,
+    val agent: AgentCenter,
 ) {
+    val agentUi = AgentUi()
     val imagesUi = ImagesUi()
     val voiceUi = VoiceUi()
     val chatUi = ChatUi()
@@ -53,6 +59,8 @@ class AppModel(
     private val voiceParts: VoiceParts = VoiceParts.real(),
     /** Draws images. Tests and the screen check pass a stand-in. */
     private val imageEngine: ImageEngine = SdImageEngine(),
+    /** The model as the agent uses it. Null for the chat model; the screen check passes a stand-in. */
+    private val agentModel: ((ChatController) -> AgentModel)? = null,
 ) {
     /** Null while the store is being opened. */
     var lock by mutableStateOf<LockState?>(null)
@@ -106,7 +114,13 @@ class AppModel(
             override fun reload(token: String) = chat.loadModel(token)
         }
         val images = ImageController(imageEngine, state.database.images, state.database.settings, chatSlot, scope, checker = checks::check)
-        session = Session(settings, chat, Library(state.database.knowledge, summaries, chat, scope), state.keyKeptIn, voice, images)
+        // The agent works in one folder of its own beside the database, and nowhere else.
+        val agent = AgentCenter(
+            state.database.agent, state.database.settings, agentModel?.invoke(chat) ?: ChatAgentModel(chat),
+            DesktopWorkspaceFs(File(vault.dir, "workspace")), DocumentSearch(state.database.knowledge), images, scope,
+        )
+        agent.startScheduler()
+        session = Session(settings, chat, Library(state.database.knowledge, summaries, chat, scope), state.keyKeptIn, voice, images, agent)
         val explicit = startModel
         val default = settings.settings.value.defaultModelPath
         when {

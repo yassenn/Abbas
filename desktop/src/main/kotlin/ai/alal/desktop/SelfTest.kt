@@ -1,5 +1,6 @@
 package ai.alal.desktop
 
+import kotlinx.coroutines.launch
 import ai.alal.app.core.RustCore
 import ai.alal.app.data.ChatSessionEntity
 import ai.alal.app.data.MessageEntity
@@ -217,6 +218,77 @@ object SelfTest {
             1
         } finally {
             scratch.deleteRecursively()
+        }
+    }
+
+    /**
+     * `Alal --self-test-agent <model file>`: gives the agent one small task with the real model,
+     * in a scratch store and a scratch workspace folder. The task needs a file to be written,
+     * which the agent must ask for; the test says yes in the person's place. Reports the steps
+     * and the time.
+     */
+    fun agent(modelPath: String?): Int {
+        val scratch = Files.createTempDirectory("alal-self-test").toFile()
+        return try {
+            requireNotNull(modelPath) { "give the path of a model file" }
+            NativeLibs.loadLlama()
+            runBlocking { agentTask(modelPath, scratch) }
+            println("self-test: ok")
+            0
+        } catch (e: Throwable) {
+            println("self-test: FAILED, agent: ${e.message ?: e.javaClass.simpleName}")
+            1
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    private const val AGENT_FACT = "Alal agent test 7421"
+
+    private suspend fun CoroutineScope.agentTask(modelPath: String, scratch: File) {
+        val key = ByteArray(AlalDatabase.KEY_BYTES).also { SecureRandom().nextBytes(it) }
+        val scope = CoroutineScope(coroutineContext[ContinuationInterceptor]!! + SupervisorJob())
+        try {
+            AlalDatabase.open(File(scratch, "alal.db"), key).use { db ->
+                val chat = ChatController(LlamaChatEngine(), db.messages, scope, settings = { AppSettings(temperature = 0.1f) })
+                chat.loadModel(modelPath, check = false)
+                val loaded = withTimeout(600_000) { chat.state.first { it.model is ModelState.Ready || it.model is ModelState.Failed } }
+                (loaded.model as? ModelState.Failed)?.let { error("the model did not load: ${it.reason}") }
+                val workspace = File(scratch, "workspace")
+                val agent = ai.alal.desktop.agent.AgentCenter(
+                    db.agent, db.settings, ai.alal.desktop.agent.ChatAgentModel(chat), ai.alal.desktop.agent.DesktopWorkspaceFs(workspace), null, null, scope,
+                )
+                agent.awaitReady()
+                // The test answers the agent's question in the person's place, and counts the questions.
+                val asked = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+                val approver = scope.launch {
+                    agent.state.collect { now ->
+                        now.pending?.let { step ->
+                            asked += step.index
+                            agent.decide(ai.alal.app.mcp.ApprovalDecision.Approve)
+                        }
+                    }
+                }
+                val started = System.nanoTime()
+                agent.start("Write the text \"$AGENT_FACT\" to the file Workspace/alal-test.txt. When the file is written, say that it is done.")
+                val done = withTimeout(900_000) { agent.state.first { !it.running && (it.outcome != null || it.notice != null) } }
+                val took = (System.nanoTime() - started) / 1e9
+                approver.cancel()
+                done.notice?.let { error("the task did not start: $it") }
+                val file = File(workspace, "alal-test.txt")
+                check(file.isFile) { "the agent did not write the file (the task ended as \"${done.outcome}\" after ${done.steps.size} steps)" }
+                check(AGENT_FACT in file.readText()) { "the file does not have the text that was asked for" }
+                check(asked.isNotEmpty()) { "the file was written without the agent asking first" }
+                val calls = done.steps.count { it.kind == ai.alal.app.mcp.AgentStepKind.TOOL }
+                val saved = db.agent.taskList(5).single()
+                check(saved.status == "COMPLETED" || saved.status == "STEP_LIMIT") { "the task was saved as ${saved.status}" }
+                println(
+                    "self-test: agent task ${done.outcome?.lowercase()}: ${done.steps.size} steps, $calls tool call(s), ${asked.size} confirmation(s) " +
+                        "answered yes by the test, ${"%.0f".format(took)} s; the file is in the scratch workspace, the task in the encrypted store",
+                )
+            }
+        } finally {
+            scope.cancel()
         }
     }
 

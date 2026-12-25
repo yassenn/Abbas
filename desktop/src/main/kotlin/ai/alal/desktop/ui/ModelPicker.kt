@@ -17,6 +17,15 @@ fun pickModelFile(parent: Frame?): String? {
     return File(dialog.directory, name).absolutePath
 }
 
+/** Asks for a skill file (SKILL.md). Null when the dialog is cancelled. */
+fun pickSkillFile(parent: Frame?): File? {
+    val dialog = FileDialog(parent, "Choose a skill file", FileDialog.LOAD)
+    dialog.setFilenameFilter { _, name -> name.lowercase().endsWith(".md") }
+    dialog.isVisible = true
+    val name = dialog.file ?: return null
+    return File(dialog.directory, name)
+}
+
 /** Asks for an image model file. Null when the dialog is cancelled. */
 fun pickImageModelFile(parent: Frame?): File? {
     val dialog = FileDialog(parent, "Choose an image model file", FileDialog.LOAD)

@@ -1,5 +1,13 @@
 package ai.alal.desktop
 
+import ai.alal.app.data.AgentScheduleEntity
+import ai.alal.app.mcp.ApprovalDecision
+import ai.alal.app.mcp.MemoryKind
+import ai.alal.desktop.agent.AgentModel
+import ai.alal.desktop.agent.Replier
+import ai.alal.desktop.ui.AgentSection
+import kotlinx.coroutines.flow.flowOf
+
 import ai.alal.app.mcp.ImageRequest
 import ai.alal.desktop.images.ImageEngine
 import ai.alal.desktop.images.ImageProgress
@@ -160,6 +168,21 @@ object ScreenCheck {
         override fun release() = Unit
     }
 
+    /** Stands in for the model in agent tasks: asks to write one test file, then says it is done. */
+    private class DemoAgentModel : AgentModel {
+        private val replies = ArrayDeque(
+            listOf(
+                "I will save the list as a file in the workspace.\n<tool_call>{\"name\":\"write_file\",\"arguments\":{\"path\":\"Workspace/greenhouse/plants.md\"," +
+                    "\"content\":\"# Test greenhouse\\n\\n- Tomatoes, south side\\n- Lettuce, north side\\n\"}}</tool_call>",
+                "The list of plants is saved as Workspace/greenhouse/plants.md.",
+            ),
+        )
+        override fun unavailable(): String? = null
+        override suspend fun <T : Any> use(label: String, work: suspend (Replier) -> T): T? =
+            work(Replier { flowOf(replies.removeFirstOrNull() ?: "Done.") })
+        override fun stop() = Unit
+    }
+
     fun run(outPath: String?): Int {
         val out = File(outPath ?: "screens").absoluteFile
         val scratch = Files.createTempDirectory("alal-screen-check").toFile()
@@ -217,7 +240,7 @@ object ScreenCheck {
             try { shoot(lockScene, "01-unlock") } finally { lockScene.close() }
 
             // 2. The app itself, unlocked, with test data.
-            val model = AppModel(Vault(File(scratch, "open"), MemoryKeyring(true)), DemoEngine(), scope, File(scratch, "stand-in.gguf").path, demoVoice(), DemoImageEngine())
+            val model = AppModel(Vault(File(scratch, "open"), MemoryKeyring(true)), DemoEngine(), scope, File(scratch, "stand-in.gguf").path, demoVoice(), DemoImageEngine(), { DemoAgentModel() })
             model.start()
             until("the store to open") { model.session != null }
             val session = model.session!!
@@ -249,6 +272,18 @@ object ScreenCheck {
             }
             check(session.images.state.value.notice == null) { "a test image could not be made" }
             session.imagesUi.prompt = "A test pattern for Alal's screen check"
+
+            // Made-up agent data: one remembered item and one schedule.
+            session.agent.awaitReady()
+            session.agent.saveMemory(0, MemoryKind.PREFERENCE, "Prefers short lists (test item)")
+            session.agent.saveSchedule(
+                AgentScheduleEntity(
+                    goal = "Write a list of what was planted in the test greenhouse this week", kind = "WEEKLY", hour = 9, minute = 0, dayOfWeek = 1,
+                    dayOfMonth = 1, intervalHours = 6, onceAt = 0, enabled = true, allowedTools = "create_report", maxSteps = 6, minBattery = 0,
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+            until("the test schedule") { session.agent.state.value.let { it.schedules.isNotEmpty() && it.memories.isNotEmpty() } }
 
             // Two made-up packs: empty files with the names a pack has. They are never loaded.
             val testVoice = File(scratch, "Test voice (screen check)").apply {
@@ -299,6 +334,24 @@ object ScreenCheck {
                 session.imagesUi.deleting = session.images.state.value.shown
                 shoot(scene, "15-image-delete")
                 session.imagesUi.deleting = null
+
+                model.destination = Destination.Agent
+                session.agentUi.goal = "Save a list of the plants in the test greenhouse"
+                session.agent.start(session.agentUi.goal)
+                until("the agent to ask") { session.agent.state.value.pending != null }
+                check(!File(session.agent.workspaceDir, "greenhouse/plants.md").exists()) { "the agent wrote a file before it was allowed to" }
+                shoot(scene, "16-agent-approval")
+                session.agent.decide(ApprovalDecision.Approve)
+                until("the agent to finish") { session.agent.state.value.let { !it.running && it.outcome != null } }
+                check(File(session.agent.workspaceDir, "greenhouse/plants.md").isFile) { "the agent's test file is missing" }
+                shoot(scene, "17-agent-result")
+                session.agentUi.section = AgentSection.Schedules
+                shoot(scene, "18-agent-schedules")
+                session.agentUi.section = AgentSection.Memory
+                shoot(scene, "19-agent-memory")
+                session.agentUi.section = AgentSection.Tools
+                shoot(scene, "20-agent-tools")
+                session.agentUi.section = AgentSection.Tasks
 
                 model.destination = Destination.Voice
                 shoot(scene, "11-voice")

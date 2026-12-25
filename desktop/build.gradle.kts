@@ -215,6 +215,20 @@ val sdBuild by tasks.registering(Exec::class) {
     commandLine("cmake", "--build", nativeDir.get().dir("sd").asFile.path, "--target", "alal-sd", "-j", nativeJobs.get())
 }
 
+val quietConfigure by tasks.registering(Exec::class) {
+    inputs.file("native/quiet/CMakeLists.txt")
+    outputs.file(nativeDir.map { it.file("quiet/CMakeCache.txt") })
+    commandLine(
+        "cmake", "-S", "native/quiet", "-B", nativeDir.get().dir("quiet").asFile.path,
+        "-DCMAKE_BUILD_TYPE=Release", "-DJAVA_HOME=${System.getProperty("java.home")}",
+    )
+}
+
+val quietBuild by tasks.registering(Exec::class) {
+    dependsOn(quietConfigure)
+    commandLine("cmake", "--build", nativeDir.get().dir("quiet").asFile.path, "--target", "alal-quiet")
+}
+
 val cargoBuild by tasks.registering(Exec::class) {
     commandLine(
         "cargo", "build", "--release", "--locked", "--jobs", nativeJobs.get(),
@@ -226,7 +240,7 @@ val cargoBuild by tasks.registering(Exec::class) {
 // Everything the app loads at run time, in the folder Compose packs for linux-x64.
 val appResources = layout.buildDirectory.dir("appResources")
 val nativeLibs by tasks.registering(Sync::class) {
-    dependsOn(cmakeBuild, sdBuild, cargoBuild, sherpaFetch)
+    dependsOn(cmakeBuild, sdBuild, quietBuild, cargoBuild, sherpaFetch)
     includeEmptyDirs = false
     // The speech engine's native code, out of its jar, so nothing is unpacked into a temp folder at run time.
     from({ zipTree(file("libs/$sherpaNativeJar")) }) {
@@ -238,6 +252,7 @@ val nativeLibs by tasks.registering(Sync::class) {
     from(nativeDir.map { it.dir("llama/lib") }) { include("*.so") }
     from(nativeDir.map { it.dir("llama/bin") }) { include("*.so") }
     from(nativeDir.map { it.dir("sd/lib") }) { include("libalal-sd.so") }
+    from(nativeDir.map { it.dir("quiet/lib") }) { include("libalal-quiet.so") }
     from(nativeDir.map { it.dir("rust/release") }) { include("libalal_core.so") }
     into(appResources.map { it.dir("linux-x64") })
 }

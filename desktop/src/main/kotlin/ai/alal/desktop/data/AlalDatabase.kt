@@ -24,6 +24,7 @@ class AlalDatabase private constructor(private val connection: Connection, val f
     val knowledge = DesktopKnowledgeDao(connection)
     val summaries = DesktopSummaryStore(connection)
     val images = DesktopImageDao(connection)
+    val agent = DesktopAgentDao(connection)
 
     override fun close() {
         synchronized(connection) { runCatching { connection.close() } }
@@ -31,7 +32,7 @@ class AlalDatabase private constructor(private val connection: Connection, val f
 
     companion object {
         const val KEY_BYTES = 32
-        private const val SCHEMA_VERSION = 3
+        private const val SCHEMA_VERSION = 4
 
         private val SCHEMA = listOf(
             "CREATE TABLE IF NOT EXISTS `chat_sessions` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, " +
@@ -64,6 +65,15 @@ class AlalDatabase private constructor(private val connection: Connection, val f
                 "`guidance` REAL NOT NULL, `seed` INTEGER NOT NULL, `model` TEXT NOT NULL, `seconds` REAL NOT NULL, " +
                 "`png` BLOB NOT NULL, PRIMARY KEY(`id`))",
             // Whether a conversation answers from the document library.
+            // The agent's tables, as the Android app's Room schema has them.
+            "CREATE TABLE IF NOT EXISTS `agent_tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goal` TEXT NOT NULL, `status` TEXT NOT NULL, `approvalMode` INTEGER NOT NULL, `maxSteps` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `result` TEXT, `scheduleId` INTEGER)",
+            "CREATE INDEX IF NOT EXISTS `index_agent_tasks_createdAt` ON `agent_tasks` (`createdAt`)",
+            "CREATE TABLE IF NOT EXISTS `agent_steps` (`taskId` INTEGER NOT NULL, `stepIndex` INTEGER NOT NULL, `kind` TEXT NOT NULL, `summary` TEXT NOT NULL, `toolName` TEXT, `argsJson` TEXT, `risk` TEXT, `resultSnippet` TEXT, `status` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`taskId`, `stepIndex`))",
+            "CREATE TABLE IF NOT EXISTS `agent_schedules` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goal` TEXT NOT NULL, `kind` TEXT NOT NULL, `hour` INTEGER NOT NULL, `minute` INTEGER NOT NULL, `dayOfWeek` INTEGER NOT NULL, `dayOfMonth` INTEGER NOT NULL, `intervalHours` INTEGER NOT NULL, `onceAt` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `allowedTools` TEXT NOT NULL, `maxSteps` INTEGER NOT NULL, `minBattery` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `nextRunAt` INTEGER, `lastRunAt` INTEGER, `lastStatus` TEXT, `lastTaskId` INTEGER)",
+            "CREATE TABLE IF NOT EXISTS `agent_skills` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, `instructions` TEXT NOT NULL, `tools` TEXT NOT NULL, `templates` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `builtIn` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_agent_skills_name` ON `agent_skills` (`name`)",
+            "CREATE TABLE IF NOT EXISTS `agent_memories` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)",
+            "CREATE INDEX IF NOT EXISTS `index_agent_memories_updatedAt` ON `agent_memories` (`updatedAt`)",
             "CREATE TABLE IF NOT EXISTS `chat_options` (`sessionId` TEXT NOT NULL, `useDocuments` INTEGER NOT NULL, PRIMARY KEY(`sessionId`))",
             // The documents a reply was written from, shown under it.
             "CREATE TABLE IF NOT EXISTS `message_sources` (`messageId` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, " +

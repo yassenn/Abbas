@@ -6,6 +6,7 @@ import ai.alal.app.voice.neural.VoicePack
 import ai.alal.app.voice.stt.SttPackFiles
 import ai.alal.app.voice.stt.TurnRecognizer
 import ai.alal.desktop.nativelib.NativeLibs
+import ai.alal.desktop.nativelib.Stderr
 import com.k2fsa.sherpa.onnx.EndpointConfig
 import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -74,7 +75,7 @@ class SherpaSynthesizer : Synthesizer {
             tts = null
             loadedId = null
             SherpaLib.prepare()
-            tts = OfflineTts(config(pack, dir))
+            tts = Stderr.quiet { OfflineTts(config(pack, dir)) }
             supertonic = pack.engine == NeuralEngineType.SUPERTONIC
             loadedId = pack.id
         }
@@ -217,7 +218,7 @@ class SherpaVad(model: File) : SpeechDetector {
 
     init {
         SherpaLib.prepare()
-        vad = Vad(
+        vad = Stderr.quiet { Vad(
             VadModelConfig.builder()
                 .setSileroVadModelConfig(
                     SileroVadModelConfig.builder()
@@ -225,7 +226,7 @@ class SherpaVad(model: File) : SpeechDetector {
                         .setWindowSize(Microphone.FRAME).setMaxSpeechDuration(30f).build()
                 )
                 .setSampleRate(Microphone.SAMPLE_RATE).setNumThreads(1).setDebug(false).setProvider("cpu").build()
-        )
+        ) }
     }
 
     override fun speech(frame: FloatArray, count: Int): Boolean {

@@ -142,7 +142,16 @@ class ConversationLoop(
     private var watchJob: Job? = null
     private var timeoutJob: Job? = null
     private var pending: String? = null
+    @Volatile
     private var reading = false
+
+    /** The newest reply there was when this turn was sent: only a newer one is this turn's reply. */
+    @Volatile
+    private var replyBefore: String? = null
+
+    /** The model has begun this turn's reply. Until then there is nothing to finish reading. */
+    @Volatile
+    private var replyStarted = false
 
     @Volatile
     private var freshTurn = false
@@ -159,10 +168,14 @@ class ConversationLoop(
                 if (!_state.value.active) return@collect
                 // The reply being written in the open conversation is read as it grows.
                 val reply = c.messages.lastOrNull()?.takeIf { it.role == Role.Assistant }
-                if (reading && reply != null && c.generatingId == c.currentId && c.generating) speaker.push(reply.text)
-                if (reading && !c.generating) {
+                // What is said is sent from another thread, and the speaker's own state wakes this collector
+                // before the model has started: a reply is finished only once it has begun.
+                val mine = reply?.takeIf { it.id != replyBefore }
+                if (reading && (c.generating || mine != null)) replyStarted = true
+                if (reading && mine != null && c.generatingId == c.currentId && c.generating) speaker.push(mine.text)
+                if (reading && replyStarted && !c.generating) {
                     reading = false
-                    speaker.finish(reply?.text.orEmpty())
+                    speaker.finish(mine?.text.orEmpty())
                 }
                 val nowSpeaking = speaker.state.value.speakingId != null && (speaker.state.value.audible || !c.generating)
                 dispatch(ConversationEvent.Reply(generating = c.generating, speaking = nowSpeaking))
@@ -239,12 +252,19 @@ class ConversationLoop(
             fail("The model is busy or not loaded, so what you said was not sent.")
             return
         }
+        replyBefore = chat.state.value.messages.lastOrNull { it.role == Role.Assistant }?.id
+        replyStarted = false
         reading = true
         speaker.startStream(SPEAKING_ID)
         chat.send(text)
         timeoutJob?.cancel()
         timeoutJob = scope.launch {
             delay(replyTimeoutMs)
+            // No reply began: there is nothing to read, so the speaker is released.
+            if (reading && !replyStarted) {
+                reading = false
+                speaker.finish("")
+            }
             dispatch(ConversationEvent.ReplyTimeout)
         }
     }
