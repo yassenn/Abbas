@@ -163,7 +163,7 @@ class ChatController(
                     _state.update { it.copy(model = ModelState.Loading(path)) }
                 }
                 val s = settings()
-                ModelState.Ready(engine.load(path, EngineOptions(s.threads, s.contextTokens)), listed)
+                ModelState.Ready(engine.load(path, EngineOptions(s.threads, s.contextTokens, s.useGpu)), listed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

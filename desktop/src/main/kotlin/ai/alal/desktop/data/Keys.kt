@@ -19,10 +19,16 @@ interface Keyring {
     fun store(database: File, key: ByteArray)
 
     fun delete(database: File)
+
+    /** The keyring is there but locked: nothing can be read from it until the person unlocks it. */
+    fun locked(): Boolean = false
 }
 
 /** The keyring could be reached but refused or failed. */
-class KeyringException(message: String) : Exception(message)
+open class KeyringException(message: String) : Exception(message)
+
+/** The keyring asked the person to allow something and did not get a yes (or nobody was at the screen). */
+class KeyringPermissionException : KeyringException("The keyring asked for your permission to remove Alal's key, and it was not given.")
 
 /**
  * The desktop keyring through the freedesktop Secret Service (GNOME Keyring, KWallet,
@@ -37,6 +43,17 @@ class SecretServiceKeyring : Keyring {
 
     override fun available(): Boolean = try {
         SimpleCollection.isAvailable()
+    } catch (_: Throwable) {
+        false
+    }
+
+    override fun locked(): Boolean = try {
+        val c = SimpleCollection()
+        try {
+            c.isLocked
+        } finally {
+            runCatching { c.close() }
+        }
     } catch (_: Throwable) {
         false
     }
@@ -65,7 +82,17 @@ class SecretServiceKeyring : Keyring {
     }
 
     override fun delete(database: File) {
-        collection { c -> c.getItems(attributes(database))?.let { if (it.isNotEmpty()) c.deleteItems(it) } }
+        collection { c ->
+            val items = c.getItems(attributes(database))
+            if (!items.isNullOrEmpty()) {
+                try {
+                    c.deleteItems(items)
+                } catch (e: java.security.AccessControlException) {
+                    // The keyring asks the person before it removes anything, and nobody said yes.
+                    throw KeyringPermissionException()
+                }
+            }
+        }
     }
 
     private fun <T> collection(block: (SimpleCollection) -> T): T {

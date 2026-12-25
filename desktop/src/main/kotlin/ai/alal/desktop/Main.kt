@@ -28,7 +28,8 @@ fun main(args: Array<String>) {
         "--self-test-store" -> exitProcess(SelfTest.store(args.getOrNull(1)))
         "--self-test-docs" -> exitProcess(SelfTest.documents(args.getOrNull(1)))
         "--self-test-agent" -> exitProcess(SelfTest.agent(args.getOrNull(1)))
-        "--self-test-images" -> exitProcess(SelfTest.images(args.getOrNull(1)))
+        "--self-test-images" -> exitProcess(SelfTest.images(args.getOrNull(1), args.getOrNull(2)))
+        "--self-test-voice-import" -> exitProcess(SelfTest.voiceImport(args.getOrNull(1)))
         "--self-test-voice" -> exitProcess(SelfTest.voice())
         "--screen-check" -> exitProcess(ScreenCheck.run(args.getOrNull(1)))
     }

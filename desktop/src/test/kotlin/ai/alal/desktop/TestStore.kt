@@ -14,7 +14,8 @@ fun tempDir(): File = Files.createTempDirectory("alal-test").toFile().also { dir
 fun randomKey(): ByteArray = ByteArray(AlalDatabase.KEY_BYTES).also { SecureRandom().nextBytes(it) }
 
 /** A keyring that lives in memory, so tests never touch the real one. */
-class FakeKeyring(var reachable: Boolean = true) : Keyring {
+class FakeKeyring(var reachable: Boolean = true, var isLocked: Boolean = false) : Keyring {
+    override fun locked() = isLocked
     val keys = HashMap<String, ByteArray>()
     override fun available() = reachable
     override fun load(database: File) = keys[database.absolutePath]?.copyOf()

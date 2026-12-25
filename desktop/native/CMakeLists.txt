@@ -53,6 +53,23 @@ set(LLAMA_BUILD_APP         OFF CACHE BOOL "" FORCE)
 set(LLAMA_CURL              OFF CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL           OFF CACHE BOOL "" FORCE)
 
+# The graphics backend is a separate plug-in library. The app loads it only when the
+# person switches the graphics card on, so the default CPU path never starts a driver.
+find_package(Vulkan COMPONENTS glslc)
+find_package(SPIRV-Headers QUIET)
+if(Vulkan_FOUND AND Vulkan_GLSLC_EXECUTABLE AND SPIRV-Headers_FOUND)
+    set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+    # The backend includes <spirv/unified1/spirv.hpp> without naming the package's folder.
+    get_target_property(ALAL_SPIRV_INCLUDE SPIRV-Headers::SPIRV-Headers INTERFACE_INCLUDE_DIRECTORIES)
+    if(ALAL_SPIRV_INCLUDE)
+        include_directories(SYSTEM ${ALAL_SPIRV_INCLUDE})
+    endif()
+    message(STATUS "Alal: Vulkan backend will be built")
+else()
+    set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
+    message(STATUS "Alal: Vulkan headers, glslc or SPIRV-Headers not found, building without the graphics backend")
+endif()
+
 add_subdirectory(${LLAMA_SRC} build-llama)
 
 # The vendored tree keeps a second copy of the ggml headers next to llama.h; the multimodal
@@ -64,7 +81,11 @@ add_library(${CMAKE_PROJECT_NAME} SHARED
         ${JNI_SRC}/asr_jni.cpp
         ${JNI_SRC}/asr_core.cpp
         ${JNI_SRC}/chat_core.cpp
-        quiet.cpp)
+        quiet.cpp
+        gpu.cpp)
+# The one hook the desktop needs in the shared chat code: its model settings come from gpu.cpp.
+set_source_files_properties(${JNI_SRC}/chat_core.cpp PROPERTIES
+        COMPILE_DEFINITIONS "llama_model_default_params=alal_desktop_model_params")
 
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}/shim
@@ -81,4 +102,4 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Nothing from the JNI sources is printed (see quiet_log.h).
 target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -include ${CMAKE_CURRENT_LIST_DIR}/quiet_log.h)
 
-target_link_libraries(${CMAKE_PROJECT_NAME} llama llama-common mtmd)
+target_link_libraries(${CMAKE_PROJECT_NAME} llama llama-common mtmd ggml ggml-base)

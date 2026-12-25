@@ -215,6 +215,24 @@ val sdBuild by tasks.registering(Exec::class) {
     commandLine("cmake", "--build", nativeDir.get().dir("sd").asFile.path, "--target", "alal-sd", "-j", nativeJobs.get())
 }
 
+// The same image engine built for the graphics card (Vulkan), as a second library. It is left
+// out, without failing the build, on a machine that lacks the Vulkan headers, glslc or SPIRV-Headers.
+val sdVulkanConfigure by tasks.registering(Exec::class) {
+    inputs.file("native/sd/CMakeLists.txt")
+    outputs.file(nativeDir.map { it.file("sd-vulkan/CMakeCache.txt") })
+    isIgnoreExitValue = true
+    commandLine(
+        "cmake", "-S", "native/sd", "-B", nativeDir.get().dir("sd-vulkan").asFile.path,
+        "-DCMAKE_BUILD_TYPE=Release", "-DJAVA_HOME=${System.getProperty("java.home")}", "-DALAL_SD_VULKAN=ON",
+    )
+}
+
+val sdVulkanBuild by tasks.registering(Exec::class) {
+    dependsOn(sdVulkanConfigure)
+    isIgnoreExitValue = true
+    commandLine("cmake", "--build", nativeDir.get().dir("sd-vulkan").asFile.path, "--target", "alal-sd", "-j", nativeJobs.get())
+}
+
 val quietConfigure by tasks.registering(Exec::class) {
     inputs.file("native/quiet/CMakeLists.txt")
     outputs.file(nativeDir.map { it.file("quiet/CMakeCache.txt") })
@@ -240,7 +258,7 @@ val cargoBuild by tasks.registering(Exec::class) {
 // Everything the app loads at run time, in the folder Compose packs for linux-x64.
 val appResources = layout.buildDirectory.dir("appResources")
 val nativeLibs by tasks.registering(Sync::class) {
-    dependsOn(cmakeBuild, sdBuild, quietBuild, cargoBuild, sherpaFetch)
+    dependsOn(cmakeBuild, sdBuild, sdVulkanBuild, quietBuild, cargoBuild, sherpaFetch)
     includeEmptyDirs = false
     // The speech engine's native code, out of its jar, so nothing is unpacked into a temp folder at run time.
     from({ zipTree(file("libs/$sherpaNativeJar")) }) {
@@ -249,9 +267,11 @@ val nativeLibs by tasks.registering(Sync::class) {
     }
     // The voice activity model the Android app ships in its assets (used to notice someone starting to speak).
     from(rootDir.resolve("../app/src/main/assets/vad")) { include("silero_vad.onnx") }
-    from(nativeDir.map { it.dir("llama/lib") }) { include("*.so") }
-    from(nativeDir.map { it.dir("llama/bin") }) { include("*.so") }
+    // The graphics backend gets a name of its own, so the engine does not load it by itself at start.
+    from(nativeDir.map { it.dir("llama/lib") }) { include("*.so"); rename("libggml-vulkan.so", "libalal-gpu-vulkan.so") }
+    from(nativeDir.map { it.dir("llama/bin") }) { include("*.so"); rename("libggml-vulkan.so", "libalal-gpu-vulkan.so") }
     from(nativeDir.map { it.dir("sd/lib") }) { include("libalal-sd.so") }
+    from(nativeDir.map { it.dir("sd-vulkan/lib") }) { include("libalal-sd-vulkan.so") }
     from(nativeDir.map { it.dir("quiet/lib") }) { include("libalal-quiet.so") }
     from(nativeDir.map { it.dir("rust/release") }) { include("libalal_core.so") }
     into(appResources.map { it.dir("linux-x64") })

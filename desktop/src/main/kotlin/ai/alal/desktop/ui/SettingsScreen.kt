@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import ai.alal.app.core.RustCore
 import ai.alal.app.ui.theme.Space
 import ai.alal.desktop.AppInfo
+import ai.alal.desktop.nativelib.NativeLibs
 import ai.alal.desktop.chat.Threads
 import ai.alal.desktop.data.AppSettings
 import ai.alal.desktop.data.KeyPlace
@@ -116,6 +118,26 @@ fun SettingsScreen(
                             "Threads and context size take effect the next time a model is loaded.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                SwitchRow(
+                    title = "Use the graphics card for chat",
+                    detail = if (NativeLibs.gpuBackend() == null) "This copy of Alal was built without graphics card support."
+                    else "Off by default. When on, as much of the model as fits goes to the graphics card (Vulkan) and the rest " +
+                        "stays on the processor. If the card cannot be used, the model runs on the processor and the Models " +
+                        "screen says why. Takes effect the next time a model is loaded.",
+                    checked = settings.useGpu,
+                    enabled = NativeLibs.gpuBackend() != null,
+                    onChange = { on -> update { it.copy(useGpu = on) } },
+                )
+                if (NativeLibs.sdGpuLib() != null) {
+                    SwitchRow(
+                        title = "Use the graphics card for images",
+                        detail = "Off by default. Takes effect the next time Alal starts. If drawing fails with it on, switch it off.",
+                        checked = settings.imagesUseGpu,
+                        enabled = true,
+                        onChange = { on -> update { it.copy(imagesUseGpu = on) } },
                     )
                 }
 
@@ -205,5 +227,16 @@ fun SettingsScreen(
                 modifier = Modifier.padding(Space.l),
             )
         }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, detail: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.l)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }

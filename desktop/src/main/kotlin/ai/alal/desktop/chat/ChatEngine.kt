@@ -16,10 +16,29 @@ data class LoadedModel(
     val sizeBytes: Long,
     val threads: Int,
     val contextTokens: Int,
-)
+    /** Name of the graphics card the model runs on, or empty when it runs on the processor. */
+    val gpu: String = "",
+    /** Layers on the graphics card, out of [layerCount]. */
+    val gpuLayers: Int = 0,
+    val layerCount: Int = 0,
+    /** Why the graphics card was not used although it was asked for. Null when all went as asked. */
+    val gpuNote: String? = null,
+) {
+    /** One line for the screen: where the model runs. */
+    val runsOn: String
+        get() = if (gpu.isEmpty()) "CPU, $threads threads" else {
+            val share = if (layerCount > 0 && gpuLayers in 1 until layerCount) "$gpuLayers of $layerCount layers" else "all layers"
+            "$gpu, $share; the rest on the CPU with $threads threads"
+        }
+}
 
 /** How a model is loaded. [threads] 0 means one per physical core. */
-data class EngineOptions(val threads: Int = 0, val contextTokens: Int = 8192)
+data class EngineOptions(
+    val threads: Int = 0,
+    val contextTokens: Int = 8192,
+    /** Use the graphics card when there is one. Off unless the person switched it on. */
+    val gpu: Boolean = false,
+)
 
 /**
  * A local model that can hold a conversation. The chat screen's state logic talks to this

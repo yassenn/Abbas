@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <jni.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 JNIEXPORT jint JNICALL Java_ai_alal_desktop_nativelib_Stderr_mute(JNIEnv* env, jobject self) {
@@ -28,4 +29,15 @@ JNIEXPORT void JNICALL Java_ai_alal_desktop_nativelib_Stderr_restore(JNIEnv* env
     fflush(stderr);
     dup2(saved, 2);
     close(saved);
+}
+
+// Sets an environment variable for libraries loaded later in this process.
+JNIEXPORT jboolean JNICALL Java_ai_alal_desktop_nativelib_Stderr_setEnv(JNIEnv* env, jobject self, jstring jname, jstring jvalue) {
+    (void) self;
+    const char* name = (*env)->GetStringUTFChars(env, jname, NULL);
+    const char* value = (*env)->GetStringUTFChars(env, jvalue, NULL);
+    int rc = setenv(name, value, 1);
+    (*env)->ReleaseStringUTFChars(env, jname, name);
+    (*env)->ReleaseStringUTFChars(env, jvalue, value);
+    return rc == 0 ? JNI_TRUE : JNI_FALSE;
 }

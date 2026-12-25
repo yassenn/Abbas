@@ -36,7 +36,7 @@ import ai.alal.desktop.data.PassphraseKey
 
 /** Shown until the encrypted store is open: a short wait, the passphrase form, or why it cannot open. */
 @Composable
-fun LockScreen(lock: LockState?, busy: Boolean, onUnlock: (CharArray) -> Unit) {
+fun LockScreen(lock: LockState?, busy: Boolean, onUnlock: (CharArray) -> Unit, onRetry: () -> Unit = {}, onUsePassphrase: () -> Unit = {}) {
     Box(Modifier.fillMaxSize().padding(Space.xl), contentAlignment = Alignment.Center) {
         when (lock) {
             null, is LockState.Open -> CircularProgressIndicator()
@@ -48,6 +48,29 @@ fun LockScreen(lock: LockState?, busy: Boolean, onUnlock: (CharArray) -> Unit) {
                 Icon(AlalIcons.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(40.dp))
                 Text("Alal's data can't be opened", style = MaterialTheme.typography.titleMedium)
                 Text(lock.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            is LockState.KeyringLocked -> Column(
+                verticalArrangement = Arrangement.spacedBy(Space.l),
+                modifier = Modifier.widthIn(max = 460.dp),
+            ) {
+                Text("Your keyring is locked", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    if (lock.hasData) {
+                        "The key that opens Alal's data is kept in your desktop keyring, and the keyring is locked. " +
+                            "Unlock it (for example in Passwords and Keys, or by signing in to your desktop again), then try again."
+                    } else {
+                        "Alal keeps the key to its data in your desktop keyring, and the keyring is locked. " +
+                            "Unlock it and try again, or protect Alal's data with a passphrase of its own instead."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+                    androidx.compose.material3.Button(onClick = onRetry, enabled = !busy) { Text("Try again") }
+                    if (!lock.hasData) {
+                        androidx.compose.material3.OutlinedButton(onClick = onUsePassphrase, enabled = !busy) { Text("Use a passphrase") }
+                    }
+                }
             }
             is LockState.NeedsPassphrase -> PassphraseForm(lock, busy, onUnlock)
         }

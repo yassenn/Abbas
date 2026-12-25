@@ -50,7 +50,7 @@ fun AlalDesktopApp(model: AppModel, window: Frame?) {
     val theme = session?.settings?.settings?.collectAsState()?.value?.theme ?: ThemeChoice.System
     AlalDesktopTheme(theme) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-            if (session == null) LockScreen(model.lock, model.busy, model::unlock) else Sections(model, session, window)
+            if (session == null) LockScreen(model.lock, model.busy, model::unlock, model::retry, model::usePassphrase) else Sections(model, session, window)
         }
     }
 }

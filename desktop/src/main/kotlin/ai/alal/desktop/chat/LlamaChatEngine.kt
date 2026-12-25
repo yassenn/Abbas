@@ -1,6 +1,8 @@
 package ai.alal.desktop.chat
 
+import ai.alal.desktop.nativelib.GpuJni
 import ai.alal.desktop.nativelib.NativeLibs
+import ai.alal.desktop.nativelib.Stderr
 import ai.alal.llama.LlamaJni
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -51,13 +53,56 @@ class LlamaChatEngine : ChatEngine {
             loaded = false
             markers = ThinkingMarkers.NONE
         }
-        if (LlamaJni.loadModel(file.absolutePath, false) != 0) {
-            throw IllegalStateException("The model could not be loaded. The file may be damaged, or of a kind this version does not support.")
-        }
         val plan = if (options.threads > 0) ThreadPlan(options.threads, options.threads) else Threads.forThisComputer()
-        if (LlamaJni.createContext(options.contextTokens, plan.generate, plan.batch, BATCH) != 0) {
-            LlamaJni.unload()
-            throw IllegalStateException("There is not enough free memory to run this model.")
+        var gpuName = ""
+        var gpuLayers = 0
+        var layerCount = 0
+        var gpuNote: String? = null
+        if (options.gpu) {
+            // The card is tried first; anything that goes wrong there leaves the model on the processor, with the reason.
+            var reason = Gpu.start()
+            if (reason == null) {
+                val blocks = GpuJni.blockCount(file.absolutePath)
+                val free = GpuJni.memory()[0]
+                val layers = Gpu.layers(file.length(), blocks, free, options.contextTokens)
+                if (layers <= 0) {
+                    reason = "the graphics card has too little free memory for this model"
+                } else {
+                    // If the card runs out all the same, half as many layers are tried, twice at most.
+                    var tryLayers = if (layers == Gpu.ALL_LAYERS && blocks > 0) blocks + 1 else layers
+                    var ok = false
+                    for (attempt in 0 until 3) {
+                        GpuJni.setLayers(if (blocks > 0 && tryLayers >= blocks + 1) Gpu.ALL_LAYERS else tryLayers)
+                        ok = Stderr.quiet {
+                            LlamaJni.loadModel(file.absolutePath, true) == 0 &&
+                                LlamaJni.createContext(options.contextTokens, plan.generate, plan.batch, BATCH) == 0
+                        }
+                        if (ok) break
+                        LlamaJni.unload()
+                        if (layers == Gpu.ALL_LAYERS && blocks <= 0) break
+                        tryLayers /= 2
+                        if (tryLayers < 1) break
+                    }
+                    GpuJni.setLayers(-1)
+                    if (ok) {
+                        gpuName = GpuJni.deviceName().ifEmpty { LlamaJni.gpuInUse() }
+                        layerCount = if (blocks > 0) blocks + 1 else 0
+                        gpuLayers = if (blocks > 0) tryLayers.coerceAtMost(layerCount) else 0
+                    } else {
+                        reason = "the graphics card could not hold this model"
+                    }
+                }
+            }
+            if (reason != null) gpuNote = "Running on the processor: $reason."
+        }
+        if (gpuName.isEmpty()) {
+            if (LlamaJni.loadModel(file.absolutePath, false) != 0) {
+                throw IllegalStateException("The model could not be loaded. The file may be damaged, or of a kind this version does not support.")
+            }
+            if (LlamaJni.createContext(options.contextTokens, plan.generate, plan.batch, BATCH) != 0) {
+                LlamaJni.unload()
+                throw IllegalStateException("There is not enough free memory to run this model.")
+            }
         }
         loaded = true
         markers = readMarkers()
@@ -67,6 +112,10 @@ class LlamaChatEngine : ChatEngine {
             sizeBytes = file.length(),
             threads = plan.generate,
             contextTokens = options.contextTokens,
+            gpu = gpuName,
+            gpuLayers = gpuLayers,
+            layerCount = layerCount,
+            gpuNote = gpuNote,
         )
     }
 

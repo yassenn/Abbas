@@ -8,6 +8,14 @@ package ai.alal.desktop.nativelib
 object Stderr {
     private external fun mute(): Int
     private external fun restore(saved: Int)
+    private external fun setEnv(name: String, value: String): Boolean
+
+    /** Sets an environment variable for native libraries loaded after this. False when it could not be set. */
+    fun env(name: String, value: String): Boolean = loaded && try {
+        setEnv(name, value)
+    } catch (_: LinkageError) {
+        false
+    }
 
     private val loaded: Boolean by lazy {
         val lib = NativeLibs.dir?.resolve(System.mapLibraryName("alal-quiet"))

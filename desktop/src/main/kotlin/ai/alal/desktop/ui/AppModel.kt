@@ -8,6 +8,7 @@ import ai.alal.desktop.chat.ChatController
 import ai.alal.desktop.chat.ChatEngine
 import ai.alal.desktop.data.KeyPlace
 import ai.alal.desktop.data.LockState
+import ai.alal.desktop.nativelib.NativeLibs
 import ai.alal.desktop.data.SettingsRepository
 import ai.alal.desktop.data.Vault
 import ai.alal.desktop.docs.DocumentSearch
@@ -80,6 +81,21 @@ class AppModel(
         scope.launch { apply(withContext(Dispatchers.IO) { vault.start() }) }
     }
 
+    /** Looks at the keyring again, after the person unlocked it. */
+    fun retry() {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { vault.start() }
+            busy = false
+            apply(result)
+        }
+    }
+
+    fun usePassphrase() {
+        if (lock is LockState.KeyringLocked) lock = vault.choosePassphrase()
+    }
+
     fun unlock(passphrase: CharArray) {
         if (busy) return
         busy = true
@@ -94,6 +110,7 @@ class AppModel(
         lock = state
         if (state !is LockState.Open) return
         val settings = SettingsRepository(state.database.settings)
+        NativeLibs.imagesOnGpu = settings.settings.value.imagesUseGpu
         // A model's checksum is remembered in the encrypted settings with the file's size and the time
         // it was last changed, so an unchanged model is not read through again at every start.
         val checks = ModelCheckCache(read = { state.database.settings.all()[it] }, write = state.database.settings::put)

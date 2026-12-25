@@ -43,7 +43,10 @@ object SelfTest {
         check(ModelCatalog.verified) { "the bundled model list failed its signature check" }
         NativeLibs.loadLlama()
         println("self-test: model engine loaded")
-        if (modelPath != null) runBlocking { chat(modelPath) }
+        if (modelPath != null) runBlocking {
+            chat(modelPath, gpu = false)
+            chat(modelPath, gpu = true)
+        }
         println("self-test: ok")
         0
     } catch (e: Throwable) {
@@ -82,17 +85,17 @@ object SelfTest {
         } else {
             val sentence = "This is Alal, speaking on your computer."
             val synth = ai.alal.desktop.voice.SherpaSynthesizer()
+            val loadStarted = System.nanoTime()
+            runBlocking { synth.load(voice.voice!!, voice.dir) }
+            val loadTook = (System.nanoTime() - loadStarted) / 1e9
             val started = System.nanoTime()
-            val audio = runBlocking {
-                synth.load(voice.voice!!, voice.dir)
-                synth.synthesize(sentence, 0, 1.0f)
-            } ?: error("the voice made no sound")
+            val audio = runBlocking { synth.synthesize(sentence, 0, 1.0f) } ?: error("the voice made no sound")
             val took = (System.nanoTime() - started) / 1e9
             synth.release()
             check(audio.seconds > 0.5) { "the voice made only ${"%.2f".format(audio.seconds)} s of sound" }
             println(
                 "self-test: voice ${voice.id} made ${"%.2f".format(audio.seconds)} s of speech in ${"%.2f".format(took)} s " +
-                    "(real-time factor ${"%.2f".format(took / audio.seconds)}, with loading the voice)"
+                    "(real-time factor ${"%.2f".format(took / audio.seconds)}), after ${"%.2f".format(loadTook)} s to load the voice"
             )
             if (recognition == null) {
                 println("self-test: no speech recognition pack installed, the speech was not recognised back")
@@ -124,7 +127,8 @@ object SelfTest {
      * in the same process, and makes sure the image engine answers. With a model file it
      * also draws one small image from a fixed test prompt, in memory, and reports the time.
      */
-    fun images(modelPath: String?): Int = try {
+    fun images(modelPath: String?, where: String? = null): Int = try {
+        NativeLibs.imagesOnGpu = where == "gpu"
         val folder = NativeLibs.loadLlama()
         ai.alal.llama.LlamaJni.init(folder.absolutePath)
         println("self-test: chat engine loaded")
@@ -136,7 +140,10 @@ object SelfTest {
         val drawn = ai.alal.imagegen.SdJni.generate(handle, "test", "", 256, 256, 1, 1f, 1, null)
         ai.alal.imagegen.SdJni.free(handle)
         check(drawn == null) { "the image engine drew from a model file that does not exist" }
-        println("self-test: image engine loaded in the same process and refused a missing model file")
+        println(
+            "self-test: image engine (${if (NativeLibs.sdOnGpu) "graphics card build" else "CPU build"}) " +
+                "loaded in the same process and refused a missing model file"
+        )
         if (modelPath == null) {
             println("self-test: no image model given, no image was drawn")
         } else {
@@ -164,7 +171,21 @@ object SelfTest {
      * new process) finds it and removes it, `forget` removes the store's key from the
      * keyring. Meant to be run with XDG_DATA_HOME pointing at a scratch folder.
      */
-    fun store(step: String?): Int = try {
+    fun store(step: String?): Int {
+        val ring = SecretServiceKeyring()
+        if (ring.available() && ring.locked()) {
+            println("self-test: skipped: keyring locked (store ${step ?: ""} was not run)")
+            return 0
+        }
+        return try {
+            storeStep(step)
+        } catch (_: ai.alal.desktop.data.KeyringPermissionException) {
+            println("self-test: skipped: the keyring asks at the screen before removing a key and nobody answered (store ${step ?: ""})")
+            0
+        }
+    }
+
+    private fun storeStep(step: String?): Int = try {
         val keyring = SecretServiceKeyring()
         val vault = Vault(DataDir.default(), keyring)
         if (step == "forget") {
@@ -194,6 +215,8 @@ object SelfTest {
             }
         }
         0
+    } catch (e: ai.alal.desktop.data.KeyringPermissionException) {
+        throw e
     } catch (e: Throwable) {
         println("self-test: FAILED, ${e.message ?: e.javaClass.simpleName}")
         1
@@ -337,10 +360,29 @@ object SelfTest {
     private const val TEST_ID = "alal-self-test"
     private const val TEST_TEXT = "Alal self-test conversation"
 
-    private suspend fun chat(modelPath: String) {
+    /** `Alal --self-test-voice-import <pack archive or folder>`: brings a pack in the way the Voice screen does. */
+    fun voiceImport(path: String?): Int = try {
+        val pack = ai.alal.desktop.voice.VoiceLibrary(DataDir.default()).import(File(path ?: error("give the pack's archive or folder")))
+        println(
+            "self-test: imported ${pack.kind.name.lowercase()} pack ${pack.id}, " +
+                "${if (pack.listed) "in Alal's list" else "not in Alal's list"}, ${if (pack.verified) "checksum verified" else "checksum NOT verified"}"
+        )
+        println("self-test: ok")
+        0
+    } catch (e: Throwable) {
+        println("self-test: FAILED, voice import: ${e.message ?: e.javaClass.simpleName}")
+        1
+    }
+
+    private suspend fun chat(modelPath: String, gpu: Boolean) {
         val engine = LlamaChatEngine()
         val loadStart = System.nanoTime()
-        val model = engine.load(modelPath)
+        val model = engine.load(modelPath, ai.alal.desktop.chat.EngineOptions(gpu = gpu))
+        if (gpu && model.gpu.isEmpty()) {
+            println("self-test: chat on the graphics card was not run. ${model.gpuNote ?: "It was not used."}")
+            engine.unload()
+            return
+        }
         val loadMs = (System.nanoTime() - loadStart) / 1_000_000
         var pieces = 0
         var chars = 0
@@ -357,9 +399,10 @@ object SelfTest {
         val seconds = (lastAt - firstAt) / 1e9
         val speed = if (pieces > 1 && seconds > 0) (pieces - 1) / seconds else 0.0
         println(
-            "self-test: model ${model.name}, ${model.threads} threads, loaded in $loadMs ms, " +
+            "self-test: chat on ${if (gpu) "GPU" else "CPU"} (${model.runsOn}): model ${model.name}, loaded in $loadMs ms, " +
                 "prompt ${engine.lastPromptTokens} tokens, first token after ${(firstAt - sent) / 1_000_000} ms, " +
                 "$pieces tokens ($chars characters) at ${"%.1f".format(speed)} tokens/s"
         )
+        engine.unload()
     }
 }

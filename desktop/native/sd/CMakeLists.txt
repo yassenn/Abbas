@@ -34,6 +34,18 @@ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 # The same choices as the Android build (imagegen/src/main/cpp/CMakeLists.txt).
+# A second copy of the image engine for the graphics card: the app loads it in place of
+# the CPU one only when the person switches graphics on for images.
+option(ALAL_SD_VULKAN "Build the image engine with the Vulkan backend" OFF)
+if(ALAL_SD_VULKAN)
+    set(SD_VULKAN ON CACHE BOOL "" FORCE)
+    find_package(SPIRV-Headers CONFIG REQUIRED)
+    # The backend includes <spirv/unified1/spirv.hpp> without naming the package's folder.
+    get_target_property(ALAL_SPIRV_INCLUDE SPIRV-Headers::SPIRV-Headers INTERFACE_INCLUDE_DIRECTORIES)
+    if(ALAL_SPIRV_INCLUDE)
+        include_directories(SYSTEM ${ALAL_SPIRV_INCLUDE})
+    endif()
+endif()
 set(SD_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(SD_BUILD_EXAMPLES    OFF CACHE BOOL "" FORCE)
 set(SD_BUILD_PCH         OFF CACHE BOOL "" FORCE)
@@ -66,3 +78,6 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -fpermissive)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE stable-diffusion)
 target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "-Wl,--exclude-libs,ALL" "-Wl,-Bsymbolic")
+if(ALAL_SD_VULKAN)
+    set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME alal-sd-vulkan)
+endif()

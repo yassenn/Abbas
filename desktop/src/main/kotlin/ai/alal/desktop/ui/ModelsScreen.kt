@@ -80,7 +80,8 @@ fun ModelsScreen(
                             Text(model.model.name, style = MaterialTheme.typography.titleMedium)
                             Fact("File", model.model.path)
                             Fact("Size", formatSize(model.model.sizeBytes))
-                            Fact("Runs on", "CPU, ${model.model.threads} threads")
+                            Fact("Runs on", model.model.runsOn)
+                            model.model.gpuNote?.let { Fact("Graphics card", it) }
                             Fact("Context", "%,d tokens".format(model.model.contextTokens))
                             Fact(
                                 "Checked",

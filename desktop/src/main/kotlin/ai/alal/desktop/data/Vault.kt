@@ -11,6 +11,9 @@ sealed interface LockState {
     /** The data cannot be opened, and a passphrase would not help. */
     data class Failed(val reason: String) : LockState
 
+    /** The desktop keyring is locked. With [hasData] the key for Alal's data is in it; without, nothing is stored yet. */
+    data class KeyringLocked(val hasData: Boolean) : LockState
+
     data class Open(val database: AlalDatabase, val keyKeptIn: KeyPlace) : LockState
 }
 
@@ -43,6 +46,7 @@ class Vault(val dir: File, private val keyring: Keyring) {
                 LockState.NeedsPassphrase(create = true)
             }
         }
+        if (keyring.locked()) return LockState.KeyringLocked(databaseExists)
         return try {
             var key = keyring.load(databaseFile)
             if (key == null) {
@@ -64,6 +68,10 @@ class Vault(val dir: File, private val keyring: Keyring) {
     }
 
     /** Opens with [passphrase], or creates the database with it the first time. */
+    /** With a locked keyring and nothing stored yet, the person may choose a passphrase instead. */
+    fun choosePassphrase(): LockState =
+        if (databaseExists && !passphraseKey.exists) LockState.KeyringLocked(true) else LockState.NeedsPassphrase(create = !passphraseKey.exists)
+
     fun unlock(passphrase: CharArray): LockState {
         val creating = !passphraseKey.exists
         if (creating && passphrase.size < PassphraseKey.MIN_LENGTH) {

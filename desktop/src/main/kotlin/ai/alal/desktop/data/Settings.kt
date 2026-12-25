@@ -43,6 +43,10 @@ data class AppSettings(
     val systemPrompt: String = "",
     /** Model file to load when Alal starts. Empty for none. */
     val defaultModelPath: String = "",
+    /** Run chat models on the graphics card when there is one. Off by default, as on Android. */
+    val useGpu: Boolean = false,
+    /** Draw images on the graphics card. Read when Alal starts. */
+    val imagesUseGpu: Boolean = false,
 ) {
     /** The same settings with every number inside what the engine accepts. */
     fun normalized() = copy(
@@ -75,6 +79,8 @@ class SettingsRepository(private val dao: SettingsDao) {
         if (after.temperature != before.temperature) dao.put("temperature", after.temperature.toString())
         if (after.systemPrompt != before.systemPrompt) dao.put("system_prompt", after.systemPrompt)
         if (after.defaultModelPath != before.defaultModelPath) dao.put("default_model_path", after.defaultModelPath)
+        if (after.useGpu != before.useGpu) dao.put("use_gpu", after.useGpu.toString())
+        if (after.imagesUseGpu != before.imagesUseGpu) dao.put("images_use_gpu", after.imagesUseGpu.toString())
         _settings.value = after
     }
 
@@ -88,6 +94,8 @@ class SettingsRepository(private val dao: SettingsDao) {
             temperature = stored["temperature"]?.toFloatOrNull() ?: defaults.temperature,
             systemPrompt = stored["system_prompt"] ?: defaults.systemPrompt,
             defaultModelPath = stored["default_model_path"] ?: defaults.defaultModelPath,
+            useGpu = stored["use_gpu"] == "true",
+            imagesUseGpu = stored["images_use_gpu"] == "true",
         ).normalized()
     }
 }
