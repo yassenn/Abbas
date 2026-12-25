@@ -1513,6 +1513,7 @@ class ChatViewModel(
                 val streamed = StringBuilder()
                 var lastUiUpdateTime = 0L
                 var firstTokenMs: Long? = null
+                val writing = ai.alal.app.perf.WritingSpeed()
                 trace.mark("prepare")
 
                 // Thinking only where the model supports it, and with room left for the answer:
@@ -1547,6 +1548,7 @@ class ChatViewModel(
                     stream.collect { chunk ->
                         streamed.append(chunk)
                         tokenCount += 1
+                        writing.token()
                         if (firstTokenMs == null) {
                             firstTokenMs = trace.elapsedMs()
                             trace.milestone("first_token")
@@ -1573,6 +1575,7 @@ class ChatViewModel(
                             lastUiUpdateTime = currentTime
                         }
                     }
+                    writing.endRound()
                     fullContent = streamed.toString()
                     // Stopped or superseded while streaming: this turn is over; whoever
                     // ended it already saved what was shown.
@@ -1641,7 +1644,9 @@ class ChatViewModel(
                 }
 
                 val generateTimeMs = if (finalThoughtTimeMs != null) totalTimeMs - finalThoughtTimeMs else totalTimeMs
-                val tps = if (generateTimeMs > 0) (tokenCount / (generateTimeMs / 1000f)) else (tokenCount / (totalTimeMs / 1000f).coerceAtLeast(0.1f))
+                // The label shows writing speed: the wait before the first token is not part of it.
+                val tps = writing.tokensPerSecond()
+                    ?: if (generateTimeMs > 0) (tokenCount / (generateTimeMs / 1000f)) else (tokenCount / (totalTimeMs / 1000f).coerceAtLeast(0.1f))
 
                 val finalGeneratingMsg = _generatingMessage.value?.takeIf { it.id == effectiveId }
                 if (finalGeneratingMsg != null) {

@@ -56,4 +56,42 @@ class PersonalIndexLogicTest {
         assertTrue(PersonalRanker.rank("the of and", docs, 5, now).isEmpty())
         assertTrue(PersonalRanker.rank("flight", docs, 0, now).isEmpty())
     }
+
+    // ── IndexRowCache ──
+
+    private var clock = 1_000_000L
+    private fun row(id: Long, ts: Long, source: String = "SMS") = PersonalRanker.Candidate(id, source, ts, "t$id")
+
+    @Test fun cacheAnswersTheUnfilteredQueryAndExpires() {
+        val cache = IndexRowCache(maxRows = 3, ttlMs = 1000) { clock }
+        assertEquals(null, cache.rows(null, 0L, Long.MAX_VALUE))
+        val rows = listOf(row(3, 300), row(2, 200), row(1, 100))
+        cache.put(rows)
+        assertEquals(rows, cache.rows(null, 0L, Long.MAX_VALUE))
+        clock += 1001
+        assertEquals(null, cache.rows(null, 0L, Long.MAX_VALUE))
+        assertEquals(false, cache.isFresh())
+    }
+
+    @Test fun partialCacheOnlyAnswersWhatItFullyHolds() {
+        val cache = IndexRowCache(maxRows = 3) { clock }
+        cache.put(listOf(row(3, 300, "CALL"), row(2, 200), row(1, 100)))   // 3 = limit: older rows may exist
+        // Newer than the oldest held row: everything in range is here.
+        assertEquals(listOf(3L, 2L), cache.rows(null, 150L, Long.MAX_VALUE)!!.map { it.itemId })
+        assertEquals(listOf(2L), cache.rows(null, 150L, 250L)!!.map { it.itemId })
+        // Reaching back to the oldest row or past it, or filtering by source: ask the database.
+        assertEquals(null, cache.rows(null, 100L, Long.MAX_VALUE))
+        assertEquals(null, cache.rows(null, 0L, 250L))
+        assertEquals(null, cache.rows("CALL", 150L, Long.MAX_VALUE))
+    }
+
+    @Test fun completeCacheAnswersEveryFilterAndClears() {
+        val cache = IndexRowCache(maxRows = 10) { clock }
+        cache.put(listOf(row(3, 300, "CALL"), row(2, 200), row(1, 100)))
+        assertEquals(listOf(3L), cache.rows("CALL", 0L, Long.MAX_VALUE)!!.map { it.itemId })
+        assertEquals(listOf(1L), cache.rows("SMS", 0L, 150L)!!.map { it.itemId })
+        assertEquals(emptyList<PersonalRanker.Candidate>(), cache.rows("EMAIL", 0L, Long.MAX_VALUE))
+        cache.clear()
+        assertEquals(null, cache.rows(null, 0L, Long.MAX_VALUE))
+    }
 }

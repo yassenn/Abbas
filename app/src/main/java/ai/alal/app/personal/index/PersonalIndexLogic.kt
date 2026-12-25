@@ -118,3 +118,52 @@ object PersonalRanker {
             .take(k)
     }
 }
+
+/**
+ * The newest index rows, kept in memory for a short while so a chat turn does not read and
+ * decrypt thousands of rows for every question. Memory only: never written anywhere, dropped
+ * after [ttlMs] and whenever the index changes. Pure Kotlin, unit tested.
+ */
+class IndexRowCache(
+    private val maxRows: Int,
+    private val ttlMs: Long = 5 * 60_000L,
+    private val clock: () -> Long = System::currentTimeMillis
+) {
+    private class Loaded(val rows: List<PersonalRanker.Candidate>, val complete: Boolean, val oldest: Long, val at: Long)
+
+    @Volatile private var loaded: Loaded? = null
+
+    /** Forget everything now (the index changed, or data was deleted). */
+    fun clear() {
+        loaded = null
+    }
+
+    /** Stores the newest rows, newest first; fewer than [maxRows] means the whole index is here. */
+    fun put(newestFirst: List<PersonalRanker.Candidate>) {
+        loaded = Loaded(
+            newestFirst, newestFirst.size < maxRows,
+            newestFirst.lastOrNull()?.timestamp ?: Long.MIN_VALUE, clock()
+        )
+    }
+
+    /** True while rows are held and not yet too old. */
+    fun isFresh(): Boolean {
+        val l = loaded ?: return false
+        if (clock() - l.at > ttlMs) { loaded = null; return false }
+        return true
+    }
+
+    /**
+     * The rows a database query with these filters would return, or null when the cache cannot
+     * answer exactly (empty, too old, or the filter reaches past what is held): then ask the database.
+     */
+    fun rows(source: String?, since: Long, until: Long): List<PersonalRanker.Candidate>? {
+        if (!isFresh()) return null
+        val l = loaded ?: return null
+        if (source == null && since <= 0L && until == Long.MAX_VALUE) return l.rows
+        // Held: every row newer than `oldest`. A filter that reaches further back, or a source
+        // filter over a partial cache, could miss rows the database would still return.
+        if (!l.complete && (source != null || since <= l.oldest)) return null
+        return l.rows.filter { (source == null || it.source == source) && it.timestamp >= since && it.timestamp <= until }
+    }
+}

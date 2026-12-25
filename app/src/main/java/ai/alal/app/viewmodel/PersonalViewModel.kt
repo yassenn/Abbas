@@ -493,6 +493,7 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
     /** Wipes everything collected or generated, and restarts collection from now. */
     fun eraseAll() = viewModelScope.launch(Dispatchers.IO) {
         dao.deleteAllItems()
+        ai.alal.app.personal.index.PersonalIndex.dropCache()
         dao.deleteAllDigests()
         dao.deleteAllTodos()
         dao.deleteAllPoints()
