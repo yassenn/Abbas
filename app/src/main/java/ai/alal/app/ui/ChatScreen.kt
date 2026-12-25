@@ -215,6 +215,7 @@ fun ChatScreen(
     var agentTaskToOpen by remember { mutableStateOf<Long?>(null) }
     var showProjects by remember { mutableStateOf(false) }
     var projectToOpen by remember { mutableStateOf<Long?>(null) }
+    var showLibrary by remember { mutableStateOf(false) }
     LaunchedEffect(openAgentTask) {
         if (openAgentTask != null) {
             agentTaskToOpen = openAgentTask
@@ -224,6 +225,10 @@ fun ChatScreen(
     }
     if (showAgentTasks) {
         AgentTaskScreen(onClose = { showAgentTasks = false; agentTaskToOpen = null }, openTaskId = agentTaskToOpen)
+    }
+
+    if (showLibrary) {
+        LibraryScreen(onClose = { showLibrary = false })
     }
 
     if (showProjects) {
@@ -421,6 +426,16 @@ fun ChatScreen(
                         scope.launch { drawerState.close() }
                     },
                     icon = { Icon(Icons.Outlined.Folder, contentDescription = null) },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                )
+                NavigationDrawerItem(
+                    label = { Text("Library") },
+                    selected = false,
+                    onClick = {
+                        showLibrary = true
+                        scope.launch { drawerState.close() }
+                    },
+                    icon = { Icon(Icons.Outlined.Inventory2, contentDescription = null) },
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                 )
                 NavigationDrawerItem(
