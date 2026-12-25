@@ -912,6 +912,11 @@ class ChatViewModel(
 
     fun sendMessage(typed: String) {
         if (typed.isBlank() || _uiState.value != ChatUiState.Ready) return
+        // Test build only: a Darija voice turn goes through English instead of straight to the model.
+        if (BuildConfig.DARIJA_PIVOT && replyLanguageInstruction.isNotBlank() && activeCloud() == null) {
+            sendDarijaPivot(typed.trim())
+            return
+        }
         // "/name words" from an enabled plugin becomes that command's prompt.
         val text = ai.alal.app.plugins.PluginStore.expandCommand(typed)
 
@@ -1096,6 +1101,73 @@ class ChatViewModel(
             // generating an answer the user already cancelled.
             if (_generatingMessage.value?.id != botMessageId) return@launch
             generateInternal(text, sessionId, botMessageId, finalContext, trace, cloud)
+        }
+    }
+
+    /** English turns of the pivot conversation, kept in memory only while the app runs. */
+    private val pivotHistory = ArrayList<LlamaEngineManager.ChatMessage>()
+
+    /** One model call, collected to the end. Thinking is off: a translation needs none. */
+    private suspend fun pivotCall(system: String, prompt: String, history: List<LlamaEngineManager.ChatMessage>, maxTokens: Int): String {
+        val out = StringBuilder()
+        llmEngineManager.generateResponse(
+            prompt, history, GenerationSettings(temperature = 0.2f, maxTokens = maxTokens, enableThinking = false), system
+        ).collect { out.append(it) }
+        return ai.alal.app.voice.DarijaPivot.clean(out.toString())
+    }
+
+    /**
+     * Darija heard → English → answer in English → Darija, all with the loaded model. The reply
+     * bubble stays empty until the Darija text is ready, so only Darija is read aloud; the steps
+     * are kept in the reply's collapsible notes so each one can be checked.
+     */
+    private fun sendDarijaPivot(heard: String) {
+        val sessionId = ensureSession(if (heard.length > 30) heard.take(27) + "..." else heard)
+        val userMessageId = UUID.randomUUID().toString()
+        val botMessageId = UUID.randomUUID().toString()
+        _dbMessages.value = _dbMessages.value + ChatMessage(id = userMessageId, text = heard, isUser = true, context = null)
+        generatingSessionId = sessionId
+        val placeholder = ChatMessage(id = botMessageId, text = "", isUser = false, isGenerating = true)
+        _generatingMessage.value = placeholder
+        viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
+            messageDao.insertMessage(MessageEntity(id = userMessageId, sessionId = sessionId, text = heard, isUser = true))
+            messageDao.updateSession(sessionId, heard.take(30), heard.take(100), System.currentTimeMillis())
+        }
+        viewModelScope.launch(Dispatchers.Default + exceptionHandler) {
+            val pivot = ai.alal.app.voice.DarijaPivot
+            val started = System.currentTimeMillis()
+            var english = ""
+            var answer = ""
+            val (text, failed) = try {
+                english = pivotCall(pivot.TO_ENGLISH, heard, emptyList(), 256)
+                if (english.isBlank()) throw IllegalStateException("the model gave no English translation")
+                val history = synchronized(pivotHistory) { pivot.window(pivotHistory.toList()) }
+                answer = pivotCall(pivot.ANSWER, english, history, 400)
+                if (answer.isBlank()) throw IllegalStateException("the model gave no answer")
+                val darija = pivotCall(pivot.TO_DARIJA, answer, emptyList(), 600)
+                if (darija.isBlank()) throw IllegalStateException("the model gave no Darija translation")
+                synchronized(pivotHistory) {
+                    pivotHistory.add(LlamaEngineManager.ChatMessage(role = "user", content = english))
+                    pivotHistory.add(LlamaEngineManager.ChatMessage(role = "assistant", content = answer))
+                }
+                darija to false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "[Error: ${e.message}]" to true
+            }
+            // Stopped, or the chat was switched: the placeholder is gone and nothing is saved.
+            if (!_generatingMessage.compareAndSet(placeholder, null)) return@launch
+            generatingSessionId = null
+            val notes = pivot.trace(heard, english, answer) +
+                (if (!failed && !pivot.looksArabic(text)) "\n\nNote: the model did not answer in Arabic letters." else "")
+            messageDao.insertMessage(
+                MessageEntity(
+                    id = botMessageId, sessionId = sessionId, text = text, isUser = false,
+                    thought = notes, generationTimeMs = System.currentTimeMillis() - started
+                )
+            )
+            messageDao.updateSession(sessionId, text.take(30), text.take(100), System.currentTimeMillis())
         }
     }
 
@@ -1421,7 +1493,7 @@ class ChatViewModel(
             appendLine(persona)
             appendLine()
         }
-        if (replyLanguageInstruction.isNotBlank()) {
+        if (replyLanguageInstruction.isNotBlank() && !BuildConfig.DARIJA_PIVOT) {
             appendLine(replyLanguageInstruction)
             appendLine()
         }

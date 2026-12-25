@@ -47,11 +47,14 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 275
-        versionName = "2.0.15$computeTag"
+        versionCode = 276
+        versionName = "2.0.16$computeTag"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["sharePermission"] = "ai.alal.permission.SHARE_MODELS"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
+        // -PdarijaPivot=true (use with -PsideId=pivot) builds the test app whose Darija voice chat goes
+        // through English: Darija -> English -> answer -> Darija, all with the loaded model.
+        buildConfigField("boolean", "DARIJA_PIVOT", (project.findProperty("darijaPivot")?.toString() == "true").toString())
 
         // -PlegacyBridge=true builds a one-time update for the old "Abbas" install
         // (package ai.abbas.app). It is the same app plus ModelShareProvider, so once
@@ -59,8 +62,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 275
-            versionName = "2.0.15$computeTag-bridge"
+            versionCode = 276
+            versionName = "2.0.16$computeTag-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
