@@ -11,6 +11,8 @@
 #                 load, voice round-trip parts)
 #
 # It never taps or types on the phone: it only starts the app and its test runner.
+# To measure the shrunk release app (the build users install) instead of the debug build,
+# build and install both APKs with -Pbench=true: assembleRelease assembleReleaseAndroidTest.
 # The app and its test APK must already be installed (this script does not build).
 #
 # Environment (all optional):

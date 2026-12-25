@@ -14,6 +14,10 @@ val gpuBuild = project.findProperty("gpu")?.toString() != "false" && openclDir.r
 // A GPU build is the normal one: it also runs on the CPU. Only a CPU-only build is tagged.
 val computeTag = if (gpuBuild) "" else "-cpu"
 val rustCoreEnabled = project.findProperty("rustCore")?.toString() != "false"
+// -Pbench=true makes the release build measurable: SpeedBenchTest then runs against the
+// shrunk release app (the one users install) instead of the debug build. The extra keep rules
+// only stop R8 from renaming or dropping what the benchmark calls; the engine is unchanged.
+val benchBuild = project.findProperty("bench")?.toString() == "true"
 val rustCrateDir = rootProject.file("core-rs")
 val rustJniLibsDir = layout.buildDirectory.dir("rustJniLibs")
 val rustHostLib = rustCrateDir.resolve(
@@ -43,8 +47,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 264
-        versionName = "2.0.4$computeTag"
+        versionCode = 265
+        versionName = "2.0.5$computeTag"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["sharePermission"] = "ai.alal.permission.SHARE_MODELS"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
@@ -55,8 +59,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 264
-            versionName = "2.0.4$computeTag-bridge"
+            versionCode = 265
+            versionName = "2.0.5$computeTag-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
@@ -105,12 +109,15 @@ android {
         }
     }
 
+    if (benchBuild) testBuildType = "release"
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("ship")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (benchBuild) proguardFiles("proguard-bench.pro")
         }
     }
 

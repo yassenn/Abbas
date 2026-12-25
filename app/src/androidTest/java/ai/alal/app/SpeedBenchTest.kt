@@ -309,6 +309,30 @@ class SpeedBenchTest {
         }
     }
 
+    /**
+     * How long the phone-data search takes on this phone's own index, for fixed questions.
+     * Reports times and counts only: no item text is read out, logged or kept.
+     */
+    @Test
+    fun phoneDataSearch() = runBlocking {
+        val dao = ai.alal.app.data.AppDatabase.getInstance(context).personalIndexDao()
+        val indexed = dao.candidates(null, 0L, Long.MAX_VALUE, 1).isNotEmpty()
+        report("index_has_rows", indexed)
+        assumeTrue("No collected phone data on this phone", indexed)
+        for ((i, q) in listOf(Q1, Q2, Q3, LOOKUP).withIndex()) {
+            val runs = ArrayList<Long>()
+            var hits = 0
+            repeat(3) {
+                val t = System.nanoTime()
+                hits = ai.alal.app.personal.index.PersonalIndex.search(context, q, 8).size
+                runs += ms(t)
+            }
+            report("search_q${i + 1}_first_ms", runs.first())
+            report("search_q${i + 1}_repeat_ms", runs.drop(1).minOrNull() ?: runs.first())
+            report("search_q${i + 1}_hits", hits)
+        }
+    }
+
     companion object {
         const val TAG = "AlalBench"
         // Fixed, synthetic text of about the size of the app's own system prompt.
@@ -317,6 +341,7 @@ class SpeedBenchTest {
         const val Q1 = "Explain in a few sentences why the sky is blue."
         const val Q2 = "Give me three short tips for sleeping better."
         const val Q3 = "What is the capital of France?"
+        const val LOOKUP = "dentist appointment"
         const val CLAUSE = "Sure, here are three tips,"
         const val SPOKEN = "Give me three short tips for sleeping better tonight."
     }
