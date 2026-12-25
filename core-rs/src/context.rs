@@ -85,6 +85,32 @@ fn patterns() -> &'static Patterns {
     })
 }
 
+pub const MAX_LOOKUP_WORDS: usize = 3;
+pub const MAX_SHORT_TIME_WORDS: usize = 4;
+
+/// Words of a request or a question: a message with one of them is not a bare lookup.
+const ASK_WORDS: &[&str] = &[
+    "what", "who", "whom", "whose", "why", "how", "when", "where", "which", "is",
+    "are", "was", "were", "do", "does", "did", "can", "could", "should", "would",
+    "will", "shall", "may", "might", "tell", "give", "show", "list", "write", "make",
+    "create", "suggest", "recommend", "explain", "describe", "define", "translate", "summarize", "summarise", "help",
+    "tips", "ideas", "advice", "please", "say", "let", "lets", "compare", "calculate", "draw",
+    "generate", "plan", "think", "imagine", "story", "poem", "joke", "recipe", "best", "good",
+    "better",
+];
+
+fn words(lower: &str) -> Vec<&str> {
+    static W: OnceLock<Regex> = OnceLock::new();
+    W.get_or_init(|| rx(r"[\p{L}\p{N}]+")).find_iter(lower).map(|m| m.as_str()).collect()
+}
+
+/// A bare lookup such as "dentist" or "amazon delivery": a few words, none of them a request.
+/// Only such a message may get phone data from a keyword match alone.
+pub fn is_lookup(lower: &str) -> bool {
+    let w = words(lower);
+    !w.is_empty() && w.len() <= MAX_LOOKUP_WORDS && !w.iter().any(|x| ASK_WORDS.contains(x))
+}
+
 /// True when the message names a time range ("yesterday", "last 3 days", "in March"...).
 pub fn has_time_phrase(text: &str) -> bool {
     patterns().time.is_match(&text.to_lowercase())
@@ -140,11 +166,17 @@ pub fn decide(message: &str, mode: Mode, known_contact_name: bool, top_bm25: Opt
     // general-knowledge question a personal one.
     let contact_only = reasons.len() == 1 && known_contact_name;
     let general_not_personal = contact_only && p.general.is_match(&lower) && !p.about_person.is_match(&lower);
-    if score > 0.0 && !general_not_personal {
+    // A time word alone counts in a short message or next to "my"/"I", not in a long general one.
+    let time_only = reasons.len() == 1 && reasons[0] == "time";
+    let loose_time = time_only && !p.personal.is_match(&lower) && words(&lower).len() > MAX_SHORT_TIME_WORDS;
+    if score > 0.0 && !general_not_personal && !loose_time {
         return decision(true, score, &reasons.join("+"), false);
     }
     if p.general.is_match(&lower) {
         return decision(false, 0.0, "general-knowledge", top_bm25.is_none());
+    }
+    if !is_lookup(&lower) {
+        return decision(false, 0.0, "not-a-lookup", true);
     }
     if let Some(top) = top_bm25 {
         if top >= BM25_THRESHOLD {
@@ -282,6 +314,15 @@ mod tests {
         assert_eq!(decide("dentist", Mode::Smart, false, Some(5.5)), decision(true, 5.5, "bm25", false));
         assert_eq!(decide("dentist", Mode::Smart, false, Some(1.0)).reason, "no-signal");
         assert_eq!(d("dentist").reason, "no-signal");
+        // A keyword match alone only counts for a bare lookup, never for an everyday request.
+        assert_eq!(decide("amazon delivery", Mode::Smart, false, Some(5.5)).reason, "bm25");
+        assert_eq!(decide("tell me about the plan", Mode::Smart, false, Some(9.0)), decision(false, 0.0, "not-a-lookup", true));
+        assert_eq!(decide("Suggest a dinner", Mode::Smart, false, Some(9.0)).reason, "not-a-lookup");
+        assert_eq!(decide("tips for sleeping better tonight", Mode::Smart, false, Some(9.0)).reason, "not-a-lookup");
+        // A time word alone counts in a short or personal question only.
+        assert_eq!(d("anything new today").reason, "time");
+        assert_eq!(d("what did I do yesterday afternoon at the office").reason, "time");
+        assert!(!d("a few ideas for a healthy dinner tonight").inject);
         // A contact's name alone does not turn a general question into a personal one.
         assert_eq!(decide("What is the capital of France?", Mode::Smart, true, None), decision(false, 0.0, "general-knowledge", true));
         assert_eq!(decide("What is the capital of France?", Mode::Smart, true, Some(9.0)).reason, "general-knowledge");

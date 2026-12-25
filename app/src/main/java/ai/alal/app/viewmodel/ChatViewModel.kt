@@ -993,8 +993,12 @@ class ChatViewModel(
             } else ContextPolicy.Mode.OFF
             // Collected phone data (messages, calls, notifications, health, location) is
             // never added to a cloud chat, and a cloud model gets no phone actions.
+            // Does the question name someone in the contacts? Looked up once per turn.
+            val knownName = if (cloud != null) false else withContext(Dispatchers.IO) {
+                runCatching { namesIn(text).any { contactsNamed(it, limit = 1).isNotEmpty() } }.getOrDefault(false)
+            }
             val auto = if (cloud != null) AutoData("", false) else try {
-                buildAutoPhoneData(text, sessionId, ctxMode, ctxSize)
+                buildAutoPhoneData(text, sessionId, ctxMode, ctxSize, knownName)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1003,7 +1007,12 @@ class ChatViewModel(
             }
             val autoPhoneData = auto.text
             lastGateFired = auto.gate
-            val phoneContext = if (cloud != null) "" else try {
+            // Recent activity is only added to a question that is about the phone (or asks for a
+            // phone action). Everyday words such as "day", "work" or "say" used to pull in
+            // thousands of tokens that the model then had to read before its first word.
+            val wantsPhoneData = cloud == null && (auto.gate || ContextPolicy.aboutPhone(text, knownName) ||
+                PhoneActionParser.looksLikeActionRequest(text))
+            val phoneContext = if (!wantsPhoneData) "" else try {
                 buildPhoneContext(text, skipRecent = autoPhoneData.isNotBlank())
             } catch (e: CancellationException) {
                 throw e
@@ -1137,15 +1146,13 @@ class ChatViewModel(
         query: String,
         sessionId: String,
         mode: ContextPolicy.Mode,
-        nCtx: Int
+        nCtx: Int,
+        knownName: Boolean
     ): AutoData = withContext(Dispatchers.IO) {
         contextMemory.begin(sessionId)
         val stats = personalDao.sourceStats()
         if (stats.isEmpty()) return@withContext AutoData("", false)
         val now = System.currentTimeMillis()
-        val knownName = runCatching {
-            namesIn(query).any { contactsNamed(it, limit = 1).isNotEmpty() }
-        }.getOrDefault(false)
         val pre = ContextPolicy.decide(query, mode, knownName, null, now)
         if (pre.hardSkip) return@withContext AutoData("", false)
         val zone = java.time.ZoneId.systemDefault()

@@ -53,9 +53,35 @@ class ContextPolicyTest {
         }
     }
 
-    @Test fun bm25ThresholdInjects() {
-        assertFalse(smart("tell me about the plan", bm25 = 1.0).inject)
-        assertTrue(smart("tell me about the plan", bm25 = ContextPolicy.BM25_THRESHOLD + 1).inject)
+    @Test fun keywordMatchAloneOnlyCountsForABareLookup() {
+        val high = ContextPolicy.BM25_THRESHOLD + 1
+        assertFalse(smart("dentist", bm25 = 1.0).inject)
+        assertTrue(smart("dentist", bm25 = high).inject)
+        assertTrue(smart("amazon delivery", bm25 = high).inject)
+        // Everyday questions share words with things on the phone; that is not a reason to read them.
+        for (q in listOf(
+            "tell me about the plan", "Give me three short tips for sleeping better",
+            "Suggest a dinner", "Write a short paragraph about the ocean", "tips for sleeping better tonight",
+            "Say hello in one short sentence"
+        )) {
+            val d = smart(q, bm25 = high)
+            assertFalse(q, d.inject)
+            assertTrue(q, d.hardSkip)
+        }
+    }
+
+    @Test fun timeWordAloneNeedsAShortOrPersonalQuestion() {
+        assertTrue(smart("anything new today").inject)
+        assertTrue(smart("what did I do yesterday afternoon at the office").inject)
+        assertTrue(smart("summarize my messages from today").inject)
+        assertFalse(smart("a few ideas for a healthy dinner tonight").inject)
+    }
+
+    @Test fun aboutPhoneIgnoresKeywordMatches() {
+        assertTrue(ContextPolicy.aboutPhone("who called me", false, now))
+        assertTrue(ContextPolicy.aboutPhone("ping Ana", true, now))
+        assertFalse(ContextPolicy.aboutPhone("dentist", false, now))
+        assertFalse(ContextPolicy.aboutPhone("how was your day at work", false, now))
     }
 
     @Test fun modesOverride() {

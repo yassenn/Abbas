@@ -57,6 +57,33 @@ object ContextPolicy {
         RegexOption.IGNORE_CASE
     )
 
+    private val wordRegex = Regex("[\\p{L}\\p{N}]+")
+    /** Words of a request or a question: a message with one of them is not a bare lookup. */
+    private val askWords = setOf(
+        "what", "who", "whom", "whose", "why", "how", "when", "where", "which", "is",
+        "are", "was", "were", "do", "does", "did", "can", "could", "should", "would",
+        "will", "shall", "may", "might", "tell", "give", "show", "list", "write", "make",
+        "create", "suggest", "recommend", "explain", "describe", "define", "translate", "summarize", "summarise", "help",
+        "tips", "ideas", "advice", "please", "say", "let", "lets", "compare", "calculate", "draw",
+        "generate", "plan", "think", "imagine", "story", "poem", "joke", "recipe", "best", "good",
+        "better"
+    )
+    const val MAX_LOOKUP_WORDS = 3
+    const val MAX_SHORT_TIME_WORDS = 4
+
+    private fun words(lower: String): List<String> = wordRegex.findAll(lower).map { it.value }.toList()
+
+    /**
+     * A bare lookup such as "dentist" or "amazon delivery": a few words and none of them asks
+     * for something to be written or explained. Only such a message may get phone data from a
+     * keyword match alone. Sharing everyday words with something on the phone does not make
+     * "tips for sleeping better" a question about the phone.
+     */
+    internal fun isLookup(lower: String): Boolean {
+        val w = words(lower)
+        return w.size in 1..MAX_LOOKUP_WORDS && w.none { it in askWords }
+    }
+
     /**
      * Decides whether to inject the phone-data block for [message].
      * [knownContactName]: a name in the message matches a contact/sender known to the index.
@@ -115,12 +142,24 @@ object ContextPolicy {
         // general-knowledge question a personal one.
         val contactOnly = reasons.size == 1 && knownContactName
         val generalNotPersonal = contactOnly && general.containsMatchIn(lower) && !aboutPerson.containsMatchIn(lower)
-        if (score > 0 && !generalNotPersonal) return Decision(true, score, reasons.joinToString("+"))
+        // "tonight" in "tips for sleeping better tonight" is not a question about the phone:
+        // a time word alone counts in a short message ("anything new today") or next to "my"/"I".
+        val timeOnly = reasons.size == 1 && reasons[0] == "time"
+        val looseTime = timeOnly && !personal.containsMatchIn(lower) && words(lower).size > MAX_SHORT_TIME_WORDS
+        if (score > 0 && !generalNotPersonal && !looseTime) return Decision(true, score, reasons.joinToString("+"))
 
         if (general.containsMatchIn(lower)) return Decision(false, 0.0, "general-knowledge", hardSkip = topBm25 == null)
+        if (!isLookup(lower)) return Decision(false, 0.0, "not-a-lookup", hardSkip = true)
         if (topBm25 != null && topBm25 >= BM25_THRESHOLD) return Decision(true, topBm25, "bm25")
         return Decision(false, 0.0, "no-signal")
     }
+
+    /**
+     * True when the question itself is about the phone's data: a time, a source, "my …" or a
+     * known contact. A keyword match in the index is not asked for here.
+     */
+    fun aboutPhone(message: String, knownContactName: Boolean, now: Long = System.currentTimeMillis()): Boolean =
+        decide(message, Mode.SMART, knownContactName, null, now).inject
 
     /**
      * True when [word] from a question is one whole word of [contactName]. "Say" is not the
