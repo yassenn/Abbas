@@ -36,7 +36,9 @@ fun main(args: Array<String>) {
     }
 
     val model = AppModel(
-        vault = Vault(DataDir.default(), SecretServiceKeyring()),
+        // ALAL_KEYRING=off: no keyring, a passphrase instead. The build's start check uses it, so that
+        // starting the app on a scratch folder never leaves a key in the person's keyring.
+        vault = Vault(DataDir.default(), if (System.getenv("ALAL_KEYRING") == "off") ai.alal.desktop.data.NoKeyring else SecretServiceKeyring()),
         engine = LlamaChatEngine(),
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Swing),
         // `Alal --model <file.gguf>` opens with that model loading.

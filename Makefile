@@ -19,6 +19,7 @@ desktop-build:
 	NATIVE_OPTIONAL="libalal-gpu-vulkan.so|graphics card support for chat|the Vulkan headers, glslc and the spirv-headers package;libalal-sd-vulkan.so|graphics card support for images|the Vulkan headers, glslc and the spirv-headers package" \
 	PKG_FORMATS="deb appimage" PKG_ICON=desktop/packaging/alal.png PKG_DESCRIPTION="Private AI that runs on this computer" \
 	PKG_MAINTAINER="Alal <noreply@localhost>" PKG_CATEGORIES="Utility;Office;" \
+	SMOKE_ENV="ALAL_KEYRING=off" \
 	APPIMAGETOOL="$${APPIMAGETOOL:-$$(command -v appimagetool || echo $$HOME/.local/share/alal-build-deps/appimagetool-x86_64.AppImage)}" \
 	./scripts/build-desktop.sh desktop
 

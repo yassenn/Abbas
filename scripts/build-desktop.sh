@@ -33,10 +33,11 @@
 #   APPIMAGETOOL    the appimagetool program               (default: appimagetool on PATH)
 #   APPIMAGETOOL_SHA256  checksum the appimagetool file must have before it is run
 #                   (default: the official 1.9.1 x86_64 release's, see below; "any" to skip)
+#   SMOKE_ENV       "NAME=value" settings, separated by spaces, given to the app in start checks (default: none)
 #   GRADLE_LOCK     lock file shared by everyone building here (default: /tmp/gradle-build.lock)
 #   GRADLE_WORKERS  --max-workers                          (default: 2)
 set -uo pipefail
-if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,37p' "$0"; exit 0; fi
+if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,38p' "$0"; exit 0; fi
 
 project="$(cd "$1" 2>/dev/null && pwd)" || { echo "No such project folder: $1" >&2; exit 2; }
 shift
@@ -137,7 +138,8 @@ desktop_entry() {  # name, exec, icon
 start_check() {  # label, seconds, log, command...
   local label="$1" secs="$2" err="$3"; shift 3
   if [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then say "start check ($label): skipped, no display"; return 0; fi
-  "$@" > "$err" 2>&1 &
+  # shellcheck disable=SC2086
+  env ${SMOKE_ENV:-} "$@" > "$err" 2>&1 &
   local pid=$!
   sleep "$secs"
   if kill -0 "$pid" 2>/dev/null; then
