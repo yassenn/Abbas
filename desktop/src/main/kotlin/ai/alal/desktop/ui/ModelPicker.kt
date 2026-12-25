@@ -17,6 +17,24 @@ fun pickModelFile(parent: Frame?): String? {
     return File(dialog.directory, name).absolutePath
 }
 
+/** Asks for a voice or speech recognition pack archive. Null when the dialog is cancelled. */
+fun pickPackArchive(parent: Frame?): File? {
+    val dialog = FileDialog(parent, "Import a pack archive", FileDialog.LOAD)
+    dialog.file = "*.tar.bz2"
+    dialog.setFilenameFilter { _, name -> name.endsWith(".tar.bz2", ignoreCase = true) }
+    dialog.isVisible = true
+    val name = dialog.file ?: return null
+    return File(dialog.directory, name)
+}
+
+/** Asks for a folder that holds a voice or speech recognition pack. Null when cancelled. */
+fun pickPackFolder(parent: Frame?): File? {
+    val chooser = javax.swing.JFileChooser()
+    chooser.dialogTitle = "Import a pack folder"
+    chooser.fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+    return if (chooser.showOpenDialog(parent) == javax.swing.JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+}
+
 /** Asks for the files to add to the documents. Empty when the dialog is cancelled. */
 fun pickDocumentFiles(parent: Frame?): List<java.io.File> {
     val dialog = FileDialog(parent, "Add documents", FileDialog.LOAD)

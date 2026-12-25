@@ -1,3 +1,5 @@
 build/
 .gradle/
 .kotlin/
+# The speech engine jars: fetched and checksummed by the build (sherpaFetch in build.gradle.kts).
+/libs/*.jar

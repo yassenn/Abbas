@@ -4,11 +4,8 @@
 # Room entities and DAO interfaces are here too: they only need Room's annotations.
 #
 # Left out for now. They have no Android imports but need a type from a file that does
-# (the voice pack manager, phone data tools):
+# (phone data tools):
 #   ai/alal/app/mcp/PersonalTools.kt
-#   ai/alal/app/voice/neural/NeuralPackFiles.kt
-#   ai/alal/app/voice/neural/PiperVoiceAssembler.kt
-#   ai/alal/app/voice/neural/VoicePack.kt
 #
 # Left out on purpose: they open network connections, and this build is offline.
 #   ai/alal/app/cloud/CloudLlm.kt
@@ -69,7 +66,10 @@ ai/alal/app/viewmodel/ChatUiState.kt
 ai/alal/app/viewmodel/SummaryListModel.kt
 ai/alal/app/viewmodel/ThinkingSplit.kt
 ai/alal/app/voice/conversation/ConversationMachine.kt
+ai/alal/app/voice/neural/NeuralPackFiles.kt
+ai/alal/app/voice/neural/PiperVoiceAssembler.kt
 ai/alal/app/voice/neural/Sha256Verify.kt
+ai/alal/app/voice/neural/VoicePack.kt
 ai/alal/app/voice/SpeechNormalizer.kt
 ai/alal/app/voice/SpeechPlan.kt
 ai/alal/app/voice/SpeechText.kt

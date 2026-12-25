@@ -1,5 +1,14 @@
 package ai.alal.desktop
 
+import ai.alal.app.voice.neural.VoicePack
+import ai.alal.app.voice.stt.TurnRecognizer
+import ai.alal.desktop.voice.Audio
+import ai.alal.desktop.voice.AudioOut
+import ai.alal.desktop.voice.MicStream
+import ai.alal.desktop.voice.Microphone
+import ai.alal.desktop.voice.Synthesizer
+import ai.alal.desktop.voice.VoiceParts
+
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
@@ -85,6 +94,42 @@ object ScreenCheck {
         override suspend fun reset() = Unit
     }
 
+    /** Stands in for the speech engine and the sound devices: nothing is played or recorded. */
+    private fun demoVoice() = VoiceParts(
+        synthesizer = object : Synthesizer {
+            override suspend fun load(pack: VoicePack, dir: File) = Unit
+            override suspend fun synthesize(text: String, speakerId: Int, speed: Float): Audio? = null
+            override fun release() = Unit
+        },
+        out = object : AudioOut {
+            override val available = true
+            override suspend fun play(audio: Audio) = Unit
+            override fun stop() = Unit
+        },
+        microphone = object : Microphone {
+            override val available = true
+            override fun open() = object : MicStream {
+                override fun read(frame: FloatArray): Int {
+                    Thread.sleep(30)
+                    frame.fill(0f)
+                    return frame.size
+                }
+                override fun close() = Unit
+            }
+        },
+        recognizer = {
+            object : TurnRecognizer {
+                override val streaming = true
+                override fun accept(samples: FloatArray, count: Int) = "which plants go on the south side"
+                override fun turnEnded() = false
+                override fun finish() = ""
+                override fun reset() = Unit
+                override fun release() = Unit
+            }
+        },
+        detector = { null },
+    )
+
     fun run(outPath: String?): Int {
         val out = File(outPath ?: "screens").absoluteFile
         val scratch = Files.createTempDirectory("alal-screen-check").toFile()
@@ -134,7 +179,7 @@ object ScreenCheck {
 
         try {
             // 1. First start without a keyring: the screen that asks for a passphrase.
-            val locked = AppModel(Vault(File(scratch, "locked"), MemoryKeyring(false)), DemoEngine(), scope)
+            val locked = AppModel(Vault(File(scratch, "locked"), MemoryKeyring(false)), DemoEngine(), scope, voiceParts = demoVoice())
             locked.start()
             until("the lock screen") { locked.lock != null }
             check(locked.lock is LockState.NeedsPassphrase) { "the lock screen did not ask for a passphrase" }
@@ -142,7 +187,7 @@ object ScreenCheck {
             try { shoot(lockScene, "01-unlock") } finally { lockScene.close() }
 
             // 2. The app itself, unlocked, with test data.
-            val model = AppModel(Vault(File(scratch, "open"), MemoryKeyring(true)), DemoEngine(), scope, File(scratch, "stand-in.gguf").path)
+            val model = AppModel(Vault(File(scratch, "open"), MemoryKeyring(true)), DemoEngine(), scope, File(scratch, "stand-in.gguf").path, demoVoice())
             model.start()
             until("the store to open") { model.session != null }
             val session = model.session!!
@@ -164,6 +209,22 @@ object ScreenCheck {
             until("the test summary") { session.chat.state.value.task == null && session.library.state.value.summaries.isNotEmpty() }
             val summary = session.library.state.value.summaries.first()
             session.library.seenNewSummary()
+
+            // Two made-up packs: empty files with the names a pack has. They are never loaded.
+            val testVoice = File(scratch, "Test voice (screen check)").apply {
+                File(this, "espeak-ng-data").mkdirs()
+                File(this, "model.onnx").writeText("test")
+                File(this, "tokens.txt").writeText("a 1\n")
+            }
+            val testRecognition = File(scratch, "Test recognition (screen check)").apply {
+                mkdirs()
+                listOf("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt").forEach { File(this, it).writeText("test") }
+            }
+            session.voice.import(testVoice)
+            until("the test voice pack") { session.voice.state.value.let { it.working == null && it.voices.isNotEmpty() } }
+            session.voice.import(testRecognition)
+            until("the test recognition pack") { session.voice.state.value.let { it.working == null && it.recognition != null } }
+            check(session.voice.state.value.problem == null) { "a test pack could not be imported" }
 
             val scene = ImageComposeScene(WIDTH * 2, HEIGHT * 2, Density(SCALE), thread) { AlalDesktopApp(model, null) }
             try {
@@ -192,6 +253,18 @@ object ScreenCheck {
 
                 model.destination = Destination.Settings
                 shoot(scene, "10-settings")
+
+                model.destination = Destination.Voice
+                shoot(scene, "11-voice")
+                session.voiceUi.deleting = session.voice.state.value.voices.first()
+                shoot(scene, "12-voice-delete")
+                session.voiceUi.deleting = null
+
+                model.destination = Destination.Chat
+                session.voice.conversation.start()
+                until("conversation mode") { session.voice.conversation.state.value.let { it.active && it.heard.isNotEmpty() } }
+                shoot(scene, "13-chat-conversation")
+                session.voice.conversation.end()
             } finally {
                 scene.close()
             }

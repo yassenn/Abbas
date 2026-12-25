@@ -54,6 +54,12 @@ object AlalIcons {
         )
     }
 
+    val Speak: ImageVector by lazy {
+        materialIcon("Speak", mirror = true,
+            "M3,9 v6 h4 l5,5 V4 L7,9 H3 Z M16.5,12 c0,-1.77,-1.02,-3.29,-2.5,-4.03 v8.05 C15.48,15.29,16.5,13.77,16.5,12 Z M14,3.23 v2.06 c2.89,0.86,5,3.54,5,6.71 s-2.11,5.85,-5,6.71 v2.06 c4.01,-0.91,7,-4.49,7,-8.77 S18.01,4.14,14,3.23 Z",
+        )
+    }
+
     val Send: ImageVector by lazy {
         materialIcon("Send", mirror = true,
             "M2.01,21 L23,12 L2.01,3 L2,10 l15,2 l-15,2 Z",

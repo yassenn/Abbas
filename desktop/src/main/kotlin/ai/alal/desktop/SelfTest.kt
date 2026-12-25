@@ -51,6 +51,74 @@ object SelfTest {
     }
 
     /**
+     * `Alal --self-test-voice`: proves that the bundled speech engine loads inside the packaged
+     * app, and says which sound devices the app can see. With a voice pack installed it also
+     * synthesises a fixed sentence in memory and reports how long that took; with a speech
+     * recognition pack as well, it recognises that sound back to text. No sound is played,
+     * recorded or written to a file.
+     */
+    fun voice(): Int = try {
+        val version = ai.alal.desktop.voice.SherpaLib.version()
+        check(version.startsWith("1.13.8")) { "the speech engine is version $version, not the pinned 1.13.8" }
+        println("self-test: speech engine sherpa-onnx $version loaded from the app")
+        val model = ai.alal.desktop.voice.SherpaLib.vadModel() ?: error("the voice activity model is missing from the app")
+        val vad = ai.alal.desktop.voice.SherpaVad(model)
+        val frame = FloatArray(ai.alal.desktop.voice.Microphone.FRAME)
+        var heard = false
+        repeat(20) { heard = vad.speech(frame, frame.size) || heard }
+        vad.release()
+        check(!heard) { "the voice activity model took silence for speech" }
+        println("self-test: voice activity model ran, silence is not speech")
+        println(
+            "self-test: microphone ${if (ai.alal.desktop.voice.JavaSoundMic().available) "visible" else "NOT visible"} to the app, " +
+                "sound output ${if (ai.alal.desktop.voice.JavaSoundOut().available) "visible" else "NOT visible"}"
+        )
+        val packs = ai.alal.desktop.voice.VoiceLibrary(DataDir.default()).installed()
+        val voice = packs.firstOrNull { it.voice != null }
+        val recognition = packs.firstOrNull { it.kind == ai.alal.desktop.voice.PackKind.Recognition }
+        if (voice == null) {
+            println("self-test: no voice pack installed, speech was not synthesised")
+        } else {
+            val sentence = "This is Alal, speaking on your computer."
+            val synth = ai.alal.desktop.voice.SherpaSynthesizer()
+            val started = System.nanoTime()
+            val audio = runBlocking {
+                synth.load(voice.voice!!, voice.dir)
+                synth.synthesize(sentence, 0, 1.0f)
+            } ?: error("the voice made no sound")
+            val took = (System.nanoTime() - started) / 1e9
+            synth.release()
+            check(audio.seconds > 0.5) { "the voice made only ${"%.2f".format(audio.seconds)} s of sound" }
+            println(
+                "self-test: voice ${voice.id} made ${"%.2f".format(audio.seconds)} s of speech in ${"%.2f".format(took)} s " +
+                    "(real-time factor ${"%.2f".format(took / audio.seconds)}, with loading the voice)"
+            )
+            if (recognition == null) {
+                println("self-test: no speech recognition pack installed, the speech was not recognised back")
+            } else {
+                // Brought to the recogniser's 16 kHz by picking the nearest sample, then a second of silence.
+                val rate = ai.alal.desktop.voice.Microphone.SAMPLE_RATE
+                val count = (audio.samples.size.toLong() * rate / audio.sampleRate).toInt()
+                val speech = FloatArray(count + rate) { i -> if (i < count) audio.samples[(i.toLong() * audio.sampleRate / rate).toInt()] else 0f }
+                val recognizer = ai.alal.desktop.voice.SherpaRecognizer(recognition.dir)
+                recognizer.accept(speech, speech.size)
+                val text = recognizer.finish().trim()
+                recognizer.release()
+                // The words are the fixed test sentence's, not anything of the person's.
+                println("self-test: recognised back as “${text.lowercase()}”")
+                check(text.contains("computer", ignoreCase = true) || text.contains("speaking", ignoreCase = true)) {
+                    "the synthesised sentence was not recognised"
+                }
+            }
+        }
+        println("self-test: ok")
+        0
+    } catch (e: Throwable) {
+        println("self-test: FAILED, voice: ${e.message ?: e.javaClass.simpleName}")
+        1
+    }
+
+    /**
      * `Alal --self-test-store write|read|forget`: checks that a conversation survives a
      * restart. `write` saves a fixed test conversation in the encrypted store, `read` (a
      * new process) finds it and removes it, `forget` removes the store's key from the

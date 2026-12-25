@@ -108,6 +108,8 @@ class ChatController(
     private val settings: () -> AppSettings = { AppSettings() },
     /** The model list that imported files are checked against. */
     private val catalogue: () -> List<ModelConfig> = { emptyList() },
+    /** Compares a file with the model list. The app passes one that remembers checksums. */
+    private val checker: (File, List<ModelConfig>) -> ImportCheck = ModelFiles::check,
     /** The document library, when there is one. */
     private val knowledge: KnowledgeSource? = null,
     private val nanoTime: () -> Long = System::nanoTime,
@@ -150,7 +152,7 @@ class ChatController(
             val result = try {
                 var listed: ModelConfig? = null
                 if (entry != null) {
-                    when (withContext(io) { ModelFiles.check(file, catalogue()) }) {
+                    when (withContext(io) { checker(file, catalogue()) }) {
                         is ImportCheck.Mismatch -> throw IllegalStateException(
                             "This file has the name of a model in Alal's list, but its contents are different. " +
                                 "It may be damaged, cut short or changed. Get the file again."

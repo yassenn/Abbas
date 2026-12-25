@@ -13,6 +13,10 @@ import ai.alal.desktop.data.Vault
 import ai.alal.desktop.docs.DocumentSearch
 import ai.alal.desktop.docs.Library
 import ai.alal.desktop.docs.Summaries
+import ai.alal.desktop.models.ModelCheckCache
+import ai.alal.desktop.voice.VoiceCenter
+import ai.alal.desktop.voice.VoiceLibrary
+import ai.alal.desktop.voice.VoiceParts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,7 +29,9 @@ class Session(
     val chat: ChatController,
     val library: Library,
     val keyPlace: KeyPlace,
+    val voice: VoiceCenter,
 ) {
+    val voiceUi = VoiceUi()
     val chatUi = ChatUi()
     val documentsUi = DocumentsUi()
 }
@@ -36,6 +42,8 @@ class AppModel(
     private val engine: ChatEngine,
     private val scope: CoroutineScope,
     private val startModel: String? = null,
+    /** Speech synthesis, recognition and the sound devices. Tests and the screen check pass stand-ins. */
+    private val voiceParts: VoiceParts = VoiceParts.real(),
 ) {
     /** Null while the store is being opened. */
     var lock by mutableStateOf<LockState?>(null)
@@ -69,14 +77,19 @@ class AppModel(
         lock = state
         if (state !is LockState.Open) return
         val settings = SettingsRepository(state.database.settings)
+        // A model's checksum is remembered in the encrypted settings with the file's size and the time
+        // it was last changed, so an unchanged model is not read through again at every start.
+        val checks = ModelCheckCache(read = { state.database.settings.all()[it] }, write = state.database.settings::put)
         val chat = ChatController(
             engine, state.database.messages, scope,
             settings = { settings.settings.value },
             catalogue = { ModelCatalog.models },
+            checker = checks::check,
             knowledge = DocumentSearch(state.database.knowledge),
         )
         val summaries = Summaries(state.database.summaries, state.database.knowledge, state.database.messages)
-        session = Session(settings, chat, Library(state.database.knowledge, summaries, chat, scope), state.keyKeptIn)
+        val voice = VoiceCenter(VoiceLibrary(vault.dir), state.database.settings, chat, scope, voiceParts)
+        session = Session(settings, chat, Library(state.database.knowledge, summaries, chat, scope), state.keyKeptIn, voice)
         val explicit = startModel
         val default = settings.settings.value.defaultModelPath
         when {

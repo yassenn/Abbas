@@ -56,3 +56,27 @@ object Memory {
     fun fits(model: ModelConfig, totalRam: Long): Boolean? =
         if (totalRam <= 0) null else model.estimatedRamBytes + HEADROOM_BYTES <= totalRam
 }
+
+/**
+ * Remembers a model file's checksum, so the whole file (several gigabytes) is not read
+ * again at every start. The checksum is read again when the file's size or the time it was
+ * last changed differ from what was remembered. It is kept in the encrypted settings.
+ */
+class ModelCheckCache(
+    private val read: (String) -> String?,
+    private val write: (String, String) -> Unit,
+    private val sha256: (File) -> String = ModelFiles::sha256,
+) {
+    fun check(file: File, catalogue: List<ModelConfig>): ImportCheck {
+        val entry = ModelFiles.entryFor(file, catalogue) ?: return ImportCheck.NotListed
+        val stamp = "${file.length()}:${file.lastModified()}"
+        val key = KEY + file.absolutePath
+        val saved = read(key)?.split('|')
+        val sum = if (saved != null && saved.size == 2 && saved[0] == stamp) saved[1] else sha256(file).also { write(key, "$stamp|$it") }
+        return if (sum.equals(entry.sha256, ignoreCase = true)) ImportCheck.Verified(entry) else ImportCheck.Mismatch(entry)
+    }
+
+    private companion object {
+        const val KEY = "model_sha256:"
+    }
+}

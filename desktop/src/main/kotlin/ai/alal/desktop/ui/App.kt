@@ -110,7 +110,7 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
             }
             when (current) {
                 Destination.Chat -> ChatScreen(
-                    chat, session.chat, pickModel, session.chatUi,
+                    chat, session.chat, pickModel, session.chatUi, session.voice,
                     ChatDocuments(
                         count = library.documents.size,
                         summaryReady = library.newSummary != null,
@@ -135,6 +135,16 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                     settings, session.keyPlace,
                     update = session.settings::update,
                     pickDefaultModel = { pickModelFile(window)?.let { path -> session.settings.update { it.copy(defaultModelPath = path) } } },
+                )
+                Destination.Voice -> VoiceScreen(
+                    session.voice, session.voiceUi,
+                    canTalk = chat.canSend,
+                    pickArchive = { pickPackArchive(window) },
+                    pickFolder = { pickPackFolder(window) },
+                    onStartConversation = {
+                        model.destination = Destination.Chat
+                        session.voice.conversation.start()
+                    },
                 )
                 else -> EmptyState(current)
             }

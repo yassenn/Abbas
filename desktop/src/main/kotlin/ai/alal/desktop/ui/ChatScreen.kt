@@ -1,5 +1,15 @@
 package ai.alal.desktop.ui
 
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.runtime.collectAsState
+import ai.alal.app.voice.SpeechText
+import ai.alal.app.voice.conversation.ConversationPhase
+import ai.alal.desktop.voice.DictationState
+import ai.alal.desktop.voice.SpeakerState
+import ai.alal.desktop.voice.TalkState
+import ai.alal.desktop.voice.VoiceCenter
+import ai.alal.desktop.voice.VoiceState
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -77,11 +87,20 @@ class ChatDocuments(
 
 /** Saved conversations on the left, the open one on the right. */
 @Composable
-fun ChatScreen(state: ChatState, controller: ChatController, onPickModel: () -> Unit, ui: ChatUi, documents: ChatDocuments) {
+fun ChatScreen(
+    state: ChatState, controller: ChatController, onPickModel: () -> Unit, ui: ChatUi, center: VoiceCenter, documents: ChatDocuments,
+) {
+    val voice = ChatVoice(
+        center,
+        center.state.collectAsState().value,
+        center.speaker.state.collectAsState().value,
+        center.dictation.state.collectAsState().value,
+        center.conversation.state.collectAsState().value,
+    )
     Row(Modifier.fillMaxSize()) {
         ConversationList(state, controller, ui)
         Divider()
-        ConversationPane(state, controller, onPickModel, documents)
+        ConversationPane(state, controller, onPickModel, documents, voice)
     }
 }
 
@@ -184,7 +203,7 @@ private fun ConversationList(state: ChatState, controller: ChatController, ui: C
 }
 
 @Composable
-private fun ConversationPane(state: ChatState, controller: ChatController, onPickModel: () -> Unit, documents: ChatDocuments) {
+private fun ConversationPane(state: ChatState, controller: ChatController, onPickModel: () -> Unit, documents: ChatDocuments, voice: ChatVoice) {
     Column(Modifier.fillMaxSize()) {
         val model = state.model
         val open = state.conversations.firstOrNull { it.id == state.currentId }
@@ -225,7 +244,7 @@ private fun ConversationPane(state: ChatState, controller: ChatController, onPic
                     modifier = Modifier.align(Alignment.Center).padding(Space.xl).widthIn(max = 420.dp),
                 )
             } else {
-                MessageList(state.messages)
+                MessageList(state.messages, voice)
             }
         }
 
@@ -233,6 +252,7 @@ private fun ConversationPane(state: ChatState, controller: ChatController, onPic
         if (documents.summaryReady && state.task == null) {
             Notice("The summary is saved with your documents.", "View summary", documents.onViewSummary)
         }
+        VoiceBar(voice, canStart = state.canSend)
         state.task?.let { Notice("$it. Chat waits until it is done.", "Stop", controller::stop) }
         if (state.generatingElsewhere) {
             val title = state.conversations.firstOrNull { it.id == state.generatingId }?.title
@@ -243,7 +263,7 @@ private fun ConversationPane(state: ChatState, controller: ChatController, onPic
             )
         }
         when (model) {
-            is ModelState.Ready -> Composer(state.busy, canStop = state.generating && !state.generatingElsewhere, onSend = controller::send, onStop = controller::stop)
+            is ModelState.Ready -> Composer(state.busy, canStop = state.generating && !state.generatingElsewhere, onSend = controller::send, onStop = controller::stop, voice = voice)
             is ModelState.Loading -> ModelBar {
                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Space.m))
@@ -285,7 +305,7 @@ private fun ModelBar(content: @Composable androidx.compose.foundation.layout.Row
 }
 
 @Composable
-private fun MessageList(messages: List<ChatMessage>) {
+private fun MessageList(messages: List<ChatMessage>, voice: ChatVoice) {
     val list = rememberLazyListState()
     val last = messages.last()
     // Follow the reply as it is written.
@@ -302,7 +322,7 @@ private fun MessageList(messages: List<ChatMessage>) {
             items(messages, key = { it.id }) { message ->
                 when (message.role) {
                     Role.User -> UserMessage(message)
-                    Role.Assistant -> AssistantMessage(message)
+                    Role.Assistant -> AssistantMessage(message, voice)
                 }
             }
         }
@@ -328,7 +348,7 @@ private fun UserMessage(message: ChatMessage) {
 }
 
 @Composable
-private fun AssistantMessage(message: ChatMessage) {
+private fun AssistantMessage(message: ChatMessage, voice: ChatVoice) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s), modifier = Modifier.widthIn(max = 760.dp)) {
         message.thought?.takeIf { it.isNotBlank() }?.let { Thought(message.id, it, message.thinking) }
         when {
@@ -357,10 +377,25 @@ private fun AssistantMessage(message: ChatMessage) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (!message.streaming && message.text.isNotBlank() && voice.voice.canSpeak && !voice.talk.active) {
+            val reading = voice.speaker.speakingId == message.id
+            TextButton(
+                onClick = { if (reading) voice.center.speaker.stop() else voice.center.speaker.speak(message.id, message.text) },
+                contentPadding = PaddingValues(horizontal = Space.s),
+            ) {
+                Icon(if (reading) AlalIcons.Stop else AlalIcons.Speak, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Space.xs))
+                Text(if (reading) "Stop reading" else "Read aloud")
+            }
+        }
     }
 }
 
-/** The model's reasoning: closed by default, opened with a click. */
+/**
+ * The model's reasoning: closed by default, opened with a click. While it is being written it
+ * is shown open, so that a model that never marks the end of its reasoning (and whose
+ * "reasoning" is in fact the answer) is readable as it arrives, not only at the end.
+ */
 @Composable
 private fun Thought(id: String, thought: String, thinking: Boolean) {
     var open by remember(id) { mutableStateOf(false) }
@@ -378,13 +413,13 @@ private fun Thought(id: String, thought: String, thinking: Boolean) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Icon(
-                if (open) AlalIcons.ExpandLess else AlalIcons.ExpandMore,
+                if (open || thinking) AlalIcons.ExpandLess else AlalIcons.ExpandMore,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
             )
         }
-        if (open) {
+        if (open || thinking) {
             Text(
                 thought.trim(),
                 style = MaterialTheme.typography.bodyMedium,
@@ -427,9 +462,77 @@ private fun Notice(text: String, action: String, onAction: () -> Unit) {
     }
 }
 
+/** What the chat screen shows of voice, and the way to act on it. */
+class ChatVoice(
+    val center: VoiceCenter,
+    val voice: VoiceState,
+    val speaker: SpeakerState,
+    val dictation: DictationState,
+    val talk: TalkState,
+)
+
+/** Above the message box: voice problems, what is being heard, and conversation mode's state. */
+@Composable
+private fun VoiceBar(voice: ChatVoice, canStart: Boolean) {
+    val center = voice.center
+    (voice.talk.problem ?: voice.dictation.problem ?: voice.speaker.problem)?.let { problem ->
+        ErrorBanner(problem) {
+            center.conversation.dismissProblem()
+            center.dictation.dismissProblem()
+            center.speaker.dismissProblem()
+        }
+    }
+    val talk = voice.talk
+    when {
+        talk.active -> {
+            val now = talk.conversation
+            val label = when {
+                now.paused -> "Conversation paused"
+                now.muted -> "Microphone off"
+                now.phase == ConversationPhase.Listening -> "Listening"
+                now.phase == ConversationPhase.Thinking -> "Thinking"
+                else -> "Speaking"
+            }
+            val detail = when {
+                now.paused || now.muted -> ""
+                now.phase == ConversationPhase.Listening -> talk.heard.ifEmpty { "Say something." }
+                now.phase == ConversationPhase.Speaking && talk.bargeIn -> "Start talking to interrupt."
+                else -> ""
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl).padding(bottom = Space.s),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = Space.l, vertical = Space.xs)) {
+                    Icon(AlalIcons.Voice, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(Space.s))
+                    Text(label, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.width(Space.m))
+                    Text(detail, style = MaterialTheme.typography.bodyMedium, maxLines = 1, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { center.conversation.mute(!now.muted) }) { Text(if (now.muted) "Turn microphone on" else "Turn microphone off") }
+                    TextButton(onClick = { center.conversation.pause(!now.paused) }) { Text(if (now.paused) "Resume" else "Pause") }
+                    TextButton(onClick = center.conversation::end) { Text("End conversation") }
+                }
+            }
+        }
+        voice.dictation.listening -> Text(
+            "Listening… " + voice.dictation.heard,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            modifier = Modifier.padding(horizontal = Space.xl).padding(bottom = Space.s),
+        )
+        voice.voice.canSpeak && voice.voice.canListen -> Row(Modifier.fillMaxWidth().padding(horizontal = Space.xl), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = center.conversation::start, enabled = canStart) { Text("Start conversation mode") }
+        }
+    }
+}
+
 /** [generating]: the model is busy, nothing can be sent. [canStop]: it is busy with a reply here. */
 @Composable
-private fun Composer(generating: Boolean, canStop: Boolean, onSend: (String) -> Unit, onStop: () -> Unit) {
+private fun Composer(generating: Boolean, canStop: Boolean, onSend: (String) -> Unit, onStop: () -> Unit, voice: ChatVoice) {
     var draft by remember { mutableStateOf("") }
     fun send() {
         if (generating || draft.isBlank()) return
@@ -457,6 +560,23 @@ private fun Composer(generating: Boolean, canStop: Boolean, onSend: (String) -> 
             },
         )
         Spacer(Modifier.width(Space.m))
+        if (voice.voice.canListen && !voice.talk.active) {
+            // Push to talk: one click starts listening, the next puts what was said in the box.
+            val listening = voice.dictation.listening
+            FilledTonalIconButton(
+                onClick = {
+                    if (listening) voice.center.dictation.stop()
+                    else voice.center.dictation.start { said -> draft = SpeechText.joinDictation(draft, said) }
+                },
+                modifier = Modifier.size(Space.touch),
+            ) {
+                Icon(
+                    if (listening) AlalIcons.Stop else AlalIcons.Voice,
+                    contentDescription = if (listening) "Stop listening" else "Speak a message",
+                )
+            }
+            Spacer(Modifier.width(Space.m))
+        }
         if (canStop) {
             FilledIconButton(onClick = onStop, modifier = Modifier.size(Space.touch)) {
                 Icon(AlalIcons.Stop, contentDescription = "Stop")

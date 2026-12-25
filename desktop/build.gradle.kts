@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 // Alal for Linux desktop. A standalone build: it reads shared Kotlin sources from the
@@ -28,6 +29,11 @@ kotlin {
         kotlin.include("ai/alal/app/BuildConfig.kt")
         // The desktop stand-in for the Android app's phone-data summarizer.
         kotlin.include("ai/alal/app/personal/PersonalSummarizerDesktop.kt")
+        // The desktop's voice pack folders, under the Android class name the shared voice code calls.
+        kotlin.include("ai/alal/app/voice/neural/VoicePackManagerDesktop.kt")
+        // The plain-Kotlin part of the Android app's SttPack.kt, cut out at build time (sttPackShared below).
+        kotlin.srcDir(layout.buildDirectory.dir("generated/shared"))
+        kotlin.include("ai/alal/app/voice/stt/SttPackShared.kt")
         // The desktop's offline version of the Android app's ModelCatalog object.
         kotlin.include("ai/alal/app/inference/ModelCatalogDesktop.kt")
         // The patterns apply to every source folder of this set: the desktop code plus the listed shared files.
@@ -35,6 +41,68 @@ kotlin {
         kotlin.include(sharedSources)
     }
 }
+
+// Speech: sherpa-onnx, the engine the Android app uses, at the same pinned version. It is not on
+// Maven Central: the two jars come from the project's GitHub release and must match these checksums
+// (the ones GitHub publishes for the release files). 1.13.8 is the last version with the built-in
+// espeak-ng phonemizer that the Piper, Kokoro, Kitten and Matcha voices need. Never 2.x.
+val sherpaVersion = "1.13.8"
+val sherpaJvmJar = "sherpa-onnx-jvm-$sherpaVersion.jar"
+val sherpaNativeJar = "sherpa-onnx-native-lib-linux-x64-$sherpaVersion.jar"
+val sherpaSha256 = mapOf(
+    sherpaJvmJar to "77b7b047fade4eadada96b568eb92615049aaf1dc317c7244e46c1ea38b9a63b",
+    sherpaNativeJar to "30c93b59381113f9c20aedbbf9fc1ad399158f6bc03dddc0f8934a6e28e069ba",
+)
+
+// Checks both jars at every build, and fetches one that is missing (the only step that uses the network).
+val sherpaFetch by tasks.registering {
+    val script = rootDir.resolve("../scripts/fetch-verified.py")
+    val libs = layout.projectDirectory.dir("libs").asFile
+    val release = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion"
+    val wanted = sherpaSha256
+    outputs.files(wanted.keys.map { File(libs, it) })
+    outputs.upToDateWhen { false }
+    doLast {
+        libs.mkdirs()
+        wanted.forEach { (name, sha) ->
+            val file = File(libs, name)
+            val have = if (file.isFile) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(1 shl 16)
+                    while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+                }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            } else ""
+            if (have != sha) {
+                if (have.isNotEmpty()) throw GradleException("$name does not have the pinned sha256. Delete ${file.path} and build again.")
+                val fetch = ProcessBuilder("python3", script.path, "$release/$name", file.path, sha).inheritIO().start()
+                if (fetch.waitFor() != 0) throw GradleException("$name could not be fetched with the pinned sha256.")
+            }
+        }
+    }
+}
+
+// SttPack.kt of the Android app holds plain data (the speech recognition packs and their files) next to
+// an Android class. This cuts the plain part out, unchanged, so there is still one copy of it.
+val sttPackShared by tasks.registering {
+    val source = rootDir.resolve("../app/src/main/java/ai/alal/app/voice/stt/SttPack.kt")
+    val out = layout.buildDirectory.file("generated/shared/ai/alal/app/voice/stt/SttPackShared.kt")
+    inputs.file(source)
+    outputs.file(out)
+    doLast {
+        val text = source.readText()
+        val from = text.indexOf("enum class SttKind")
+        val manager = text.indexOf("class SttPackManager")
+        if (from < 0 || manager < from) throw GradleException("SttPack.kt no longer has the expected layout")
+        val to = text.lastIndexOf("\n/**", manager).takeIf { it > from } ?: manager
+        out.get().asFile.apply { parentFile.mkdirs() }.writeText(
+            "// Generated from the Android app's SttPack.kt. Do not edit.\npackage ai.alal.app.voice.stt\n\nimport java.io.File\n\n" +
+                text.substring(from, to).trimEnd() + "\n"
+        )
+    }
+}
+tasks.matching { it.name == "compileKotlin" }.configureEach { dependsOn(sttPackShared, sherpaFetch) }
 
 // The database driver's jar carries native code for every system it supports (about 24 MB).
 // This repacks it with the one this app runs on.
@@ -65,6 +133,10 @@ dependencies {
     implementation(files(sqliteLinuxJar))
     // Text out of PDF files. The Android app uses the Android port of this same library.
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
+    // Speech synthesis and recognition (see sherpaFetch above). Its native code is bundled by nativeLibs.
+    implementation(files("libs/$sherpaJvmJar") { builtBy(sherpaFetch) })
+    // Unpacks voice pack archives (.tar.bz2). The Android app uses the same library.
+    implementation("org.apache.commons:commons-compress:1.28.0")
     // The database key lives in the desktop keyring (Secret Service, over D-Bus).
     implementation("de.swiesend:secret-service:1.8.1-jdk17")
     // Argon2id, for the passphrase fallback when there is no keyring.
@@ -135,7 +207,15 @@ val cargoBuild by tasks.registering(Exec::class) {
 // Everything the app loads at run time, in the folder Compose packs for linux-x64.
 val appResources = layout.buildDirectory.dir("appResources")
 val nativeLibs by tasks.registering(Sync::class) {
-    dependsOn(cmakeBuild, cargoBuild)
+    dependsOn(cmakeBuild, cargoBuild, sherpaFetch)
+    includeEmptyDirs = false
+    // The speech engine's native code, out of its jar, so nothing is unpacked into a temp folder at run time.
+    from({ zipTree(file("libs/$sherpaNativeJar")) }) {
+        include("sherpa-onnx/native/linux-x64/*.so")
+        eachFile { path = name }
+    }
+    // The voice activity model the Android app ships in its assets (used to notice someone starting to speak).
+    from(rootDir.resolve("../app/src/main/assets/vad")) { include("silero_vad.onnx") }
     from(nativeDir.map { it.dir("llama/lib") }) { include("*.so") }
     from(nativeDir.map { it.dir("llama/bin") }) { include("*.so") }
     from(nativeDir.map { it.dir("rust/release") }) { include("libalal_core.so") }
@@ -149,6 +229,7 @@ tasks.test {
     dependsOn(nativeLibs)
     systemProperty("alal.native.dir", appResources.get().dir("linux-x64").asFile.path)
     // Set before any test runs, so shared code uses the Rust core whichever test touches it first.
+    systemProperty("sherpa_onnx.native.path", appResources.get().dir("linux-x64").asFile.path)
     systemProperty("alal.core.lib", appResources.get().file("linux-x64/libalal_core.so").asFile.path)
 }
 

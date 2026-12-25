@@ -8,6 +8,8 @@ build:
 # Start checks are opt-in, e.g.: make desktop-build SMOKE_SECONDS=8 SELFTEST_ARGS="--self-test /path/model.gguf"
 # Several runs are separated by ";". Others: --screen-check <folder> (a picture of every screen, test data only),
 # --self-test-docs /path/model.gguf (answers a question from a test document), --self-test-store write|read|forget.
+# --self-test-voice checks the bundled speech engine (sherpa-onnx, pinned and checksummed in desktop/build.gradle.kts)
+# and says which sound devices the app can see.
 desktop-build:
 	NEED_TOOLS="cmake cargo cc c++" NATIVE_DIR=build/appResources/linux-x64 ./scripts/build-desktop.sh desktop
 

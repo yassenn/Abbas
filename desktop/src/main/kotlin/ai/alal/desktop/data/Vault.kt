@@ -23,7 +23,7 @@ enum class KeyPlace { Keyring, Passphrase }
  * the first time Alal runs, the key comes from a passphrase instead (Argon2id), and the
  * person types it at every start. The key is never written to disk and never logged.
  */
-class Vault(private val dir: File, private val keyring: Keyring) {
+class Vault(val dir: File, private val keyring: Keyring) {
     val databaseFile = File(dir, "alal.db")
     private val passphraseKey = PassphraseKey(File(dir, "alal.kdf"))
 
