@@ -8,7 +8,22 @@ import ai.alal.desktop.data.DataDir
 import ai.alal.desktop.data.LockState
 import ai.alal.desktop.data.SecretServiceKeyring
 import ai.alal.desktop.data.Vault
+import ai.alal.desktop.chat.ChatController
 import ai.alal.desktop.chat.LlamaChatEngine
+import ai.alal.desktop.chat.ModelState
+import ai.alal.desktop.data.AlalDatabase
+import ai.alal.desktop.data.AppSettings
+import ai.alal.desktop.docs.DocumentImport
+import ai.alal.desktop.docs.DocumentSearch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import java.io.File
+import java.nio.file.Files
+import java.security.SecureRandom
+import kotlin.coroutines.ContinuationInterceptor
 import ai.alal.desktop.nativelib.NativeLibs
 import kotlinx.coroutines.runBlocking
 
@@ -74,6 +89,70 @@ object SelfTest {
     } catch (e: Throwable) {
         println("self-test: FAILED, ${e.message ?: e.javaClass.simpleName}")
         1
+    }
+
+    /**
+     * `Alal --self-test-docs <model.gguf>`: adds a made-up test document to an encrypted
+     * store in a scratch folder, asks the model a question only that document answers, and
+     * checks the reply has the fact and names the document. Prints numbers only, never the
+     * reply. The scratch folder is removed afterwards and no keyring is used.
+     */
+    fun documents(modelPath: String?): Int {
+        val scratch = Files.createTempDirectory("alal-self-test").toFile()
+        return try {
+            requireNotNull(modelPath) { "give the path of a model file" }
+            NativeLibs.loadLlama()
+            runBlocking { documentAnswer(modelPath, scratch) }
+            println("self-test: ok")
+            0
+        } catch (e: Throwable) {
+            println("self-test: FAILED, ${e.message ?: e.javaClass.simpleName}")
+            1
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    private const val DOC_NAME = "Alal test greenhouse.txt"
+    private const val DOC_FACT = "7421"
+
+    private suspend fun CoroutineScope.documentAnswer(modelPath: String, scratch: File) {
+        val text = buildString {
+            repeat(4) { appendLine("The Alal test greenhouse grows tomatoes on the south side and lettuce on the north side. It is watered every morning.") }
+            appendLine("The access code for the door of the Alal test greenhouse is $DOC_FACT.")
+            repeat(4) { appendLine("Visitors of the test greenhouse are asked to close the vents in the evening and to leave the tools by the door.") }
+        }
+        val file = File(scratch, DOC_NAME).apply { writeText(text) }
+        val key = ByteArray(AlalDatabase.KEY_BYTES).also { SecureRandom().nextBytes(it) }
+        val scope = CoroutineScope(coroutineContext[ContinuationInterceptor]!! + SupervisorJob())
+        try {
+            AlalDatabase.open(File(scratch, "alal.db"), key).use { db ->
+                DocumentImport.add(db.knowledge, file, System.currentTimeMillis())
+                val parts = db.knowledge.documents().single().chunkCount
+                val chat = ChatController(
+                    LlamaChatEngine(), db.messages, scope,
+                    settings = { AppSettings(temperature = 0.1f) }, knowledge = DocumentSearch(db.knowledge),
+                )
+                chat.loadModel(modelPath, check = false)
+                val loaded = withTimeout(600_000) { chat.state.first { it.model is ModelState.Ready || it.model is ModelState.Failed } }
+                (loaded.model as? ModelState.Failed)?.let { error("the model did not load: ${it.reason}") }
+                val started = System.nanoTime()
+                chat.send("What is the access code for the door of the Alal test greenhouse?")
+                val done = withTimeout(600_000) { chat.state.first { !it.generating } }
+                done.error?.let { error("the model gave no reply: $it") }
+                val reply = done.messages.lastOrNull()?.takeIf { it.role == ai.alal.desktop.chat.Role.Assistant }
+                    ?: error("the model gave no reply")
+                check(DOC_NAME in reply.sources) { "the reply did not name the test document as its source" }
+                check(DOC_FACT in reply.text) { "the reply did not have the fact from the test document" }
+                println(
+                    "self-test: documents ok, 1 test document in $parts part(s), the reply had the fact from it and named it as source, " +
+                        "${reply.stats?.tokens ?: 0} tokens in ${(System.nanoTime() - started) / 1_000_000} ms"
+                )
+            }
+        } finally {
+            key.fill(0)
+            scope.cancel()
+        }
     }
 
     private const val TEST_ID = "alal-self-test"

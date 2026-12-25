@@ -4,10 +4,8 @@
 # Room entities and DAO interfaces are here too: they only need Room's annotations.
 #
 # Left out for now. They have no Android imports but need a type from a file that does
-# (summary storage on Android preferences, the voice pack manager, phone data tools):
+# (the voice pack manager, phone data tools):
 #   ai/alal/app/mcp/PersonalTools.kt
-#   ai/alal/app/personal/SummaryManager.kt
-#   ai/alal/app/personal/SummaryPrompts.kt
 #   ai/alal/app/voice/neural/NeuralPackFiles.kt
 #   ai/alal/app/voice/neural/PiperVoiceAssembler.kt
 #   ai/alal/app/voice/neural/VoicePack.kt
@@ -56,6 +54,8 @@ ai/alal/app/mcp/WorkspaceFs.kt
 ai/alal/app/mcp/WorkspaceTools.kt
 ai/alal/app/perf/PerfTrace.kt
 ai/alal/app/personal/DigestParser.kt
+ai/alal/app/personal/SummaryManager.kt
+ai/alal/app/personal/SummaryPrompts.kt
 ai/alal/app/personal/index/ChatContextBuilder.kt
 ai/alal/app/personal/index/ContextPolicy.kt
 ai/alal/app/personal/index/PersonalIndexLogic.kt

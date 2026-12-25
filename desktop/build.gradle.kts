@@ -26,11 +26,27 @@ kotlin {
         kotlin.include("ai/alal/llama/LlamaJni.kt")
         // The desktop stand-in for Android's generated BuildConfig.
         kotlin.include("ai/alal/app/BuildConfig.kt")
+        // The desktop stand-in for the Android app's phone-data summarizer.
+        kotlin.include("ai/alal/app/personal/PersonalSummarizerDesktop.kt")
         // The desktop's offline version of the Android app's ModelCatalog object.
         kotlin.include("ai/alal/app/inference/ModelCatalogDesktop.kt")
         // The patterns apply to every source folder of this set: the desktop code plus the listed shared files.
         kotlin.include("ai/alal/desktop/**")
         kotlin.include(sharedSources)
+    }
+}
+
+// The database driver's jar carries native code for every system it supports (about 24 MB).
+// This repacks it with the one this app runs on.
+val sqliteDriver: Configuration by configurations.creating { isTransitive = false }
+val sqliteLinuxJar by tasks.registering(Jar::class) {
+    archiveBaseName.set("sqlite-jdbc-linux-x86_64")
+    archiveVersion.set("")
+    destinationDirectory.set(layout.buildDirectory.dir("repacked"))
+    includeEmptyDirs = false
+    from({ sqliteDriver.map { zipTree(it) } }) {
+        exclude("META-INF/MANIFEST.MF", "META-INF/versions/**", "META-INF/native-image/**")
+        exclude { it.path.startsWith("org/sqlite/native/") && !it.isDirectory && !it.path.startsWith("org/sqlite/native/Linux/x86_64/") }
     }
 }
 
@@ -44,7 +60,11 @@ dependencies {
     implementation("org.mozilla:rhino:1.7.15.1")
 
     // Encrypted storage: SQLite with SQLCipher-compatible page encryption (SQLite3 Multiple Ciphers).
-    implementation("io.github.willena:sqlite-jdbc:3.53.4.0")
+    // Only its Linux x86-64 native code is shipped: see sqliteLinuxJar below.
+    sqliteDriver("io.github.willena:sqlite-jdbc:3.53.4.0")
+    implementation(files(sqliteLinuxJar))
+    // Text out of PDF files. The Android app uses the Android port of this same library.
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
     // The database key lives in the desktop keyring (Secret Service, over D-Bus).
     implementation("de.swiesend:secret-service:1.8.1-jdk17")
     // Argon2id, for the passphrase fallback when there is no keyring.
@@ -128,6 +148,8 @@ tasks.test {
     useJUnit()
     dependsOn(nativeLibs)
     systemProperty("alal.native.dir", appResources.get().dir("linux-x64").asFile.path)
+    // Set before any test runs, so shared code uses the Rust core whichever test touches it first.
+    systemProperty("alal.core.lib", appResources.get().file("linux-x64/libalal_core.so").asFile.path)
 }
 
 compose.desktop {
@@ -138,8 +160,12 @@ compose.desktop {
             packageName = "Alal"
             packageVersion = project.version.toString()
             description = "Private AI that runs on this computer"
-            // java.sql: the encrypted database driver. The rest: the D-Bus client that talks to the keyring.
-            modules("jdk.unsupported", "java.sql", "java.naming", "java.security.jgss", "java.management", "jdk.security.auth")
+            // java.sql: the encrypted database driver. java.xml, java.logging: the PDF reader.
+            // The rest: the D-Bus client that talks to the keyring.
+            modules(
+                "jdk.unsupported", "java.sql", "java.naming", "java.security.jgss", "java.management", "jdk.security.auth",
+                "java.xml", "java.logging",
+            )
             appResourcesRootDir.set(appResources)
         }
     }

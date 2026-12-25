@@ -1,6 +1,8 @@
 package ai.alal.desktop.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.awtTransferable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -34,6 +40,8 @@ import ai.alal.app.ui.theme.Space
 import ai.alal.app.ui.theme.hairline
 import ai.alal.desktop.data.ThemeChoice
 import java.awt.Frame
+import java.awt.datatransfer.DataFlavor
+import java.io.File
 
 /** The whole window: the lock screen until the encrypted store is open, then the app. */
 @Composable
@@ -42,26 +50,50 @@ fun AlalDesktopApp(model: AppModel, window: Frame?) {
     val theme = session?.settings?.settings?.collectAsState()?.value?.theme ?: ThemeChoice.System
     AlalDesktopTheme(theme) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-            if (session == null) LockScreen(model.lock, model.busy, model::unlock) else Sections(session, window)
+            if (session == null) LockScreen(model.lock, model.busy, model::unlock) else Sections(model, session, window)
         }
     }
 }
 
+/** The files of something dropped on the window; empty when it was not files. */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun droppedFiles(event: DragAndDropEvent): List<File> = try {
+    val dropped = event.awtTransferable
+    if (!dropped.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) emptyList()
+    else (dropped.getTransferData(DataFlavor.javaFileListFlavor) as? List<*>).orEmpty().filterIsInstance<File>()
+} catch (_: Exception) {
+    emptyList()
+}
+
 /** A navigation rail on the left and the selected section beside it. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Sections(session: Session, window: Frame?) {
+private fun Sections(model: AppModel, session: Session, window: Frame?) {
     val chat by session.chat.state.collectAsState()
     val settings by session.settings.settings.collectAsState()
+    val library by session.library.state.collectAsState()
     val pickModel = { pickModelFile(window)?.let { session.chat.loadModel(it) }; Unit }
-    var current by remember { mutableStateOf(Destination.Chat) }
+    val current = model.destination
+    // Files dropped anywhere on the window are added to the documents.
+    val drop = remember(session) {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val files = droppedFiles(event).filter { it.isFile }
+                if (files.isEmpty()) return false
+                session.library.add(files)
+                model.destination = Destination.Documents
+                return true
+            }
+        }
+    }
 
-    Row(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { true }, target = drop)) {
         NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
             Spacer(Modifier.height(Space.s))
             Destination.entries.forEach { destination ->
                 NavigationRailItem(
                     selected = destination == current,
-                    onClick = { current = destination },
+                    onClick = { model.destination = destination },
                     icon = { Icon(destination.icon, contentDescription = null) },
                     label = { Text(destination.label) },
                 )
@@ -77,10 +109,27 @@ private fun Sections(session: Session, window: Frame?) {
                 )
             }
             when (current) {
-                Destination.Chat -> ChatScreen(chat, session.chat, pickModel)
+                Destination.Chat -> ChatScreen(
+                    chat, session.chat, pickModel, session.chatUi,
+                    ChatDocuments(
+                        count = library.documents.size,
+                        summaryReady = library.newSummary != null,
+                        onSummarize = { session.library.summarizeConversation(it.id, it.title) },
+                        onViewSummary = {
+                            session.documentsUi.show(Shown.Summary(library.newSummary ?: return@ChatDocuments))
+                            session.library.seenNewSummary()
+                            model.destination = Destination.Documents
+                        },
+                    ),
+                )
                 Destination.Models -> ModelsScreen(
-                    chat.model, chat.generating, settings.defaultModelPath, pickModel,
+                    chat.model, chat.busy, settings.defaultModelPath, pickModel,
                     onMakeDefault = { path -> session.settings.update { it.copy(defaultModelPath = path) } },
+                )
+                Destination.Documents -> DocumentsScreen(
+                    library, session.library, session.documentsUi,
+                    task = chat.task, canSummarize = chat.canSend, onStopTask = session.chat::stop,
+                    onAdd = { session.library.add(pickDocumentFiles(window)) },
                 )
                 Destination.Settings -> SettingsScreen(
                     settings, session.keyPlace,

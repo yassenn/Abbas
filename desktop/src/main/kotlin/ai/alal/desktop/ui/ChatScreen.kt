@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,20 +59,36 @@ import ai.alal.desktop.chat.ModelState
 import ai.alal.desktop.chat.Role
 import java.io.File
 
+/** Which of the chat screen's dialogs is open. Kept outside the screen so it can be shown from code. */
+class ChatUi {
+    var renaming by mutableStateOf<Conversation?>(null)
+    var deleting by mutableStateOf<Conversation?>(null)
+}
+
+/** What the chat screen needs from the document library. */
+class ChatDocuments(
+    /** Documents in the library. The "use documents" switch shows when there is at least one. */
+    val count: Int,
+    /** A summary of a conversation was just written. */
+    val summaryReady: Boolean,
+    val onSummarize: (Conversation) -> Unit,
+    val onViewSummary: () -> Unit,
+)
+
 /** Saved conversations on the left, the open one on the right. */
 @Composable
-fun ChatScreen(state: ChatState, controller: ChatController, onPickModel: () -> Unit) {
+fun ChatScreen(state: ChatState, controller: ChatController, onPickModel: () -> Unit, ui: ChatUi, documents: ChatDocuments) {
     Row(Modifier.fillMaxSize()) {
-        ConversationList(state, controller)
+        ConversationList(state, controller, ui)
         Divider()
-        ConversationPane(state, controller, onPickModel)
+        ConversationPane(state, controller, onPickModel, documents)
     }
 }
 
 @Composable
-private fun ConversationList(state: ChatState, controller: ChatController) {
-    var renaming by remember { mutableStateOf<Conversation?>(null) }
-    var deleting by remember { mutableStateOf<Conversation?>(null) }
+private fun ConversationList(state: ChatState, controller: ChatController, ui: ChatUi) {
+    var renaming by ui::renaming
+    var deleting by ui::deleting
 
     Column(Modifier.width(264.dp).fillMaxHeight().padding(vertical = Space.l)) {
         Text("Chat", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = Space.l))
@@ -167,21 +184,35 @@ private fun ConversationList(state: ChatState, controller: ChatController) {
 }
 
 @Composable
-private fun ConversationPane(state: ChatState, controller: ChatController, onPickModel: () -> Unit) {
+private fun ConversationPane(state: ChatState, controller: ChatController, onPickModel: () -> Unit, documents: ChatDocuments) {
     Column(Modifier.fillMaxSize()) {
         val model = state.model
-        Text(
-            when (model) {
-                is ModelState.Ready -> model.model.name
-                is ModelState.Loading -> loadingText(model)
-                else -> "No model loaded"
-            },
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl).padding(top = Space.xl, bottom = Space.s),
-        )
+        val open = state.conversations.firstOrNull { it.id == state.currentId }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.m),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl).padding(top = Space.l, bottom = Space.xs),
+        ) {
+            Text(
+                when (model) {
+                    is ModelState.Ready -> model.model.name
+                    is ModelState.Loading -> loadingText(model)
+                    else -> "No model loaded"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (documents.count > 0) {
+                Text("Answer from documents", style = MaterialTheme.typography.labelLarge)
+                Switch(checked = state.useDocuments, onCheckedChange = controller::setUseDocuments)
+            }
+            if (open != null && state.messages.isNotEmpty()) {
+                OutlinedButton(onClick = { documents.onSummarize(open) }, enabled = state.canSend) { Text("Summarize") }
+            }
+        }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.messages.isEmpty()) {
@@ -199,8 +230,20 @@ private fun ConversationPane(state: ChatState, controller: ChatController, onPic
         }
 
         state.error?.let { ErrorBanner(it, controller::dismissError) }
+        if (documents.summaryReady && state.task == null) {
+            Notice("The summary is saved with your documents.", "View summary", documents.onViewSummary)
+        }
+        state.task?.let { Notice("$it. Chat waits until it is done.", "Stop", controller::stop) }
+        if (state.generatingElsewhere) {
+            val title = state.conversations.firstOrNull { it.id == state.generatingId }?.title
+            Notice(
+                "A reply is still being written in ${if (title != null) "“$title”" else "another conversation"}. " +
+                    "It is saved there. You can write here when it is done.",
+                "Stop", controller::stop,
+            )
+        }
         when (model) {
-            is ModelState.Ready -> Composer(state.generating, onSend = controller::send, onStop = controller::stop)
+            is ModelState.Ready -> Composer(state.busy, canStop = state.generating && !state.generatingElsewhere, onSend = controller::send, onStop = controller::stop)
             is ModelState.Loading -> ModelBar {
                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Space.m))
@@ -293,6 +336,13 @@ private fun AssistantMessage(message: ChatMessage) {
             message.streaming && message.thought.isNullOrBlank() ->
                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
         }
+        if (!message.streaming && message.sources.isNotEmpty()) {
+            Text(
+                (if (message.sources.size == 1) "Source: " else "Sources: ") + message.sources.joinToString(", "),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         val notes = buildList {
             if (message.stopped) add("Stopped")
             message.stats?.let { stats ->
@@ -362,8 +412,24 @@ private fun ErrorBanner(message: String, onDismiss: () -> Unit) {
     }
 }
 
+/** One line about something going on, with one thing to do about it. */
 @Composable
-private fun Composer(generating: Boolean, onSend: (String) -> Unit, onStop: () -> Unit) {
+private fun Notice(text: String, action: String, onAction: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl).padding(bottom = Space.s),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = Space.l, end = Space.s)) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = Space.m))
+            TextButton(onClick = onAction) { Text(action) }
+        }
+    }
+}
+
+/** [generating]: the model is busy, nothing can be sent. [canStop]: it is busy with a reply here. */
+@Composable
+private fun Composer(generating: Boolean, canStop: Boolean, onSend: (String) -> Unit, onStop: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     fun send() {
         if (generating || draft.isBlank()) return
@@ -391,12 +457,12 @@ private fun Composer(generating: Boolean, onSend: (String) -> Unit, onStop: () -
             },
         )
         Spacer(Modifier.width(Space.m))
-        if (generating) {
+        if (canStop) {
             FilledIconButton(onClick = onStop, modifier = Modifier.size(Space.touch)) {
                 Icon(AlalIcons.Stop, contentDescription = "Stop")
             }
         } else {
-            FilledIconButton(onClick = ::send, enabled = draft.isNotBlank(), modifier = Modifier.size(Space.touch)) {
+            FilledIconButton(onClick = ::send, enabled = draft.isNotBlank() && !generating, modifier = Modifier.size(Space.touch)) {
                 Icon(AlalIcons.Send, contentDescription = "Send")
             }
         }

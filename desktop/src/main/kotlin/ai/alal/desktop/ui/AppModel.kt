@@ -10,6 +10,9 @@ import ai.alal.desktop.data.KeyPlace
 import ai.alal.desktop.data.LockState
 import ai.alal.desktop.data.SettingsRepository
 import ai.alal.desktop.data.Vault
+import ai.alal.desktop.docs.DocumentSearch
+import ai.alal.desktop.docs.Library
+import ai.alal.desktop.docs.Summaries
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -17,7 +20,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** What exists once the encrypted store is open. */
-class Session(val settings: SettingsRepository, val chat: ChatController, val keyPlace: KeyPlace)
+class Session(
+    val settings: SettingsRepository,
+    val chat: ChatController,
+    val library: Library,
+    val keyPlace: KeyPlace,
+) {
+    val chatUi = ChatUi()
+    val documentsUi = DocumentsUi()
+}
 
 /** The app from start to unlocked: opens the store, then builds everything that needs it. */
 class AppModel(
@@ -36,6 +47,9 @@ class AppModel(
 
     var session by mutableStateOf<Session?>(null)
         private set
+
+    /** The section on screen. */
+    var destination by mutableStateOf(Destination.Chat)
 
     fun start() {
         scope.launch { apply(withContext(Dispatchers.IO) { vault.start() }) }
@@ -59,14 +73,17 @@ class AppModel(
             engine, state.database.messages, scope,
             settings = { settings.settings.value },
             catalogue = { ModelCatalog.models },
+            knowledge = DocumentSearch(state.database.knowledge),
         )
-        session = Session(settings, chat, state.keyKeptIn)
+        val summaries = Summaries(state.database.summaries, state.database.knowledge, state.database.messages)
+        session = Session(settings, chat, Library(state.database.knowledge, summaries, chat, scope), state.keyKeptIn)
         val explicit = startModel
         val default = settings.settings.value.defaultModelPath
         when {
             explicit != null -> chat.loadModel(explicit)
-            // Checked against the model list when it was first imported; not read twice at every start.
-            default.isNotEmpty() && File(default).isFile -> chat.loadModel(default, check = false)
+            // Checked against the model list again at every start: a file that was changed since
+            // it was chosen is not loaded, and the chat screen says why.
+            default.isNotEmpty() && File(default).isFile -> chat.loadModel(default, check = true)
         }
     }
 }

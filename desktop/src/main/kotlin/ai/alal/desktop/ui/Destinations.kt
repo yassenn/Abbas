@@ -25,7 +25,7 @@ enum class Destination(
     Documents(
         "Documents", AlalIcons.Documents,
         "No documents added",
-        "Files you add will be indexed on this computer so a chat can answer from them.",
+        "Add PDF, text, Markdown or Word files, or drop them on this window. They are read and kept encrypted on this computer, so a chat can answer from them.",
     ),
     Images(
         "Images", AlalIcons.Images,

@@ -3,6 +3,8 @@ package ai.alal.desktop
 import ai.alal.desktop.chat.ChatController
 import ai.alal.desktop.chat.ChatEngine
 import ai.alal.desktop.chat.EngineOptions
+import ai.alal.desktop.chat.Excerpt
+import ai.alal.desktop.chat.KnowledgeSource
 import ai.alal.desktop.data.AlalDatabase
 import ai.alal.desktop.data.AppSettings
 import ai.alal.app.data.ModelConfig
@@ -67,11 +69,12 @@ class ChatControllerTest {
     private var db = AlalDatabase.open(dbFile, key)
     private var settings = AppSettings()
     private var catalogue = emptyList<ModelConfig>()
+    private var knowledge: KnowledgeSource? = null
 
     // Unconfined: everything a call starts has finished when the call returns.
     private fun controller(engine: FakeEngine, clock: () -> Long = System::nanoTime) = ChatController(
         engine, db.messages, CoroutineScope(Dispatchers.Unconfined), io = Dispatchers.Unconfined,
-        settings = { settings }, catalogue = { catalogue }, nanoTime = clock,
+        settings = { settings }, catalogue = { catalogue }, knowledge = knowledge, nanoTime = clock,
     )
 
     private fun ready(engine: FakeEngine = FakeEngine(), clock: () -> Long = System::nanoTime) =
@@ -282,5 +285,165 @@ class ChatControllerTest {
         val chat = ready(engine) { now += 100_000_000L; now }
         chat.send("go")
         assertEquals(10.0, chat.state.value.messages.last().stats?.tokensPerSecond ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `a reply is kept when another conversation is opened while it is written`() {
+        val engine = FakeEngine()
+        val chat = ready(engine)
+        chat.send("first conversation")
+        val first = chat.state.value.currentId!!
+        chat.newChat()
+        chat.send("second conversation")
+        val second = chat.state.value.currentId!!
+
+        // Half-way through the reply in the first conversation, the person opens the second one.
+        chat.open(first)
+        engine.pieces = listOf("Half", " and the rest")
+        var seenElsewhere = false
+        engine.afterFirstPiece = {
+            chat.open(second)
+            seenElsewhere = chat.state.value.generatingElsewhere
+            assertTrue("the half-written reply is not shown in the other conversation", chat.state.value.messages.none { it.streaming })
+            assertFalse("nothing else can be sent while the model writes", chat.state.value.canSend)
+        }
+        chat.send("a question")
+
+        assertTrue(seenElsewhere)
+        val after = chat.state.value
+        assertEquals(second, after.currentId)
+        assertFalse(after.generating)
+        assertEquals(listOf("second conversation", "Hello there"), after.messages.map { it.text })
+        // The whole reply is in the database, in the conversation it belongs to.
+        assertEquals(
+            listOf("first conversation", "Hello there", "a question", "Half and the rest"),
+            db.messages.messages(first).map { it.text },
+        )
+        assertEquals(2, db.messages.messages(second).size)
+        chat.open(first)
+        assertEquals("Half and the rest", chat.state.value.messages.last().text)
+        assertFalse(chat.state.value.messages.last().streaming)
+    }
+
+    @Test
+    fun `a reply is kept when a new chat is started while it is written, and can be reopened half-way`() {
+        val engine = FakeEngine().apply { pieces = listOf("One", " two", " three") }
+        val chat = ready(engine)
+        var halfWay = emptyList<String>()
+        var id: String? = null
+        engine.afterFirstPiece = {
+            id = chat.state.value.currentId
+            chat.newChat()
+            assertTrue(chat.state.value.messages.isEmpty())
+            chat.open(id!!)
+            halfWay = chat.state.value.messages.map { it.text }
+            chat.newChat()
+        }
+        chat.send("count")
+
+        assertEquals("going back shows the reply as far as it is written", listOf("count", "One"), halfWay)
+        assertNull(chat.state.value.currentId)
+        assertTrue(chat.state.value.messages.isEmpty())
+        assertEquals(listOf("count", "One two three"), db.messages.messages(id!!).map { it.text })
+        assertTrue("the model's memory is cleared for the new chat once the reply is done", engine.resets > 0)
+    }
+
+    @Test
+    fun `deleting the conversation being replied to gives the reply up`() {
+        val engine = FakeEngine().apply { pieces = listOf("One", " two") }
+        val chat = ready(engine)
+        var id: String? = null
+        engine.afterFirstPiece = { id = chat.state.value.currentId; chat.delete(id!!) }
+        chat.send("count")
+        assertFalse(chat.state.value.generating)
+        assertTrue(db.messages.messages(id!!).isEmpty())
+        assertTrue(db.messages.sessions().isEmpty())
+    }
+
+    @Test
+    fun `chat answers from documents and shows their names under the reply`() {
+        val asked = mutableListOf<Pair<String, Int>>()
+        knowledge = KnowledgeSource { query, topK ->
+            asked += query to topK
+            listOf(Excerpt("garden.txt", "The heater is serviced in October."), Excerpt("garden.txt", "Vents open at noon."), Excerpt("boat.txt", "The chain is long."))
+        }
+        settings = AppSettings(systemPrompt = "Be brief.")
+        val engine = FakeEngine()
+        val chat = ready(engine)
+        chat.send("When is the heater serviced?")
+
+        assertEquals("When is the heater serviced?", asked.single().first)
+        val (role, system) = engine.seen.single().first()
+        assertEquals("system", role)
+        assertTrue(system.startsWith("Be brief."))
+        assertTrue(system.contains("Excerpts from the user's documents, labelled [document name]"))
+        assertTrue(system.contains("[garden.txt] The heater is serviced in October."))
+        assertTrue(system.contains("[boat.txt] The chain is long."))
+        assertEquals(listOf("garden.txt", "boat.txt"), chat.state.value.messages.last().sources)
+
+        // The names come back with the conversation after a restart.
+        val id = chat.state.value.currentId!!
+        chat.newChat()
+        chat.open(id)
+        assertEquals(listOf("garden.txt", "boat.txt"), chat.state.value.messages.last().sources)
+        assertTrue(chat.state.value.messages.first().sources.isEmpty())
+    }
+
+    @Test
+    fun `documents can be turned off for one conversation`() {
+        var searches = 0
+        knowledge = KnowledgeSource { _, _ -> searches++; listOf(Excerpt("a.txt", "text")) }
+        val engine = FakeEngine()
+        val chat = ready(engine)
+        assertTrue(chat.state.value.useDocuments)
+        chat.setUseDocuments(false)
+        chat.send("hello")
+        assertEquals(0, searches)
+        assertEquals(listOf("user" to "hello"), engine.seen.single())
+        assertTrue(chat.state.value.messages.last().sources.isEmpty())
+
+        // The choice belongs to that conversation: a new one answers from documents again.
+        val quiet = chat.state.value.currentId!!
+        chat.newChat()
+        assertTrue(chat.state.value.useDocuments)
+        chat.send("hello again")
+        assertEquals(1, searches)
+        chat.open(quiet)
+        assertFalse(chat.state.value.useDocuments)
+    }
+
+    @Test
+    fun `other work for the model makes chat wait and can be stopped`() {
+        val engine = FakeEngine()
+        val chat = ready(engine)
+        var during: String? = null
+        assertTrue(chat.runTask("Summarizing") { _, model ->
+            during = chat.state.value.task
+            assertFalse(chat.state.value.canSend)
+            assertEquals("tiny", model.name)
+        })
+        assertEquals("Summarizing", during)
+        assertNull(chat.state.value.task)
+        assertTrue(chat.state.value.canSend)
+
+        assertTrue(chat.runTask("Summarizing") { _, _ -> throw IllegalStateException("The model wrote nothing.") })
+        assertEquals("The model wrote nothing.", chat.state.value.error)
+
+        val idle = controller(FakeEngine())
+        assertFalse("no model, no task", idle.runTask("Summarizing") { _, _ -> })
+    }
+
+    @Test
+    fun `a reply that never ends its reasoning is shown as the answer`() {
+        val engine = FakeEngine().apply {
+            markers = ThinkingMarkers(supported = true, start = "", ends = listOf(close))
+            pieces = listOf("The code", " is 7421.")
+        }
+        val chat = ready(engine)
+        chat.send("What is the code?")
+        val reply = chat.state.value.messages.last()
+        assertEquals("The code is 7421.", reply.text)
+        assertNull(reply.thought)
+        assertEquals("The code is 7421.", db.messages.messages(chat.state.value.currentId!!).last().text)
     }
 }

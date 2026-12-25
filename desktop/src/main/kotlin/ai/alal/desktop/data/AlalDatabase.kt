@@ -14,11 +14,15 @@ class WrongKeyException : Exception("The database could not be opened with this 
  *
  * `chat_sessions` and `messages` have the tables and columns Room creates for the Android
  * app's ChatSessionEntity and MessageEntity, so data can later move between the two.
- * `settings` is the desktop's own (Android keeps settings in encrypted preferences).
+ * `documents`, `chunks`, `digests` and `summary_links` likewise mirror Room's tables for the
+ * Android entities of the same names. `settings`, `chat_options` and `message_sources` are the
+ * desktop's own (Android keeps settings in encrypted preferences).
  */
 class AlalDatabase private constructor(private val connection: Connection, val file: File) : AutoCloseable {
     val messages = DesktopMessageDao(connection)
     val settings = SettingsDao(connection)
+    val knowledge = DesktopKnowledgeDao(connection)
+    val summaries = DesktopSummaryStore(connection)
 
     override fun close() {
         synchronized(connection) { runCatching { connection.close() } }
@@ -26,7 +30,7 @@ class AlalDatabase private constructor(private val connection: Connection, val f
 
     companion object {
         const val KEY_BYTES = 32
-        private const val SCHEMA_VERSION = 1
+        private const val SCHEMA_VERSION = 2
 
         private val SCHEMA = listOf(
             "CREATE TABLE IF NOT EXISTS `chat_sessions` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, " +
@@ -37,6 +41,27 @@ class AlalDatabase private constructor(private val connection: Connection, val f
                 "PRIMARY KEY(`id`))",
             "CREATE INDEX IF NOT EXISTS `index_messages_sessionId` ON `messages` (`sessionId`)",
             "CREATE TABLE IF NOT EXISTS `settings` (`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`))",
+            "CREATE TABLE IF NOT EXISTS `documents` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, " +
+                "`contentUri` TEXT NOT NULL, `sessionId` TEXT, `addedAt` INTEGER NOT NULL)",
+            "CREATE INDEX IF NOT EXISTS `index_documents_sessionId` ON `documents` (`sessionId`)",
+            "CREATE TABLE IF NOT EXISTS `chunks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `docId` INTEGER NOT NULL, " +
+                "`ordinal` INTEGER NOT NULL, `text` TEXT NOT NULL, " +
+                "FOREIGN KEY(`docId`) REFERENCES `documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+            "CREATE INDEX IF NOT EXISTS `index_chunks_docId` ON `chunks` (`docId`)",
+            "CREATE TABLE IF NOT EXISTS `digests` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "`periodStart` INTEGER NOT NULL, `periodEnd` INTEGER NOT NULL, `itemCount` INTEGER NOT NULL, `summary` TEXT NOT NULL, " +
+                "`title` TEXT, `updatedAt` INTEGER NOT NULL DEFAULT 0, `pinned` INTEGER NOT NULL DEFAULT 0, `sourceRef` TEXT, `prompt` TEXT)",
+            "CREATE INDEX IF NOT EXISTS `index_digests_createdAt` ON `digests` (`createdAt`)",
+            "CREATE TABLE IF NOT EXISTS `summary_links` (`childId` INTEGER NOT NULL, `parentId` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`childId`, `parentId`), " +
+                "FOREIGN KEY(`childId`) REFERENCES `digests`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, " +
+                "FOREIGN KEY(`parentId`) REFERENCES `digests`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+            "CREATE INDEX IF NOT EXISTS `index_summary_links_parentId` ON `summary_links` (`parentId`)",
+            // Whether a conversation answers from the document library.
+            "CREATE TABLE IF NOT EXISTS `chat_options` (`sessionId` TEXT NOT NULL, `useDocuments` INTEGER NOT NULL, PRIMARY KEY(`sessionId`))",
+            // The documents a reply was written from, shown under it.
+            "CREATE TABLE IF NOT EXISTS `message_sources` (`messageId` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, " +
+                "`title` TEXT NOT NULL, PRIMARY KEY(`messageId`, `ordinal`))",
         )
 
         /**
@@ -64,6 +89,8 @@ class AlalDatabase private constructor(private val connection: Connection, val f
                     // Sorting and temporary tables stay in memory, never in a plaintext temp file.
                     s.execute("PRAGMA temp_store = MEMORY")
                     s.execute("PRAGMA secure_delete = ON")
+                    // Deleting a document deletes its chunks, as on Android.
+                    s.execute("PRAGMA foreign_keys = ON")
                     SCHEMA.forEach(s::execute)
                     s.execute("PRAGMA user_version = $SCHEMA_VERSION")
                 }

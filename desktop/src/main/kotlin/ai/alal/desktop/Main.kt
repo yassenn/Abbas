@@ -26,6 +26,8 @@ fun main(args: Array<String>) {
     when (args.firstOrNull()) {
         "--self-test" -> exitProcess(SelfTest.run(args.getOrNull(1)))
         "--self-test-store" -> exitProcess(SelfTest.store(args.getOrNull(1)))
+        "--self-test-docs" -> exitProcess(SelfTest.documents(args.getOrNull(1)))
+        "--screen-check" -> exitProcess(ScreenCheck.run(args.getOrNull(1)))
     }
 
     val model = AppModel(

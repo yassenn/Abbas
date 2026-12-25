@@ -47,8 +47,35 @@ class DesktopMessageDao internal constructor(private val connection: Connection)
         setObject(10, message.cloudModel, Types.VARCHAR)
     }
 
-    override suspend fun deleteMessagesForSession(sessionId: String) =
+    override suspend fun deleteMessagesForSession(sessionId: String) {
+        write("DELETE FROM message_sources WHERE messageId IN (SELECT id FROM messages WHERE sessionId = ?)") { setString(1, sessionId) }
         write("DELETE FROM messages WHERE sessionId = ?") { setString(1, sessionId) }
+    }
+
+    /** The names of the documents each reply of a conversation was written from, by message id. */
+    fun sources(sessionId: String): Map<String, List<String>> = query(
+        "SELECT s.messageId, s.title FROM message_sources s JOIN messages m ON m.id = s.messageId " +
+            "WHERE m.sessionId = ? ORDER BY s.messageId, s.ordinal",
+        { setString(1, sessionId) },
+    ) { it.getString(1) to it.getString(2) }.groupBy({ it.first }, { it.second })
+
+    fun setSources(messageId: String, titles: List<String>) {
+        write("DELETE FROM message_sources WHERE messageId = ?") { setString(1, messageId) }
+        titles.forEachIndexed { i, title ->
+            write("INSERT INTO message_sources (messageId, ordinal, title) VALUES (?, ?, ?)") {
+                setString(1, messageId); setInt(2, i); setString(3, title)
+            }
+        }
+    }
+
+    /** Whether a conversation answers from the document library. On, until it is turned off. */
+    fun usesDocuments(sessionId: String): Boolean =
+        query("SELECT useDocuments FROM chat_options WHERE sessionId = ?", { setString(1, sessionId) }) { it.getInt(1) != 0 }
+            .firstOrNull() ?: true
+
+    fun setUsesDocuments(sessionId: String, on: Boolean) = write(
+        "INSERT OR REPLACE INTO chat_options (sessionId, useDocuments) VALUES (?, ?)"
+    ) { setString(1, sessionId); setInt(2, if (on) 1 else 0) }
 
     override suspend fun deleteMessage(messageId: String) =
         write("DELETE FROM messages WHERE id = ?") { setString(1, messageId) }
@@ -62,8 +89,10 @@ class DesktopMessageDao internal constructor(private val connection: Connection)
         setLong(4, session.timestamp)
     }
 
-    override suspend fun deleteSession(sessionId: String) =
+    override suspend fun deleteSession(sessionId: String) {
+        write("DELETE FROM chat_options WHERE sessionId = ?") { setString(1, sessionId) }
         write("DELETE FROM chat_sessions WHERE id = ?") { setString(1, sessionId) }
+    }
 
     override suspend fun updateSession(sessionId: String, title: String, lastMessage: String, timestamp: Long) = write(
         "UPDATE chat_sessions SET title = ?, lastMessage = ?, timestamp = ? WHERE id = ?"
