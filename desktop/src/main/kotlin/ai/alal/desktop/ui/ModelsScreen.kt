@@ -34,6 +34,9 @@ import ai.alal.app.ui.theme.hairline
 import ai.alal.app.ui.theme.success
 import ai.alal.app.ui.theme.warning
 import ai.alal.desktop.chat.ModelState
+import ai.alal.desktop.images.ImageModels
+import ai.alal.desktop.images.ImagesState
+import ai.alal.desktop.images.MemoryPolicy
 import ai.alal.desktop.models.Memory
 import java.io.File
 
@@ -45,6 +48,9 @@ fun ModelsScreen(
     defaultModelPath: String,
     onImport: () -> Unit,
     onMakeDefault: (String) -> Unit,
+    images: ImagesState,
+    onImportImage: () -> Unit,
+    onRemoveImage: () -> Unit,
 ) {
     val totalRam = remember { Memory.totalBytes() }
     Column(
@@ -102,6 +108,55 @@ fun ModelsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        SettingsGroup("Image model") {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.m), modifier = Modifier.padding(Space.l)) {
+                val image = images.model
+                when {
+                    images.unavailable != null -> Text(images.unavailable, style = MaterialTheme.typography.bodyLarge)
+                    images.checking -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(Space.m))
+                        Text("Checking the file", style = MaterialTheme.typography.bodyLarge)
+                    }
+                    image == null -> Text("No image model is set up.", style = MaterialTheme.typography.bodyLarge)
+                    else -> SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                            Text(image.name, style = MaterialTheme.typography.titleMedium)
+                            Fact("File", image.path)
+                            Fact("Size", formatSize(image.sizeBytes))
+                            Fact("Runs on", "CPU. It is loaded when you generate an image, not before.")
+                            Fact(
+                                "Checked",
+                                if (image.checked) "Checksum matches ${ImageModels.BUILTIN_NAME}, the image model Alal knows"
+                                else "Not a model Alal has a checksum for, so its checksum was not checked",
+                            )
+                        }
+                    }
+                }
+                if (images.unavailable == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = onImportImage, enabled = !images.running && !images.checking) {
+                            Icon(AlalIcons.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(Space.s))
+                            Text("Import image model file")
+                        }
+                        if (image != null) OutlinedButton(onClick = onRemoveImage, enabled = !images.running) { Text("Stop using this model") }
+                    }
+                    images.notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                    val need = MemoryPolicy.imageNeed(ImageModels.BUILTIN_BYTES)
+                    Text(
+                        "Alal knows one image model by checksum: ${ImageModels.BUILTIN_NAME} (${ImageModels.BUILTIN_FILE}, ${formatSize(ImageModels.BUILTIN_BYTES)}). " +
+                            "It needs about ${formatSize(need)} of memory" +
+                            (if (totalRam > 0) (if (need + 2_000_000_000L <= totalRam) ", which fits this computer. " else ", which is too much for this computer (${formatSize(totalRam)}). ") else ". ") +
+                            "Other Stable Diffusion files (.gguf, .safetensors, .ckpt) can be imported too. " +
+                            "The chat model makes room for the image model when memory is short, and comes back when you leave Images.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 

@@ -119,6 +119,45 @@ object SelfTest {
     }
 
     /**
+     * `Alal --self-test-images [image model file]`: loads the chat engine and the image engine
+     * in the same process, and makes sure the image engine answers. With a model file it
+     * also draws one small image from a fixed test prompt, in memory, and reports the time.
+     */
+    fun images(modelPath: String?): Int = try {
+        val folder = NativeLibs.loadLlama()
+        ai.alal.llama.LlamaJni.init(folder.absolutePath)
+        println("self-test: chat engine loaded")
+        val engine = ai.alal.desktop.images.SdImageEngine()
+        engine.unavailable()?.let { error(it) }
+        // Calls into the image engine's own code: with a model file that is not there it must
+        // refuse to draw, not crash. (This engine opens the file when it first draws.)
+        val handle = ai.alal.imagegen.SdJni.create(File(folder, "no-such-model.gguf").path, 2, false)
+        val drawn = ai.alal.imagegen.SdJni.generate(handle, "test", "", 256, 256, 1, 1f, 1, null)
+        ai.alal.imagegen.SdJni.free(handle)
+        check(drawn == null) { "the image engine drew from a model file that does not exist" }
+        println("self-test: image engine loaded in the same process and refused a missing model file")
+        if (modelPath == null) {
+            println("self-test: no image model given, no image was drawn")
+        } else {
+            val file = File(modelPath)
+            val preset = ai.alal.desktop.images.ImageModels.preset(file)
+            val request = ai.alal.app.mcp.ImageRequest(
+                prompt = "a red apple on a wooden table", width = 256, height = 256, steps = minOf(preset.steps, 4), guidance = preset.guidance, seed = 7,
+            )
+            val started = System.nanoTime()
+            val image = engine.generate(file, request, keepLoaded = false) { }
+            val took = (System.nanoTime() - started) / 1e9
+            val png = ai.alal.desktop.images.Png.encode(image)
+            println("self-test: drew a ${image.width} x ${image.height} image in ${"%.1f".format(took)} s (${request.steps} steps, with loading the model), ${png.size} bytes as PNG, kept in memory only")
+        }
+        println("self-test: ok")
+        0
+    } catch (e: Throwable) {
+        println("self-test: FAILED, images: ${e.message ?: e.javaClass.simpleName}")
+        1
+    }
+
+    /**
      * `Alal --self-test-store write|read|forget`: checks that a conversation survives a
      * restart. `write` saves a fixed test conversation in the encrypted store, `read` (a
      * new process) finds it and removes it, `forget` removes the store's key from the

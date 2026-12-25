@@ -173,6 +173,20 @@ class ChatController(
         }
     }
 
+    /**
+     * Frees the loaded model's memory for other heavy work (making images). Returns the
+     * model's path, to load it again with [loadModel], or null when no model was loaded.
+     * @throws IllegalStateException while a reply or a task is running
+     */
+    suspend fun unloadForOtherWork(): String? {
+        val now = _state.value
+        val ready = now.model as? ModelState.Ready ?: return null
+        if (now.busy) throw IllegalStateException("The chat model is busy.")
+        _state.update { it.copy(model = ModelState.None) }
+        engine.unload()
+        return ready.model.path
+    }
+
     fun send(input: String) {
         val text = input.trim()
         val before = _state.value

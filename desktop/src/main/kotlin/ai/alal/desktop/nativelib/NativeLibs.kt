@@ -23,6 +23,30 @@ object NativeLibs {
     }
 
     private var llamaLoaded = false
+    private var sdLoaded: Boolean? = null
+
+    /**
+     * Loads the image engine from inside the app. The Android JNI class (SdJni) looks for its
+     * library on the system's library path, where the app's is not: so it is loaded here by
+     * its full path, and SdJni is told that it is there. False when it is missing or does
+     * not load on this computer.
+     */
+    @Synchronized
+    fun loadSd(): Boolean {
+        sdLoaded?.let { return it }
+        val lib = dir?.resolve(System.mapLibraryName("alal-sd"))
+        val ok = lib != null && lib.isFile && try {
+            System.load(lib.absolutePath)
+            val known = ai.alal.imagegen.SdJni::class.java.getDeclaredField("loaded")
+            known.isAccessible = true
+            known.set(ai.alal.imagegen.SdJni, java.lang.Boolean.TRUE)
+            ai.alal.imagegen.SdJni.available()
+        } catch (e: Throwable) {
+            false
+        }
+        sdLoaded = ok
+        return ok
+    }
 
     /**
      * Tells the shared RustCore class where the bundled Rust library is. Call once at start,

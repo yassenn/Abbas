@@ -23,6 +23,7 @@ class AlalDatabase private constructor(private val connection: Connection, val f
     val settings = SettingsDao(connection)
     val knowledge = DesktopKnowledgeDao(connection)
     val summaries = DesktopSummaryStore(connection)
+    val images = DesktopImageDao(connection)
 
     override fun close() {
         synchronized(connection) { runCatching { connection.close() } }
@@ -30,7 +31,7 @@ class AlalDatabase private constructor(private val connection: Connection, val f
 
     companion object {
         const val KEY_BYTES = 32
-        private const val SCHEMA_VERSION = 2
+        private const val SCHEMA_VERSION = 3
 
         private val SCHEMA = listOf(
             "CREATE TABLE IF NOT EXISTS `chat_sessions` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, " +
@@ -57,6 +58,11 @@ class AlalDatabase private constructor(private val connection: Connection, val f
                 "FOREIGN KEY(`childId`) REFERENCES `digests`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, " +
                 "FOREIGN KEY(`parentId`) REFERENCES `digests`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
             "CREATE INDEX IF NOT EXISTS `index_summary_links_parentId` ON `summary_links` (`parentId`)",
+            // Generated images, with what they were made from. The picture is the PNG file's bytes.
+            "CREATE TABLE IF NOT EXISTS `images` (`id` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `prompt` TEXT NOT NULL, " +
+                "`negative` TEXT NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `steps` INTEGER NOT NULL, " +
+                "`guidance` REAL NOT NULL, `seed` INTEGER NOT NULL, `model` TEXT NOT NULL, `seconds` REAL NOT NULL, " +
+                "`png` BLOB NOT NULL, PRIMARY KEY(`id`))",
             // Whether a conversation answers from the document library.
             "CREATE TABLE IF NOT EXISTS `chat_options` (`sessionId` TEXT NOT NULL, `useDocuments` INTEGER NOT NULL, PRIMARY KEY(`sessionId`))",
             // The documents a reply was written from, shown under it.

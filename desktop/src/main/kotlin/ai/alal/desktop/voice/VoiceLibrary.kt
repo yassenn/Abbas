@@ -124,6 +124,20 @@ class VoiceLibrary(
                 verified = true
             }
 
+            // Files the list gives a checksum for one by one (a pack's extra files) are checked in a
+            // folder too. A pack's main files are listed only as the whole archive's checksum, so a
+            // folder of them cannot be checked: import the archive to have it checked.
+            if (listedVoice != null) {
+                for (extra in listedVoice.extraFiles) {
+                    val file = File(content, extra.fileName)
+                    if (file.isFile && extra.sha256.isNotBlank() && !Sha256Verify.matches(file, extra.sha256)) {
+                        throw PackImportException(
+                            "“${extra.fileName}” is not the file in Alal's list for ${listedVoice.displayName}. Get the pack again."
+                        )
+                    }
+                }
+            }
+
             val isRecognition = SttPackFiles.discover(content) != null
             val engine = listedVoice?.engine ?: guessEngine(content)
             if (!isRecognition) {

@@ -563,27 +563,33 @@ private fun Composer(generating: Boolean, canStop: Boolean, onSend: (String) -> 
         if (voice.voice.canListen && !voice.talk.active) {
             // Push to talk: one click starts listening, the next puts what was said in the box.
             val listening = voice.dictation.listening
-            FilledTonalIconButton(
-                onClick = {
-                    if (listening) voice.center.dictation.stop()
-                    else voice.center.dictation.start { said -> draft = SpeechText.joinDictation(draft, said) }
-                },
-                modifier = Modifier.size(Space.touch),
-            ) {
-                Icon(
-                    if (listening) AlalIcons.Stop else AlalIcons.Voice,
-                    contentDescription = if (listening) "Stop listening" else "Speak a message",
-                )
+            Tip(if (listening) "Stop listening" else "Speak a message") {
+                FilledTonalIconButton(
+                    onClick = {
+                        if (listening) voice.center.dictation.stop()
+                        else voice.center.dictation.start { said -> draft = SpeechText.joinDictation(draft, said) }
+                    },
+                    modifier = Modifier.size(Space.touch),
+                ) {
+                    Icon(
+                        if (listening) AlalIcons.Stop else AlalIcons.Voice,
+                        contentDescription = if (listening) "Stop listening" else "Speak a message",
+                    )
+                }
             }
             Spacer(Modifier.width(Space.m))
         }
         if (canStop) {
-            FilledIconButton(onClick = onStop, modifier = Modifier.size(Space.touch)) {
-                Icon(AlalIcons.Stop, contentDescription = "Stop")
+            Tip("Stop writing") {
+                FilledIconButton(onClick = onStop, modifier = Modifier.size(Space.touch)) {
+                    Icon(AlalIcons.Stop, contentDescription = "Stop writing")
+                }
             }
         } else {
-            FilledIconButton(onClick = ::send, enabled = draft.isNotBlank() && !generating, modifier = Modifier.size(Space.touch)) {
-                Icon(AlalIcons.Send, contentDescription = "Send")
+            Tip("Send message") {
+                FilledIconButton(onClick = ::send, enabled = draft.isNotBlank() && !generating, modifier = Modifier.size(Space.touch)) {
+                    Icon(AlalIcons.Send, contentDescription = "Send message")
+                }
             }
         }
     }

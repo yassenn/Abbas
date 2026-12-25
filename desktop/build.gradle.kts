@@ -25,6 +25,9 @@ kotlin {
         // The JNI class of the llama.cpp engine, also compiled from where it lives.
         kotlin.srcDir(rootDir.resolve("../llama/src/main/java"))
         kotlin.include("ai/alal/llama/LlamaJni.kt")
+        // The JNI class of the image engine, the same way.
+        kotlin.srcDir(rootDir.resolve("../imagegen/src/main/java"))
+        kotlin.include("ai/alal/imagegen/SdJni.kt")
         // The desktop stand-in for Android's generated BuildConfig.
         kotlin.include("ai/alal/app/BuildConfig.kt")
         // The desktop stand-in for the Android app's phone-data summarizer.
@@ -196,6 +199,22 @@ val cmakeBuild by tasks.registering(Exec::class) {
     commandLine("cmake", "--build", nativeDir.get().dir("llama").asFile.path, "--target", "alal-llama", "-j", nativeJobs.get())
 }
 
+// The image engine: the vendored stable-diffusion.cpp with the Android app's JNI wrapper
+// (native/sd/CMakeLists.txt), one self-contained library next to the chat engine's.
+val sdConfigure by tasks.registering(Exec::class) {
+    inputs.file("native/sd/CMakeLists.txt")
+    outputs.file(nativeDir.map { it.file("sd/CMakeCache.txt") })
+    commandLine(
+        "cmake", "-S", "native/sd", "-B", nativeDir.get().dir("sd").asFile.path,
+        "-DCMAKE_BUILD_TYPE=Release", "-DJAVA_HOME=${System.getProperty("java.home")}",
+    )
+}
+
+val sdBuild by tasks.registering(Exec::class) {
+    dependsOn(sdConfigure)
+    commandLine("cmake", "--build", nativeDir.get().dir("sd").asFile.path, "--target", "alal-sd", "-j", nativeJobs.get())
+}
+
 val cargoBuild by tasks.registering(Exec::class) {
     commandLine(
         "cargo", "build", "--release", "--locked", "--jobs", nativeJobs.get(),
@@ -207,7 +226,7 @@ val cargoBuild by tasks.registering(Exec::class) {
 // Everything the app loads at run time, in the folder Compose packs for linux-x64.
 val appResources = layout.buildDirectory.dir("appResources")
 val nativeLibs by tasks.registering(Sync::class) {
-    dependsOn(cmakeBuild, cargoBuild, sherpaFetch)
+    dependsOn(cmakeBuild, sdBuild, cargoBuild, sherpaFetch)
     includeEmptyDirs = false
     // The speech engine's native code, out of its jar, so nothing is unpacked into a temp folder at run time.
     from({ zipTree(file("libs/$sherpaNativeJar")) }) {
@@ -218,6 +237,7 @@ val nativeLibs by tasks.registering(Sync::class) {
     from(rootDir.resolve("../app/src/main/assets/vad")) { include("silero_vad.onnx") }
     from(nativeDir.map { it.dir("llama/lib") }) { include("*.so") }
     from(nativeDir.map { it.dir("llama/bin") }) { include("*.so") }
+    from(nativeDir.map { it.dir("sd/lib") }) { include("libalal-sd.so") }
     from(nativeDir.map { it.dir("rust/release") }) { include("libalal_core.so") }
     into(appResources.map { it.dir("linux-x64") })
 }

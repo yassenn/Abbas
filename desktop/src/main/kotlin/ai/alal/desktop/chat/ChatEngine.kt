@@ -46,6 +46,9 @@ interface ChatEngine {
     /** Forgets the conversation the model has cached. */
     suspend fun reset()
 
+    /** Frees the loaded model's memory. Another [load] brings a model back. */
+    suspend fun unload() {}
+
     companion object {
         const val DEFAULT_MAX_TOKENS = 2048
         const val DEFAULT_TEMPERATURE = 0.7f

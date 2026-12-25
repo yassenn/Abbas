@@ -72,6 +72,7 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
     val chat by session.chat.state.collectAsState()
     val settings by session.settings.settings.collectAsState()
     val library by session.library.state.collectAsState()
+    val images by session.images.state.collectAsState()
     val pickModel = { pickModelFile(window)?.let { session.chat.loadModel(it) }; Unit }
     val current = model.destination
     // Files dropped anywhere on the window are added to the documents.
@@ -125,6 +126,9 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                 Destination.Models -> ModelsScreen(
                     chat.model, chat.busy, settings.defaultModelPath, pickModel,
                     onMakeDefault = { path -> session.settings.update { it.copy(defaultModelPath = path) } },
+                    images = images,
+                    onImportImage = { pickImageModelFile(window)?.let(session.images::setModel) },
+                    onRemoveImage = session.images::removeModel,
                 )
                 Destination.Documents -> DocumentsScreen(
                     library, session.library, session.documentsUi,
@@ -135,6 +139,11 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                     settings, session.keyPlace,
                     update = session.settings::update,
                     pickDefaultModel = { pickModelFile(window)?.let { path -> session.settings.update { it.copy(defaultModelPath = path) } } },
+                )
+                Destination.Images -> ImagesScreen(
+                    session.images, session.imagesUi,
+                    onOpenModels = { model.destination = Destination.Models },
+                    pickExport = { suggested -> pickExportFile(window, suggested) },
                 )
                 Destination.Voice -> VoiceScreen(
                     session.voice, session.voiceUi,

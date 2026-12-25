@@ -97,6 +97,14 @@ class LlamaChatEngine : ChatEngine {
 
     override fun thinkingMarkers(): ThinkingMarkers = markers
 
+    override suspend fun unload() = withContext(dispatcher) {
+        if (loaded) {
+            LlamaJni.unload()
+            loaded = false
+            markers = ThinkingMarkers.NONE
+        }
+    }
+
     override fun stop() {
         if (loaded) LlamaJni.stopGeneration()
     }

@@ -50,6 +50,12 @@ object Memory {
     fun totalBytes(meminfo: String): Long =
         Regex("""^MemTotal:\s+(\d+)\s*kB""", RegexOption.MULTILINE).find(meminfo)?.groupValues?.get(1)?.toLongOrNull()?.times(1024) ?: 0L
 
+    /** The memory that can be used right now without swapping, 0 when it is not known. */
+    fun availableBytes(meminfo: String): Long =
+        Regex("""^MemAvailable:\s+(\d+)\s*kB""", RegexOption.MULTILINE).find(meminfo)?.groupValues?.get(1)?.toLongOrNull()?.times(1024) ?: 0L
+
+    fun availableBytes(): Long = try { availableBytes(File("/proc/meminfo").readText()) } catch (_: Exception) { 0L }
+
     fun totalBytes(): Long = try { totalBytes(File("/proc/meminfo").readText()) } catch (_: Exception) { 0L }
 
     /** True, false, or null when this computer's memory is unknown. */

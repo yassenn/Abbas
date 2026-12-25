@@ -10,6 +10,7 @@ build:
 # --self-test-docs /path/model.gguf (answers a question from a test document), --self-test-store write|read|forget.
 # --self-test-voice checks the bundled speech engine (sherpa-onnx, pinned and checksummed in desktop/build.gradle.kts)
 # and says which sound devices the app can see.
+# --self-test-images [model file] loads the chat and image engines in one process, and draws a small image when given a model.
 desktop-build:
 	NEED_TOOLS="cmake cargo cc c++" NATIVE_DIR=build/appResources/linux-x64 ./scripts/build-desktop.sh desktop
 

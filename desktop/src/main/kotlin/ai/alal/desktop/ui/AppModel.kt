@@ -13,6 +13,11 @@ import ai.alal.desktop.data.Vault
 import ai.alal.desktop.docs.DocumentSearch
 import ai.alal.desktop.docs.Library
 import ai.alal.desktop.docs.Summaries
+import ai.alal.desktop.chat.ModelState
+import ai.alal.desktop.images.ChatSlot
+import ai.alal.desktop.images.ImageController
+import ai.alal.desktop.images.ImageEngine
+import ai.alal.desktop.images.SdImageEngine
 import ai.alal.desktop.models.ModelCheckCache
 import ai.alal.desktop.voice.VoiceCenter
 import ai.alal.desktop.voice.VoiceLibrary
@@ -30,7 +35,9 @@ class Session(
     val library: Library,
     val keyPlace: KeyPlace,
     val voice: VoiceCenter,
+    val images: ImageController,
 ) {
+    val imagesUi = ImagesUi()
     val voiceUi = VoiceUi()
     val chatUi = ChatUi()
     val documentsUi = DocumentsUi()
@@ -44,6 +51,8 @@ class AppModel(
     private val startModel: String? = null,
     /** Speech synthesis, recognition and the sound devices. Tests and the screen check pass stand-ins. */
     private val voiceParts: VoiceParts = VoiceParts.real(),
+    /** Draws images. Tests and the screen check pass a stand-in. */
+    private val imageEngine: ImageEngine = SdImageEngine(),
 ) {
     /** Null while the store is being opened. */
     var lock by mutableStateOf<LockState?>(null)
@@ -89,7 +98,15 @@ class AppModel(
         )
         val summaries = Summaries(state.database.summaries, state.database.knowledge, state.database.messages)
         val voice = VoiceCenter(VoiceLibrary(vault.dir), state.database.settings, chat, scope, voiceParts)
-        session = Session(settings, chat, Library(state.database.knowledge, summaries, chat, scope), state.keyKeptIn, voice)
+        // The chat model as image generation sees it: it leaves memory when both do not fit.
+        val chatSlot = object : ChatSlot {
+            override val loadedBytes get() = (chat.state.value.model as? ModelState.Ready)?.model?.sizeBytes ?: 0L
+            override val busy get() = chat.state.value.let { it.busy || it.model is ModelState.Loading }
+            override suspend fun unload() = chat.unloadForOtherWork()
+            override fun reload(token: String) = chat.loadModel(token)
+        }
+        val images = ImageController(imageEngine, state.database.images, state.database.settings, chatSlot, scope, checker = checks::check)
+        session = Session(settings, chat, Library(state.database.knowledge, summaries, chat, scope), state.keyKeptIn, voice, images)
         val explicit = startModel
         val default = settings.settings.value.defaultModelPath
         when {

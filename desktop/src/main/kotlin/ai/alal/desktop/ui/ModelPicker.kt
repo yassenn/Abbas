@@ -17,6 +17,24 @@ fun pickModelFile(parent: Frame?): String? {
     return File(dialog.directory, name).absolutePath
 }
 
+/** Asks for an image model file. Null when the dialog is cancelled. */
+fun pickImageModelFile(parent: Frame?): File? {
+    val dialog = FileDialog(parent, "Choose an image model file", FileDialog.LOAD)
+    dialog.setFilenameFilter { _, name -> name.substringAfterLast('.', "").lowercase() in ai.alal.app.mcp.ImageLimits.MODEL_EXTENSIONS }
+    dialog.isVisible = true
+    val name = dialog.file ?: return null
+    return File(dialog.directory, name)
+}
+
+/** Asks where to write an exported image. Null when the dialog is cancelled. */
+fun pickExportFile(parent: Frame?, suggested: String): File? {
+    val dialog = FileDialog(parent, "Export image", FileDialog.SAVE)
+    dialog.file = suggested
+    dialog.isVisible = true
+    val name = dialog.file ?: return null
+    return File(dialog.directory, if (name.endsWith(".png", ignoreCase = true)) name else "$name.png")
+}
+
 /** Asks for a voice or speech recognition pack archive. Null when the dialog is cancelled. */
 fun pickPackArchive(parent: Frame?): File? {
     val dialog = FileDialog(parent, "Import a pack archive", FileDialog.LOAD)

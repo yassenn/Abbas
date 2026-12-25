@@ -126,12 +126,19 @@ class VoiceCenter(
         _state.update { it.copy(settings = after) }
         scope.launch {
             withContext(io) {
-                store.put(KEY_PACK, after.packId.orEmpty())
-                store.put(KEY_SPEAKER, after.speakerId.toString())
-                store.put(KEY_SPEED, after.speed.toString())
+                // One save at a time, each writing what is chosen at that moment: two quick changes
+                // can then never be saved in the wrong order.
+                synchronized(saving) {
+                    val latest = _state.value.settings
+                    store.put(KEY_PACK, latest.packId.orEmpty())
+                    store.put(KEY_SPEAKER, latest.speakerId.toString())
+                    store.put(KEY_SPEED, latest.speed.toString())
+                }
             }
         }
     }
+
+    private val saving = Any()
 
     private fun readSettings(): VoiceSettings {
         val saved = store.all()

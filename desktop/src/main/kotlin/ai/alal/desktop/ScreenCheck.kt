@@ -1,5 +1,10 @@
 package ai.alal.desktop
 
+import ai.alal.app.mcp.ImageRequest
+import ai.alal.desktop.images.ImageEngine
+import ai.alal.desktop.images.ImageProgress
+import ai.alal.imagegen.SdImage
+
 import ai.alal.app.voice.neural.VoicePack
 import ai.alal.app.voice.stt.TurnRecognizer
 import ai.alal.desktop.voice.Audio
@@ -130,6 +135,31 @@ object ScreenCheck {
         detector = { null },
     )
 
+    /** Stands in for the image engine: draws a coloured test pattern, step by step. */
+    private class DemoImageEngine : ImageEngine {
+        override fun unavailable(): String? = null
+        override fun generate(model: File, request: ImageRequest, keepLoaded: Boolean, onProgress: (ImageProgress) -> Unit): SdImage {
+            for (step in 1..request.steps) {
+                onProgress(ImageProgress("Drawing: step $step of ${request.steps}", step, request.steps))
+                Thread.sleep(15)
+            }
+            val w = request.width
+            val h = request.height
+            val rgb = ByteArray(w * h * 3)
+            val shift = (request.seed % 200).toInt()
+            for (y in 0 until h) for (x in 0 until w) {
+                val i = (y * w + x) * 3
+                val inside = (x - w / 2) * (x - w / 2) + (y - h / 2) * (y - h / 2) < (w / 3) * (w / 3)
+                rgb[i] = (if (inside) 200 else 40 + x * 120 / w).toByte()
+                rgb[i + 1] = (if (inside) 60 + shift / 2 else 60 + y * 120 / h).toByte()
+                rgb[i + 2] = (if (inside) 70 else 120 + shift / 2).toByte()
+            }
+            return SdImage(w, h, rgb)
+        }
+        override fun cancel() = Unit
+        override fun release() = Unit
+    }
+
     fun run(outPath: String?): Int {
         val out = File(outPath ?: "screens").absoluteFile
         val scratch = Files.createTempDirectory("alal-screen-check").toFile()
@@ -179,7 +209,7 @@ object ScreenCheck {
 
         try {
             // 1. First start without a keyring: the screen that asks for a passphrase.
-            val locked = AppModel(Vault(File(scratch, "locked"), MemoryKeyring(false)), DemoEngine(), scope, voiceParts = demoVoice())
+            val locked = AppModel(Vault(File(scratch, "locked"), MemoryKeyring(false)), DemoEngine(), scope, voiceParts = demoVoice(), imageEngine = DemoImageEngine())
             locked.start()
             until("the lock screen") { locked.lock != null }
             check(locked.lock is LockState.NeedsPassphrase) { "the lock screen did not ask for a passphrase" }
@@ -187,7 +217,7 @@ object ScreenCheck {
             try { shoot(lockScene, "01-unlock") } finally { lockScene.close() }
 
             // 2. The app itself, unlocked, with test data.
-            val model = AppModel(Vault(File(scratch, "open"), MemoryKeyring(true)), DemoEngine(), scope, File(scratch, "stand-in.gguf").path, demoVoice())
+            val model = AppModel(Vault(File(scratch, "open"), MemoryKeyring(true)), DemoEngine(), scope, File(scratch, "stand-in.gguf").path, demoVoice(), DemoImageEngine())
             model.start()
             until("the store to open") { model.session != null }
             val session = model.session!!
@@ -209,6 +239,16 @@ object ScreenCheck {
             until("the test summary") { session.chat.state.value.task == null && session.library.state.value.summaries.isNotEmpty() }
             val summary = session.library.state.value.summaries.first()
             session.library.seenNewSummary()
+
+            // A made-up image model file (never loaded) and two test images from the stand-in engine.
+            session.images.setModel(File(scratch, "test-image-model-turbo.gguf").apply { writeText("test") })
+            until("the test image model") { session.images.state.value.model != null }
+            for ((seed, prompt) in listOf(11L to "A test pattern with a green centre", 150L to "A test pattern for Alal's screen check")) {
+                session.images.generate(prompt, "", 256, 4, seed)
+                until("a test image") { session.images.state.value.let { !it.running && it.gallery.any { g -> g.seed == seed } } }
+            }
+            check(session.images.state.value.notice == null) { "a test image could not be made" }
+            session.imagesUi.prompt = "A test pattern for Alal's screen check"
 
             // Two made-up packs: empty files with the names a pack has. They are never loaded.
             val testVoice = File(scratch, "Test voice (screen check)").apply {
@@ -253,6 +293,12 @@ object ScreenCheck {
 
                 model.destination = Destination.Settings
                 shoot(scene, "10-settings")
+
+                model.destination = Destination.Images
+                shoot(scene, "14-images")
+                session.imagesUi.deleting = session.images.state.value.shown
+                shoot(scene, "15-image-delete")
+                session.imagesUi.deleting = null
 
                 model.destination = Destination.Voice
                 shoot(scene, "11-voice")
