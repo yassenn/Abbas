@@ -85,6 +85,8 @@ fun AgentTaskScreen(
     onClose: () -> Unit,
     /** A run to show at once, e.g. from a scheduled task's notification. */
     openTaskId: Long? = null,
+    /** A pane to show at once, e.g. "memory" from a search result. */
+    openPane: String? = null,
     vm: AgentTaskViewModel = viewModel()
 ) {
     val state by vm.state.collectAsState()
@@ -92,7 +94,7 @@ fun AgentTaskScreen(
     var goal by rememberSaveable { mutableStateOf("") }
     var redirect by rememberSaveable { mutableStateOf("") }
     /** Which part of the dialog is showing: main, history, workspace, schedules, skills or memory. */
-    var pane by rememberSaveable { mutableStateOf("main") }
+    var pane by rememberSaveable { mutableStateOf(openPane ?: "main") }
     var menuOpen by remember { mutableStateOf(false) }
     var scheduleDraft by remember { mutableStateOf<AgentScheduleEntity?>(null) }
     val back: () -> Unit = { if (pane != "main") pane = "main" else onClose() }
@@ -137,6 +139,7 @@ fun AgentTaskScreen(
                             "workspace" -> "Workspace"
                             "schedules" -> "Schedules"
                             "skills" -> "Skills"
+                            "plugins" -> "Plugins"
                             "memory" -> "Memory"
                             "computer" -> "Computer use"
                             "image" -> "Image"
@@ -147,7 +150,7 @@ fun AgentTaskScreen(
                     if (pane == "main") {
                         IconButton(onClick = { pane = "history" }) { Icon(Icons.Filled.List, contentDescription = "Past tasks") }
                         Box {
-                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More: workspace, schedules, skills, memory, computer use, image") }
+                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More: workspace, schedules, skills, plugins, memory, computer use, image") }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(
                                     text = { Text("Workspace") }, onClick = { menuOpen = false; pane = "workspace" },
@@ -159,6 +162,10 @@ fun AgentTaskScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Skills") }, onClick = { menuOpen = false; pane = "skills" },
+                                    leadingIcon = { Icon(Icons.Filled.Extension, contentDescription = null) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Plugins") }, onClick = { menuOpen = false; pane = "plugins" },
                                     leadingIcon = { Icon(Icons.Filled.Extension, contentDescription = null) }
                                 )
                                 DropdownMenuItem(
@@ -199,6 +206,11 @@ fun AgentTaskScreen(
 
                 if (pane == "memory") {
                     MemoryPane(vm, Modifier.weight(1f))
+                    return@Column
+                }
+
+                if (pane == "plugins") {
+                    PluginsPane(Modifier.weight(1f))
                     return@Column
                 }
 

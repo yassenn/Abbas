@@ -9,6 +9,7 @@ enum class SettingsSystem(val title: String, val blurb: String) {
     SUMMARIES("Summaries", "Schedule, options and saved prompts"),
     PRIVACY("Privacy & network", "Tor, proxy and HTTPS-only"),
     CATALOGUE("Models & catalogue", "Signed model list updates"),
+    APPEARANCE("Appearance", "Theme and animated backdrop"),
     STORAGE("Storage", "Clear chats, data and voice packs"),
     ABOUT("About", "Version and licences")
 }
@@ -67,6 +68,8 @@ object SettingsRegistry {
         // Models & catalogue
         SettingEntry("catalogue.autoUpdate", SettingsSystem.CATALOGUE, "Keep model list updated", "Weekly signed catalogue check on Wi-Fi", listOf("auto update", "catalog", "refresh", "check now", "wifi")),
         // Storage
+        SettingEntry("appearance.theme", SettingsSystem.APPEARANCE, "Theme", "Alal, Sunny, Cloudy, Rainy, Snowy or automatic by weather", listOf("colour", "color", "weather", "sunny", "cloudy", "rainy", "snowy", "dark", "light", "look")),
+        SettingEntry("appearance.animation", SettingsSystem.APPEARANCE, "Animated backdrop", "Subtle moving weather behind the app", listOf("motion", "animation", "reduce motion", "background")),
         SettingEntry("storage.chats", SettingsSystem.STORAGE, "Clear all chats", "Delete every chat session and message", listOf("delete", "history", "wipe")),
         SettingEntry("storage.data", SettingsSystem.STORAGE, "Erase collected data", "Delete collected phone data", listOf("delete", "wipe", "privacy")),
         SettingEntry("storage.voicePacks", SettingsSystem.STORAGE, "Voice pack storage", "Disk used by downloaded voice packs", listOf("space", "delete", "disk")),

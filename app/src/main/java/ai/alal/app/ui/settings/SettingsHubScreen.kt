@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Memory
@@ -124,6 +125,7 @@ private fun SettingsSystem.icon(): ImageVector = when (this) {
     SettingsSystem.SUMMARIES -> Icons.Outlined.AutoAwesome
     SettingsSystem.PRIVACY -> Icons.Outlined.Lock
     SettingsSystem.CATALOGUE -> Icons.Outlined.CloudSync
+    SettingsSystem.APPEARANCE -> Icons.Outlined.Palette
     SettingsSystem.STORAGE -> Icons.Outlined.Storage
     SettingsSystem.ABOUT -> Icons.Outlined.Info
 }
@@ -202,6 +204,7 @@ private fun HubHome(
         VoicePacks.byId(voiceSettings.packId)?.takeIf { packManager.isInstalled(it) } ?: packManager.installed().firstOrNull()
     } else null
 
+    val themeChoice by ai.alal.app.ui.theme.AppearanceSettings.choice.collectAsState()
     fun status(system: SettingsSystem): String = when (system) {
         SettingsSystem.MODEL -> "${currentModel?.name ?: "No model"} · temp ${"%.1f".format(gen.temperature)}"
         SettingsSystem.CHAT -> if (prompt.isConfigured) "Custom prompt on" else "Default prompt"
@@ -212,6 +215,7 @@ private fun HubHome(
         SettingsSystem.SUMMARIES -> if (sources.background) "Background on" else "Manual only"
         SettingsSystem.PRIVACY -> "Tor / proxy · HTTPS-only"
         SettingsSystem.CATALOGUE -> if (ModelCatalog.isAutoUpdate(context)) "Auto-update on" else "Auto-update off"
+        SettingsSystem.APPEARANCE -> themeChoice.label
         SettingsSystem.STORAGE -> "Chats · data · voice packs"
         SettingsSystem.ABOUT -> APP_VERSION
     }
@@ -422,6 +426,7 @@ private fun SystemPageHost(
                 SettingsActionRow("Browse and download models", "Open the model hub to download or load a model", "Open", onClick = onOpenModels)
             }
         }
+        SettingsSystem.APPEARANCE -> AppearancePage(onBack)
         SettingsSystem.STORAGE -> StoragePage(personalViewModel, onBack, onClearChats)
         SettingsSystem.ABOUT -> SettingsSystemPage("About", onBack) {
             SettingsSection("App") { SettingsInfoRow("Version", APP_VERSION) }

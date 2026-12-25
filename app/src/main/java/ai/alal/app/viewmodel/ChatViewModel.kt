@@ -456,6 +456,14 @@ class ChatViewModel(
 
     init {
         llmEngineManager.uiAttached = true
+        // Slash commands of the enabled plugins, read once so typing one needs no database read.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val pluginDao = ai.alal.app.data.AppDatabase.getInstance(context).pluginDao()
+                ai.alal.app.plugins.PluginStore.ensureBuiltIns(pluginDao)
+                ai.alal.app.plugins.PluginStore.active(pluginDao)
+            }
+        }
         // Load custom models
         val customJson = prefs.getString(customModelsKey, "[]")
         // Array type, not an anonymous TypeToken: R8 strips the generic
@@ -902,8 +910,10 @@ class ChatViewModel(
         generateInternal(lastUserMessage.text, sessionId, context = if (cloud != null) "" else lastUserMessage.context ?: "", cloud = cloud)
     }
 
-    fun sendMessage(text: String) {
-        if (text.isBlank() || _uiState.value != ChatUiState.Ready) return
+    fun sendMessage(typed: String) {
+        if (typed.isBlank() || _uiState.value != ChatUiState.Ready) return
+        // "/name words" from an enabled plugin becomes that command's prompt.
+        val text = ai.alal.app.plugins.PluginStore.expandCommand(typed)
 
         val sessionId = ensureSession(if (text.length > 30) text.take(27) + "..." else text)
 

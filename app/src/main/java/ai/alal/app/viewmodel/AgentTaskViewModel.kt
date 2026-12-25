@@ -19,6 +19,7 @@ import ai.alal.app.agent.SkillStore
 import ai.alal.app.agent.spec
 import ai.alal.app.agent.toEntity
 import ai.alal.app.agent.toStep
+import ai.alal.app.plugins.PluginStore
 import ai.alal.app.data.AgentMemoryEntity
 import ai.alal.app.data.AgentScheduleEntity
 import ai.alal.app.data.AgentSkillEntity
@@ -107,6 +108,7 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
     private val db = AppDatabase.getInstance(app)
     private val dao = db.agentDao()
     private val workspace = WorkspaceStore.get(app)
+    private val pluginDao = AppDatabase.getInstance(app).pluginDao()
 
     /** Folders the agent may work in (Workspace screen). */
     val folders: StateFlow<List<WorkspaceFolder>> = workspace.folders
@@ -128,7 +130,10 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         // Runs left RUNNING by a killed process can never resume.
         viewModelScope.launch(Dispatchers.IO) { dao.markInterrupted(System.currentTimeMillis()) }
         viewModelScope.launch(Dispatchers.IO) { workspace.refresh() }
-        viewModelScope.launch(Dispatchers.IO) { SkillStore.ensureBuiltIns(dao) }
+        viewModelScope.launch(Dispatchers.IO) {
+            SkillStore.ensureBuiltIns(dao)
+            runCatching { PluginStore.ensureBuiltIns(pluginDao); PluginStore.active(pluginDao) }
+        }
     }
 
     // ── Summary ───────────────────────────────────────────────────
@@ -518,7 +523,7 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
     fun setMaxSteps(n: Int) = _state.update { it.copy(maxSteps = n.coerceIn(1, AgentConfig.HARD_STEP_CAP)) }
 
     fun start(goal: String) {
-        val text = goal.trim()
+        val text = PluginStore.expandCommand(goal.trim())
         if (text.isEmpty() || _state.value.running) return
         if (_image.value.running) {
             _state.update { it.copy(outcome = "An image is being generated. Try again when it finishes.") }
@@ -554,7 +559,11 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         ComputerUseSession.onStop = { stop() }
         try {
             val runtime = withContext(Dispatchers.IO) {
-                AgentRuntime(McpToolRegistry(AgentToolbox.tools(getApplication())), SkillStore.enabled(dao), subtasks = true)
+                val plugins = PluginStore.active(pluginDao)
+                AgentRuntime(
+                    McpToolRegistry(AgentToolbox.tools(getApplication())),
+                    PluginStore.withSkills(SkillStore.enabled(dao), plugins), subtasks = true, agents = plugins.agents
+                )
             }
             val background = withContext(Dispatchers.IO) { AgentToolbox.background(getApplication(), text) }
             val result = runtime.run(text, cfg.copy(background = background), Host(taskId))

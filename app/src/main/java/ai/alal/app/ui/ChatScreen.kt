@@ -216,6 +216,8 @@ fun ChatScreen(
     var showProjects by remember { mutableStateOf(false) }
     var projectToOpen by remember { mutableStateOf<Long?>(null) }
     var showLibrary by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var agentPaneToOpen by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(openAgentTask) {
         if (openAgentTask != null) {
             agentTaskToOpen = openAgentTask
@@ -224,11 +226,30 @@ fun ChatScreen(
         }
     }
     if (showAgentTasks) {
-        AgentTaskScreen(onClose = { showAgentTasks = false; agentTaskToOpen = null }, openTaskId = agentTaskToOpen)
+        AgentTaskScreen(
+            onClose = { showAgentTasks = false; agentTaskToOpen = null; agentPaneToOpen = null },
+            openTaskId = agentTaskToOpen, openPane = agentPaneToOpen
+        )
     }
 
     if (showLibrary) {
         LibraryScreen(onClose = { showLibrary = false })
+    }
+
+    if (showSearch) {
+        SearchScreen(
+            onClose = { showSearch = false },
+            onOpen = { r ->
+                showSearch = false
+                when (r.type) {
+                    ai.alal.app.search.SearchType.CHAT -> { viewModel.selectSession(r.ref); currentTab = AppTab.CHAT }
+                    ai.alal.app.search.SearchType.TASK -> { agentTaskToOpen = r.ref.toLongOrNull(); showAgentTasks = true }
+                    ai.alal.app.search.SearchType.MEMORY -> { agentPaneToOpen = "memory"; showAgentTasks = true }
+                    ai.alal.app.search.SearchType.LIBRARY -> showLibrary = true
+                    ai.alal.app.search.SearchType.PROJECT -> { projectToOpen = r.ref.toLongOrNull(); showProjects = true }
+                }
+            }
+        )
     }
 
     if (showProjects) {
@@ -494,6 +515,9 @@ fun ChatScreen(
                             }
                         },
                         actions = {
+                            IconButton(onClick = { showSearch = true }) {
+                                Icon(Icons.Outlined.Search, contentDescription = "Search this phone")
+                            }
                             if (uiState is ChatUiState.Ready) {
                                 IconButton(onClick = { showConversation = true }) {
                                     Icon(Icons.Outlined.GraphicEq, contentDescription = "Start voice conversation")

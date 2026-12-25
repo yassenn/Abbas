@@ -207,7 +207,14 @@ object AgentScheduleRunner {
         var answer: String? = null
         try {
             val skills = withContext(Dispatchers.IO) { SkillStore.ensureBuiltIns(dao); SkillStore.enabled(dao) }
-            val result = AgentRuntime(McpToolRegistry(tools), skills, subtasks = true).run(schedule.goal, cfg, host)
+            val plugins = withContext(Dispatchers.IO) {
+                val pluginDao = AppDatabase.getInstance(context).pluginDao()
+                ai.alal.app.plugins.PluginStore.ensureBuiltIns(pluginDao)
+                ai.alal.app.plugins.PluginStore.active(pluginDao)
+            }
+            val result = AgentRuntime(
+                McpToolRegistry(tools), ai.alal.app.plugins.PluginStore.withSkills(skills, plugins), subtasks = true, agents = plugins.agents
+            ).run(schedule.goal, cfg, host)
             status = result.outcome.name
             answer = result.answer.ifBlank { null }
         } catch (e: CancellationException) {

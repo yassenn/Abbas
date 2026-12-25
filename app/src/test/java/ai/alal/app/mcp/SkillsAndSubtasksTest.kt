@@ -121,6 +121,27 @@ class SkillsAndSubtasksTest {
         assertFalse(host.systems[1].contains("Active skill"))
     }
 
+    @Test fun subAgentAddsItsInstructionsAndOnlyNarrowsTools() = runBlocking {
+        val reader = AgentSkill("Alpha Reader", "Reads with alpha", "Only ever read. Never write.", setOf("alpha"))
+        val spawn = call("spawn_subtask", JSONObject().put("goal", "read it").put("agent", "alpha reader"))
+        val host = Host(mutableListOf(spawn, call("beta"), call("alpha"), "sub done", "all done"))
+        val result = AgentRuntime(registry, emptyList(), subtasks = true, agents = listOf(reader)).run("goal", AgentConfig(), host)
+        assertEquals(AgentOutcome.COMPLETED, result.outcome)
+        assertTrue(host.systems[0].contains("agent?") && host.systems[0].contains("Alpha Reader: Reads with alpha"))
+        assertFalse(host.systems[0].contains("Only ever read."))
+        assertTrue(host.systems[1].contains("sub-agent \"Alpha Reader\"") && host.systems[1].contains("Only ever read."))
+        assertEquals(0, beta.calls)
+        assertEquals(1, alpha.calls)
+    }
+
+    @Test fun unknownSubAgentIsAnError() = runBlocking {
+        val spawn = call("spawn_subtask", JSONObject().put("goal", "read it").put("agent", "nobody"))
+        val host = Host(mutableListOf(spawn, "done"))
+        AgentRuntime(registry, emptyList(), subtasks = true).run("goal", AgentConfig(), host)
+        assertEquals(AgentStepStatus.FAILED, host.steps.values.first().status)
+        assertTrue(host.steps.values.first().resultSnippet!!.contains("no such agent"))
+    }
+
     @Test fun subtaskRunsWithItsOwnToolsAndFoldsBack() = runBlocking {
         val spawn = call("spawn_subtask", JSONObject().put("goal", "do the alpha part").put("tools", JSONArray().put("alpha")))
         // parent: spawn → sub: beta (not offered), alpha, answer → parent: final

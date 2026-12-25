@@ -86,7 +86,9 @@ interface AgentHost {
 class AgentRuntime(
     private val registry: McpToolRegistry,
     private val skills: List<AgentSkill> = emptyList(),
-    private val subtasks: Boolean = false
+    private val subtasks: Boolean = false,
+    /** Sub-agent definitions (from plugins): a sub-task can be given one by name. It adds instructions and can only narrow the tools. */
+    private val agents: List<AgentSkill> = emptyList()
 ) {
 
     private class Counter { var next = 0 }
@@ -95,12 +97,14 @@ class AgentRuntime(
         loop(goal, config, host, Counter(), registry.all().map { it.name }.toSet(), top = true)
 
     private suspend fun loop(
-        goal: String, config: AgentConfig, host: AgentHost, counter: Counter, baseTools: Set<String>, top: Boolean
+        goal: String, config: AgentConfig, host: AgentHost, counter: Counter, baseTools: Set<String>, top: Boolean,
+        role: AgentSkill? = null
     ): AgentResult {
         val maxSteps = config.maxSteps.coerceIn(1, AgentConfig.HARD_STEP_CAP)
         val tag = if (top) "" else SUB_TAG
         val base = manifest(maxSteps, baseTools, top) +
             (if (top && config.background.isNotBlank()) "\n\n" + defuse(config.background.trim().take(MAX_BACKGROUND)) else "") +
+            (if (role != null) "\n\nYou are the sub-agent \"${defuse(role.name)}\" (installed by the user; follow these instructions):\n" + defuse(role.instructions.take(MAX_SKILL)) else "") +
             "\n\nTask goal: " + defuse(goal.trim().take(MAX_GOAL))
         var planPart = ""
         var skillPart = ""
@@ -274,15 +278,27 @@ class AgentRuntime(
         var subGoal = ""
         var subTools = allowed
         var subSteps = SUB_STEPS_DEFAULT
+        var role: AgentSkill? = null
         val problem: String? = try {
             val args = JSONObject(argsJson)
-            McpArgs.rejectUnknown(args, setOf("goal", "tools", "max_steps"))
+            McpArgs.rejectUnknown(args, setOf("goal", "tools", "max_steps", "agent"))
             subGoal = McpArgs.requireString(args, "goal", MAX_SUB_GOAL)
             if (args.has("tools") && !args.isNull("tools")) {
                 val arr = args.get("tools") as? JSONArray ?: throw McpArgException("'tools' must be an array of tool names")
                 val wanted = (0 until arr.length()).map { arr.optString(it) }.toSet()
                 subTools = allowed intersect wanted
                 if (subTools.isEmpty()) throw McpArgException("none of those tools are available. Available: " + allowed.sorted().joinToString(", "))
+            }
+            if (args.has("agent") && !args.isNull("agent")) {
+                val wanted = args.optString("agent").trim()
+                val key = slug(wanted)
+                role = agents.firstOrNull { it.name.equals(wanted, ignoreCase = true) } ?: agents.firstOrNull { slug(it.name) == key }
+                    ?: throw McpArgException("no such agent. Available: " + agents.joinToString(", ") { it.name }.ifEmpty { "none" })
+                val named = role!!.tools
+                if (named.isNotEmpty()) {
+                    subTools = subTools intersect named
+                    if (subTools.isEmpty()) throw McpArgException("that agent's tools are not available in this task")
+                }
             }
             if (args.has("max_steps") && !args.isNull("max_steps")) {
                 val n = args.get("max_steps") as? Number ?: throw McpArgException("'max_steps' must be an integer")
@@ -300,7 +316,7 @@ class AgentRuntime(
             host.onStep(step.copy(resultSnippet = problem, status = AgentStepStatus.FAILED))
             return problem
         }
-        val sub = loop(subGoal, AgentConfig(subSteps), host, counter, subTools, top = false)
+        val sub = loop(subGoal, AgentConfig(subSteps), host, counter, subTools, top = false, role = role)
         val text = when (sub.outcome) {
             AgentOutcome.COMPLETED -> "Sub-task finished. Its answer:\n" + sub.answer.take(MAX_SUB_ANSWER)
             AgentOutcome.STEP_LIMIT -> "Sub-task ran out of steps. Its partial answer:\n" + sub.answer.take(MAX_SUB_ANSWER)
@@ -342,7 +358,12 @@ class AgentRuntime(
             sb.appendLine("- ${t.name}($args)$risk: ${t.description.take(160)}")
         }
         if (top && subtasks) {
-            sb.appendLine("- $SPAWN(goal, tools?, max_steps?): Run a focused sub-task with its own steps (and optionally fewer tools) and get its answer back. Use it for a self-contained part of a bigger job.")
+            val agentArg = if (agents.isEmpty()) "" else ", agent?"
+            sb.appendLine("- $SPAWN(goal, tools?, max_steps?$agentArg): Run a focused sub-task with its own steps (and optionally fewer tools) and get its answer back. Use it for a self-contained part of a bigger job.")
+            if (agents.isNotEmpty()) {
+                sb.appendLine("  Sub-agents you can name in 'agent' (each has its own instructions):")
+                for (a in agents.take(MAX_SKILLS_LISTED)) sb.appendLine("  * ${defuse(a.name)}: ${defuse(a.description.take(140))}")
+            }
         }
         if (top && skills.isNotEmpty()) {
             sb.appendLine("- $USE_SKILL(name): Load one of the user's skills (step-by-step instructions for a kind of task). If a skill fits the goal, load it first:")

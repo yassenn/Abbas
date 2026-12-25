@@ -7,15 +7,12 @@ import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.alal.app.agent.ImageGallery
-import ai.alal.app.agent.toStep
 import ai.alal.app.data.AppDatabase
 import ai.alal.app.data.ProjectEntity
-import ai.alal.app.library.LibraryIndex
 import ai.alal.app.library.LibraryItem
 import ai.alal.app.library.LibraryKind
-import ai.alal.app.library.TaskFiles
+import ai.alal.app.library.LibrarySource
 import ai.alal.app.mcp.McpArgException
-import ai.alal.app.mcp.TaskSummarizer
 import ai.alal.app.mcp.WsException
 import ai.alal.app.mcp.WsPath
 import ai.alal.app.repository.KnowledgeRepository
@@ -80,28 +77,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun reload() = run {
         try {
-            val projects = projectDao.allProjects()
-            val projectName = projects.associate { it.id to it.name }
-            val taskProject = projectDao.taskLinks().first().associate { it.taskId to it.projectId }
-            val chatProject = projectDao.chatLinks().first().associate { it.sessionId to it.projectId }
-
-            val tasks = agentDao.recentTasks(MAX_TASKS).first().mapNotNull { t ->
-                val steps = agentDao.stepsFor(t.id).map { it.toStep() }
-                val paths = TaskSummarizer.from(steps, finished = true).artifacts
-                if (paths.isEmpty()) null else TaskFiles(t.id, t.goal, t.updatedAt, paths)
-            }
-            val out = ArrayList<LibraryItem>()
-            out += LibraryIndex.artifacts(tasks, taskProject)
-            out += ImageGallery.list(getApplication()).map { LibraryIndex.image(it.id, it.createdAt) }
-            out += knowledgeDao.getDocumentsWithChunkCounts().first().map {
-                LibraryIndex.chatDocument(it.id, it.title, it.sessionTitle, it.addedAt, it.sessionId?.let(chatProject::get))
-            }
-            out += projectDao.files().first().map {
-                LibraryIndex.projectFile(it.id, it.name, projectName[it.projectId], it.addedAt, it.projectId)
-            }
-            out += agentDao.allSkills().map {
-                LibraryIndex.skill(it.id, it.name, it.description, it.builtIn, it.enabled, it.createdAt)
-            }
+            val loaded = LibrarySource.load(getApplication())
+            val projects = loaded.projects
+            val out = loaded.items
             _projects.value = projects
             _items.value = out.filter { it.key !in gone }
             _loading.value = false
@@ -228,7 +206,6 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
-        const val MAX_TASKS = 200
         const val MAX_PREVIEW_CHARS = 20_000
     }
 }
