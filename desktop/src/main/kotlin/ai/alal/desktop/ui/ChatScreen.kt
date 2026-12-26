@@ -272,7 +272,7 @@ private fun ConversationPane(state: ChatState, controller: ChatController, onPic
             )
         }
         if (state.useCloud) {
-            Notice("Replies come from ${state.cloudAvailable}. What you write in this chat is sent there.", "Use this computer") { controller.setUseCloud(false) }
+            Notice("Replies come from ${state.cloudAvailable}. This chat is sent there, earlier messages included.", "Use this computer") { controller.setUseCloud(false) }
         }
         when (if (state.useCloud) null else model) {
             null, is ModelState.Ready -> Composer(state.busy, canStop = state.generating && !state.generatingElsewhere, onSend = controller::send, onStop = controller::stop, voice = voice)

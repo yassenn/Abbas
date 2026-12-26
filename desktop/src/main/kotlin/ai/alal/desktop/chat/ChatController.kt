@@ -282,7 +282,7 @@ class ChatController(
                 emptyList()
             }
             // Questions about the person's own data never go to a search engine.
-            val personal = useWeb && WebRules.isPersonal(text) && (excerpts.isNotEmpty() || withContext(io) { online!!.holdsMail() })
+            val personal = useWeb && WebRules.isPersonal(text) && (excerpts.isNotEmpty() || withContext(io) { online!!.holdsPersonalData() })
             val hits = if (!useWeb || personal) emptyList() else try {
                 online!!.search(WebRules.query(text, earlier.lastOrNull { it.first == Role.User.wire }?.second))
             } catch (e: CancellationException) {

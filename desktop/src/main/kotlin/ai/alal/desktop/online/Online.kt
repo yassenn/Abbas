@@ -33,15 +33,15 @@ interface Online {
     /** Pages that fit [query]; none when the search could not connect. */
     suspend fun search(query: String): List<WebHit>
 
-    /** Alal holds mail of the person's, so a question may be about it. */
-    fun holdsMail(): Boolean
+    /** Alal holds mail or documents of the person's, so a question may be about them, whether this chat reads them or not. */
+    fun holdsPersonalData(): Boolean
 }
 
 /** The Android app's cloud and web search code, connecting through the desktop's gate. */
 class DesktopOnline(
     private val accounts: CloudAccounts,
     private val web: () -> Boolean,
-    private val mail: () -> Boolean,
+    private val personalData: () -> Boolean,
 ) : Online {
     override fun cloud(): CloudTarget? = accounts.target()
     override val shareDocuments: Boolean get() = accounts.shareDocuments
@@ -66,7 +66,7 @@ class DesktopOnline(
         withContext(NetworkPrivacy.on(NetFeature.CloudModels)) { CloudLlm.listModels(target) }
 
     override fun webOn(): Boolean = web()
-    override fun holdsMail(): Boolean = mail()
+    override fun holdsPersonalData(): Boolean = personalData()
 
     override suspend fun search(query: String): List<WebHit> =
         withContext(Dispatchers.IO + NetworkPrivacy.on(NetFeature.WebSearch)) {

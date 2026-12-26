@@ -209,7 +209,9 @@ class AppModel(
         val cloud = CloudAccounts(state.database.settings) { settings.settings.value.let { it.networkAllowed && it.cloudEnabled } }
         val online = DesktopOnline(
             cloud, web = { settings.settings.value.let { it.networkAllowed && it.webSearchEnabled } },
-            mail = { settings.settings.value.emailEnabled || state.database.mail.recent(1).isNotEmpty() },
+            personalData = {
+                settings.settings.value.emailEnabled || state.database.mail.recent(1).isNotEmpty() || state.database.knowledge.documents().isNotEmpty()
+            },
         )
         val chat = ChatController(
             engine, state.database.messages, scope,

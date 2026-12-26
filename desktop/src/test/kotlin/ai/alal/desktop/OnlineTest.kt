@@ -102,7 +102,7 @@ class OnlineTest {
     /** The real online code with the test's service in place of a listed one. */
     private inner class TestOnline(private val hits: List<WebHit>? = null) : Online {
         @Volatile var cloudOn = true
-        @Volatile var mail = true
+        @Volatile var personal = true
         override var shareDocuments = false
         val searched = CopyOnWriteArrayList<String>()
         private val real = DesktopOnline(CloudAccounts(db.settings) { true }, { true }, { true })
@@ -111,7 +111,7 @@ class OnlineTest {
             real.reply(target, system, history, prompt, temperature)
         override fun webOn() = true
         override suspend fun search(query: String): List<WebHit> { searched += query; return hits ?: real.search(query) }
-        override fun holdsMail() = mail
+        override fun holdsPersonalData() = personal
     }
 
     @Before
@@ -327,6 +327,18 @@ class OnlineTest {
         assertEquals(listOf("and is it sunny there"), online.searched.toList())
         assertTrue(runBlocking { WebSearchTool(online).call(JSONObject().put("query", "emails from Ana")) }.startsWith("Not searched"))
         assertEquals(1, online.searched.size)
+    }
+
+    @Test
+    fun `a question about a document is not searched even in a cloud chat that may not read documents`() {
+        net.server.enqueue(sse("ok"))
+        val online = TestOnline(listOf(WebHit("t", "example.org", "https://example.org", "x")))
+        val chat = chat(online, knowledge = KnowledgeSource { _, _ -> listOf(Excerpt("Diary", "private diary line")) })
+        chat.setUseCloud(true)
+        chat.setUseWeb(true)
+        chat.ask("What do my documents say about Ana?")
+        assertTrue(online.searched.isEmpty())
+        assertFalse(net.server.takeRequest().body.readUtf8().contains("private diary line"))
     }
 
     @Test
