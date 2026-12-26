@@ -45,6 +45,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
@@ -190,7 +192,9 @@ object ScreenCheck {
         val scratch = Files.createTempDirectory("alal-screen-check").toFile()
         return try {
             check(out.isDirectory || out.mkdirs()) { "the folder ${out.path} could not be made" }
-            val saved = runBlocking { draw(out, scratch) }
+            // On the window thread, as in the app: Compose runs some of its own delayed work there, and
+            // drawing on another thread at the same time now and then broke its lists ("not found in RectList").
+            val saved = runBlocking(Dispatchers.Swing) { draw(out, scratch) }
             println("self-test: screen check ok, $saved screens saved in ${out.path}")
             0
         } catch (e: Throwable) {
@@ -220,10 +224,10 @@ object ScreenCheck {
             var bytes: ByteArray? = null
             // About a second of frames, so that anything read in the background has arrived and
             // every fade between screens and dialogs has ended.
-            repeat(30) {
+            repeat(30) { n ->
                 frame += 34_000_000L
                 val image = scene.render(frame)
-                bytes = image.encodeToData(EncodedImageFormat.PNG)?.bytes
+                if (n == 29) bytes = image.encodeToData(EncodedImageFormat.PNG)?.bytes
                 image.close()
                 delay(15)
             }
