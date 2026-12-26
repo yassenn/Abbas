@@ -21,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -123,6 +125,7 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                             model.destination = Destination.Documents
                         },
                     ),
+                    session, downloads, settings.networkAllowed, onOpenModels = { model.destination = Destination.Models },
                 )
                 Destination.Models -> ModelsScreen(
                     chat.model, chat.busy, settings.defaultModelPath, pickModel,
@@ -158,6 +161,7 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                 Destination.Images -> ImagesScreen(
                     session.images, session.imagesUi,
                     onOpenModels = { model.destination = Destination.Models },
+                    session = session, downloads = downloads, networkAllowed = settings.networkAllowed,
                     pickExport = { suggested -> pickExportFile(window, suggested) },
                 )
                 Destination.Voice -> VoiceScreen(
@@ -174,6 +178,16 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                 else -> EmptyState(current)
             }
         }
+    }
+    NetworkOffDialog(session, settings.networkAllowed)
+    DeleteDialog(session)
+    session.pageNotOpened?.let { page ->
+        AlertDialog(
+            onDismissRequest = { session.pageNotOpened = null },
+            title = { Text("No browser could be opened") },
+            text = { androidx.compose.foundation.text.selection.SelectionContainer { Text("The page is $page") } },
+            confirmButton = { TextButton(onClick = { session.pageNotOpened = null }) { Text("Close") } },
+        )
     }
 }
 

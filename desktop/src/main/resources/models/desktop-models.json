@@ -1,0 +1,257 @@
+{
+ "models": [
+  {
+   "id": "Nanbeige4.3-3B-Q4_K_M",
+   "name": "Nanbeige4.3 3B (Nanbeige)",
+   "repo": "Nanbeige/Nanbeige4.3-3B-GGUF",
+   "revision": "fe50591c889c2beeb957f0bc39a9bec23783846f",
+   "file": "Nanbeige4.3-3B-Q4_K_M.gguf",
+   "sizeBytes": 2793675360,
+   "sha256": "13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8",
+   "licence": "Apache-2.0",
+   "ram": 4600000000,
+   "context": 8192,
+   "strengths": [
+    "REASONING",
+    "CODING"
+   ],
+   "purpose": "Reasoning",
+   "note": "Best measured model of its size. Thinks before it answers, so replies start later.",
+   "claim": "281, the highest of all models up to 4B (Artificial Analysis Progress Index v1, read 2026-12-26)",
+   "claimSource": "https://artificialanalysis.ai/models/open-source/tiny"
+  },
+  {
+   "id": "granite-4.2-8b-Q4_K_M",
+   "name": "Granite 4.2 8B (IBM)",
+   "repo": "ibm-granite/granite-4.2-8b-GGUF",
+   "revision": "40810e10af3567962da08f06a982d795f4238bd5",
+   "file": "granite-4.2-8b-Q4_K_M.gguf",
+   "sizeBytes": 5347917952,
+   "sha256": "16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311",
+   "licence": "Apache-2.0",
+   "ram": 7400000000,
+   "context": 8192,
+   "strengths": [
+    "DOCUMENTS",
+    "SUMMARIES",
+    "LANGUAGES",
+    "CHAT"
+   ],
+   "purpose": "Documents, 12 languages with Arabic",
+   "note": "Factual answers and summaries from documents. Tested by IBM in 12 languages, Arabic among them.",
+   "claim": "215 (Artificial Analysis Progress Index v1, read 2026-12-26)",
+   "claimSource": "https://artificialanalysis.ai/models/granite-4-2-8b"
+  },
+  {
+   "id": "Ornith-1.5-9B-Q4_K_M",
+   "name": "Ornith 1.5 9B (Ornith AI)",
+   "repo": "ornith-ai/Ornith-1.5-9B-GGUF",
+   "revision": "abdd624b12ebf020b767fff532ff44fe552b28c3",
+   "file": "Ornith-1.5-9B-Q4_K_M.gguf",
+   "sizeBytes": 5780090816,
+   "sha256": "70c112196e0b7023803c9762752e46d29e612a92c83f995bc3ba1ceb07e8fab6",
+   "licence": "MIT",
+   "ram": 8000000000,
+   "context": 8192,
+   "strengths": [
+    "CODING",
+    "REASONING"
+   ],
+   "purpose": "Coding",
+   "note": "The strongest coder here. Built on Qwen3.5 9B.",
+   "claim": "SWE-bench Verified 70.6 against 53.2 for Qwen3.5 9B (its maker's model card)",
+   "claimSource": "https://huggingface.co/ornith-ai/Ornith-1.5-9B"
+  },
+  {
+   "id": "NVIDIA-Nemotron-3.5-Bolt-E4B-Q4_K_M",
+   "name": "Nemotron 3.5 Bolt E4B (NVIDIA)",
+   "repo": "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB",
+   "revision": "f42033d1f1cbbb6c01610ee05d33644e7a611f49",
+   "file": "Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf",
+   "sizeBytes": 6180446624,
+   "sha256": "813360d24b7a366bd376f6ad479d4064d33c00568a9ca69eee514832f31f6514",
+   "licence": "openmdw-1.1",
+   "ram": 7700000000,
+   "context": 8192,
+   "strengths": [
+    "CHAT",
+    "SUMMARIES"
+   ],
+   "purpose": "Following instructions, agent tasks",
+   "note": "Gemma 4 E4B trained further by NVIDIA to follow instructions and use tools.",
+   "claim": "IFBench 64.0 against 42.7 for Gemma 4 E4B, both at Q4_K_M (NVIDIA's model card)",
+   "claimSource": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB"
+  },
+  {
+   "id": "Fanar-1-9B-Instruct-Q4_K_M",
+   "name": "Fanar 1 9B (QCRI)",
+   "repo": "mradermacher/Fanar-1-9B-Instruct-GGUF",
+   "revision": "63b1f77e1ef4f91bca3c8e1db4511f6f62620b58",
+   "file": "Fanar-1-9B-Instruct.Q4_K_M.gguf",
+   "sizeBytes": 5382480832,
+   "sha256": "c281ec82761386b3a12094f99d658b19eae352fefb5d60096a02ac6cac5ae705",
+   "licence": "Apache-2.0",
+   "ram": 7500000000,
+   "context": 4096,
+   "strengths": [
+    "LANGUAGES",
+    "CHAT"
+   ],
+   "purpose": "Arabic and English",
+   "note": "Made for Arabic and English by the Qatar Computing Research Institute.",
+   "claim": "70.32 on the Open Arabic LLM Leaderboard, just behind Gemma 3 27B at 71.4 (copy of 2026-05-06)",
+   "claimSource": "https://benchmarklist.com/benchmarks/open_arabic_llm_leaderboard/"
+  }
+ ],
+ "signed": [
+  {
+   "id": "Qwen3.5-9B-Q4_K_M",
+   "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+   "sizeBytes": 5680522464,
+   "licence": "Apache-2.0",
+   "purpose": "General chat, reasoning, many languages",
+   "claim": "239 (Artificial Analysis Progress Index v1, read 2026-12-26)",
+   "claimSource": "https://artificialanalysis.ai/models/qwen3-5-9b"
+  },
+  {
+   "id": "Qwen3.5-4B-Q4_K_M",
+   "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+   "sizeBytes": 2740937888,
+   "licence": "Apache-2.0",
+   "purpose": "General chat, reasoning, many languages",
+   "claim": "231 (Artificial Analysis Progress Index v1, read 2026-12-26)",
+   "claimSource": "https://artificialanalysis.ai/models/qwen3-5-4b"
+  },
+  {
+   "id": "gemma-4-E4B-it-Q4_K_M",
+   "sha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+   "sizeBytes": 4977171584,
+   "licence": "Apache-2.0",
+   "purpose": "Natural chat and writing",
+   "claim": "188 (Artificial Analysis Progress Index v1, read 2026-12-26)",
+   "claimSource": "https://artificialanalysis.ai/models/gemma-4-e4b"
+  },
+  {
+   "id": "gemma-4-E2B-it-Q4_K_M",
+   "sha256": "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
+   "sizeBytes": 3106738272,
+   "licence": "Apache-2.0",
+   "legacy": true
+  },
+  {
+   "id": "MiniCPM5-2B-Q4_K_M",
+   "sha256": "ec2d5801640099e97d8d7e8003ad4d81f336e757811f03a26173dddf386602fd",
+   "sizeBytes": 1561318368,
+   "licence": "Apache-2.0",
+   "purpose": "Fast answers and summaries",
+   "claim": "221, fourth of all models up to 4B (Artificial Analysis Progress Index v1, read 2026-12-26)",
+   "claimSource": "https://artificialanalysis.ai/models/minicpm5-2b"
+  },
+  {
+   "id": "NVIDIA-Nemotron3-Nano-4B-Q4_K_M",
+   "sha256": "be5d9a656a51922f24f1f09a759cebb694e1f5d9728bf0ef9f8c972c5a0b5ef2",
+   "sizeBytes": 2837072864,
+   "licence": "nvidia-nemotron-open-model-license",
+   "legacy": true
+  },
+  {
+   "id": "Phi-4-mini-instruct-Q4_K_M",
+   "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
+   "sizeBytes": 2491874272,
+   "licence": "MIT",
+   "legacy": true
+  },
+  {
+   "id": "Ministral-3-8B-Instruct-2512-Q4_K_M",
+   "sha256": "33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761",
+   "sizeBytes": 5198911904,
+   "licence": "Apache-2.0",
+   "legacy": true
+  },
+  {
+   "id": "Qwen3.5-2B-Q4_K_M",
+   "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+   "sizeBytes": 1280835840,
+   "licence": "Apache-2.0",
+   "purpose": "Small and fast, many languages",
+   "claim": "178 (Artificial Analysis Progress Index v1, read 2026-12-26)",
+   "claimSource": "https://artificialanalysis.ai/models/qwen3-5-2b"
+  },
+  {
+   "id": "granite-4.2-3b-Q4_K_M",
+   "sha256": "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5",
+   "sizeBytes": 2244011552,
+   "licence": "Apache-2.0",
+   "purpose": "Documents and summaries",
+   "claim": "197 (Artificial Analysis Progress Index v1, read 2026-12-26)",
+   "claimSource": "https://artificialanalysis.ai/models/granite-4-2-3b"
+  },
+  {
+   "id": "Ministral-3-3B-Instruct-2512-Q4_K_M",
+   "sha256": "9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8",
+   "sizeBytes": 2147023008,
+   "licence": "Apache-2.0",
+   "legacy": true
+  },
+  {
+   "id": "Llama-3.2-3B-Instruct-Q4_K_M",
+   "sha256": "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
+   "sizeBytes": 2019377696,
+   "licence": "Llama 3.2 Community",
+   "legacy": true
+  },
+  {
+   "id": "SmolLM3-3B-Q4_K_M",
+   "sha256": "4de907d2d388a5508fb7cb443a06effe14cce3518b0a78d3bdd9e74d9edce989",
+   "sizeBytes": 1915306528,
+   "licence": "Apache-2.0",
+   "legacy": true
+  },
+  {
+   "id": "LFM2.5-1.2B-Instruct-Q4_K_M",
+   "sha256": "b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5",
+   "sizeBytes": 730895168,
+   "licence": "lfm1.0",
+   "legacy": true
+  },
+  {
+   "id": "Qwen3.5-0.8B-Q4_K_M",
+   "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+   "sizeBytes": 532517120,
+   "licence": "Apache-2.0",
+   "legacy": true
+  }
+ ],
+ "images": [
+  {
+   "id": "dreamshaper-8-lcm",
+   "name": "DreamShaper 8 LCM",
+   "repo": "stduhpf/dreamshaper-8LCM-im-GGUF-sdcpp",
+   "revision": "b0051c4601f86bac18bd5e5e50d9210ccad25ca1",
+   "file": "dreamshaper_8LCM-iq4_nl-imv2.gguf",
+   "sizeBytes": 1570742432,
+   "sha256": "393727e29b3ee0611a2baae1233519bcd22e1a9aa3f20cd93222c4ff0baf8cca",
+   "licence": "CreativeML OpenRAIL-M",
+   "page": "https://huggingface.co/Lykon/dreamshaper-8-lcm",
+   "size": 512,
+   "steps": 6,
+   "guidance": 1.0,
+   "note": "Draws in 6 steps, with more detail than SDXS. Slower."
+  },
+  {
+   "id": "dreamshaper-xl-v2-turbo",
+   "name": "DreamShaper XL v2 Turbo",
+   "repo": "off-grid-ai/dreamshaper-xl-v2-turbo-GGUF",
+   "revision": "e4e191c539b5dbc3a9752d61ddf16eafc5d9f748",
+   "file": "dreamshaper-xl-v2-turbo-Q4_K.gguf",
+   "sizeBytes": 2798084896,
+   "sha256": "3864355a401eb48f7909f6ee8ab14ef2a7e1e259e27ee85fc4a234f333d588c8",
+   "licence": "OpenRAIL++-M",
+   "page": "https://huggingface.co/Lykon/dreamshaper-xl-v2-turbo",
+   "size": 768,
+   "steps": 6,
+   "guidance": 2.0,
+   "note": "The largest and most detailed here, and the slowest."
+  }
+ ]
+}

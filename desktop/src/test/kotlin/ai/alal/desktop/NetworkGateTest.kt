@@ -229,7 +229,13 @@ class NetworkGateTest {
                 """import okhttp3\S* as |SocketFactory|jakarta\.mail|\bjava\.rmi|""" +
                 """InetAddress\.getByName|InetAddress\.getAllByName|Desktop\.getDesktop\(\)\.browse"""
         )
-        val offenders = (own + shared).filter { it.name != "NetworkGate.kt" && anywhere.containsMatchIn(code(it)) }.map { it.name }
+        // One exception: OpenPage.kt hands an https page to the person's browser when they click its link.
+        // Only that call is allowed there, only there, and only Session.openPage may use it.
+        val browse = "Desktop.getDesktop().browse(page)"
+        fun checked(file: File) = if (file.path.endsWith("/desktop/ui/OpenPage.kt")) code(file).replaceFirst(browse, "") else code(file)
+        val offenders = (own + shared).filter { it.name != "NetworkGate.kt" && anywhere.containsMatchIn(checked(it)) }.map { it.name }
+        val opens = (own + shared).filter { Regex("""openInBrowser\s*\(|xdg-open""").containsMatchIn(code(it)) }.map { it.name }.sorted()
+        assertEquals("only these may open the browser", listOf("AppModel.kt", "OpenPage.kt"), opens)
         assertEquals("these files could open a connection outside the gate", emptyList<String>(), offenders)
         // The HTTP library itself stays inside the net package.
         // (Android's CloudLlm, WebSearchRepository and OutlookAuth build requests with it; their client is the gate's.)

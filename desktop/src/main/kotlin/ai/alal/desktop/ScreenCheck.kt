@@ -37,6 +37,7 @@ import ai.alal.desktop.ui.AlalDesktopApp
 import ai.alal.desktop.ui.AppModel
 import ai.alal.desktop.ui.Destination
 import ai.alal.desktop.ui.Shown
+import ai.alal.desktop.ui.VoiceNeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -248,6 +249,42 @@ object ScreenCheck {
             val shutScene = ImageComposeScene(WIDTH * 2, HEIGHT * 2, Density(SCALE), thread) { AlalDesktopApp(shut, null) }
             try { shoot(shutScene, "21-keyring-locked") } finally { shutScene.close() }
 
+            // 1c. A new user: no models or packs yet. Every feature offers its download where it is missing.
+            val fresh = AppModel(Vault(File(scratch, "fresh"), MemoryKeyring(true)), DemoEngine(), scope, voiceParts = demoVoice(), imageEngine = DemoImageEngine(),
+                fetch = { item, progress ->
+                    progress(item.sizeBytes / 3, item.sizeBytes)
+                    kotlinx.coroutines.awaitCancellation()
+                },
+            )
+            fresh.start()
+            until("the new user's store") { fresh.session != null }
+            val news = fresh.session!!
+            val newScene = ImageComposeScene(WIDTH * 2, HEIGHT * 2, Density(SCALE), thread) { AlalDesktopApp(fresh, null) }
+            try {
+                shoot(newScene, "33-chat-no-model")
+                news.ask(news.offers.chat(ai.alal.desktop.models.ChatModels.offered.first()), networkAllowed = false)
+                check(news.downloads.state.value.isEmpty() && !news.settings.settings.value.networkAllowed) { "a download started with the network off" }
+                shoot(newScene, "34-network-off")
+                news.asked = null
+                news.settings.update { it.copy(networkAllowed = true) }
+                val chatOffer = news.offers.chat(ai.alal.desktop.models.ChatModels.offered.first())
+                news.get(chatOffer)
+                until("the new user's download") { (news.downloads.state.value[chatOffer.id]?.read ?: 0L) > 0L }
+                shoot(newScene, "35-chat-downloading")
+                news.chatUi.need = VoiceNeed.Conversation
+                shoot(newScene, "36-conversation-needs")
+                news.chatUi.need = null
+                fresh.destination = Destination.Images
+                shoot(newScene, "37-images-no-model")
+                fresh.destination = Destination.Voice
+                shoot(newScene, "38-voice-empty")
+                news.downloads.cancel(chatOffer.id)
+                news.settings.update { it.copy(networkAllowed = false) }
+            } finally {
+                newScene.close()
+            }
+            (fresh.lock as? LockState.Open)?.database?.close()
+
             // 2. The app itself, unlocked, with test data.
             val model = AppModel(Vault(File(scratch, "open"), MemoryKeyring(true)), DemoEngine(), scope, File(scratch, "stand-in.gguf").path, demoVoice(), DemoImageEngine(), { DemoAgentModel() },
                 // A download that gets a third of the way and waits: the screen check never connects anywhere.
@@ -331,10 +368,10 @@ object ScreenCheck {
                 shoot(scene, "05-models")
                 // The whole Models page with the network on: one download under way, the others offered.
                 session.settings.update { it.copy(networkAllowed = true) }
-                val entry = ai.alal.app.inference.ModelCatalog.models.first()
+                val entry = ai.alal.desktop.models.ChatModels.offered.first()
                 session.downloadModel(entry)
                 until("the stand-in download") { (session.downloads.state.value["model:${entry.id}"]?.read ?: 0L) > 0L }
-                val tallModels = ImageComposeScene(WIDTH * 2, HEIGHT * 5, Density(SCALE), thread) { AlalDesktopApp(model, null) }
+                val tallModels = ImageComposeScene(WIDTH * 2, HEIGHT * 7, Density(SCALE), thread) { AlalDesktopApp(model, null) }
                 try { shoot(tallModels, "24-models-downloads") } finally { tallModels.close() }
                 session.downloads.cancel("model:${entry.id}")
                 session.settings.update { it.copy(networkAllowed = false) }
@@ -354,7 +391,7 @@ object ScreenCheck {
                 model.destination = Destination.Settings
                 shoot(scene, "10-settings")
                 // The whole Settings page on a tall window, graphics card switches included.
-                val tall = ImageComposeScene(WIDTH * 2, HEIGHT * 5, Density(SCALE), thread) { AlalDesktopApp(model, null) }
+                val tall = ImageComposeScene(WIDTH * 2, HEIGHT * 7, Density(SCALE), thread) { AlalDesktopApp(model, null) }
                 try { shoot(tall, "22-settings-whole") } finally { tall.close() }
                 // The Network section with the switch on and a proxy chosen.
                 session.settings.update { it.copy(networkAllowed = true, proxyMode = "SOCKS", proxyHost = "127.0.0.1", proxyPort = 1080) }
@@ -433,10 +470,11 @@ object ScreenCheck {
                 model.destination = Destination.Voice
                 shoot(scene, "11-voice")
                 session.voice.downloadable().firstOrNull()?.let { pack ->
-                    session.downloadPack(pack)
+                    session.get(session.offers.pack(pack))
                     until("the stand-in pack download") { (session.downloads.state.value["pack:${pack.id}"]?.read ?: 0L) > 0L }
+                    session.downloads.pause("pack:${pack.id}")
                 }
-                val tallVoice = ImageComposeScene(WIDTH * 2, HEIGHT * 4, Density(SCALE), thread) { AlalDesktopApp(model, null) }
+                val tallVoice = ImageComposeScene(WIDTH * 2, HEIGHT * 7, Density(SCALE), thread) { AlalDesktopApp(model, null) }
                 try { shoot(tallVoice, "25-voice-downloads") } finally { tallVoice.close() }
                 session.voice.downloadable().forEach { session.downloads.cancel("pack:${it.id}") }
                 session.settings.update { it.copy(networkAllowed = false, proxyMode = "OFF") }

@@ -19,7 +19,7 @@ desktop-build:
 	NATIVE_OPTIONAL="libalal-gpu-vulkan.so|graphics card support for chat|the Vulkan headers, glslc and the spirv-headers package;libalal-sd-vulkan.so|graphics card support for images|the Vulkan headers, glslc and the spirv-headers package" \
 	PKG_FORMATS="deb appimage" PKG_ICON=desktop/packaging/alal.png PKG_DESCRIPTION="Private AI that runs on this computer" \
 	PKG_MAINTAINER="Alal <noreply@localhost>" PKG_CATEGORIES="Utility;Office;" \
-	SMOKE_ENV="ALAL_KEYRING=off" \
+	SMOKE_ENV="ALAL_KEYRING=off" LOW_MEMORY_ARGS="-PnativeJobs=1" \
 	APPIMAGETOOL="$${APPIMAGETOOL:-$$(command -v appimagetool || echo $$HOME/.local/share/alal-build-deps/appimagetool-x86_64.AppImage)}" \
 	./scripts/build-desktop.sh desktop
 
@@ -40,6 +40,11 @@ desktop-audit:
 	  --phrase "$$(sed -n 's/.*TEST_TEXT = "\([^"]*\)".*/\1/p' $(SELFTEST_SOURCE))" \
 	  --secret "$$(sed -n 's/.*TEST_PASSPHRASE = "\([^"]*\)".*/\1/p' $(SELFTEST_SOURCE))" \
 	  --allow-text 'ai/alal/desktop/SelfTest' --start-seconds 8 --crash-check
+
+# Asks each host whether every file the desktop app offers is still there with the listed size and checksum. Downloads none of them.
+desktop-links:
+	folder=$$(mktemp -d) && tar xzf dist/Alal-$(DESKTOP_VERSION)-linux-x86_64.tar.gz -C "$$folder" && \
+	"$$folder/Alal/bin/Alal" --self-test-list | python3 scripts/check-downloads.py --out dist/desktop-links.json
 
 audit:
 	python3 tools/security/android_static_audit.py . --module app --out dist/security-audit.md --fail-on none

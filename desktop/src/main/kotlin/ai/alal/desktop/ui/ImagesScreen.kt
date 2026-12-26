@@ -41,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ import ai.alal.app.ui.theme.Space
 import ai.alal.desktop.data.StoredImage
 import ai.alal.desktop.images.ImageController
 import ai.alal.desktop.images.ImageModels
+import ai.alal.desktop.net.DownloadState
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -89,7 +91,7 @@ private fun picture(controller: ImageController, id: String): ImageBitmap? =
 
 /** Prompt and settings on the left; the picture and the gallery on the right. */
 @Composable
-fun ImagesScreen(controller: ImageController, ui: ImagesUi, onOpenModels: () -> Unit, pickExport: (String) -> File?) {
+fun ImagesScreen(controller: ImageController, ui: ImagesUi, onOpenModels: () -> Unit, session: Session, downloads: Map<String, DownloadState>, networkAllowed: Boolean, pickExport: (String) -> File?) {
     val state by controller.state.collectAsState()
     // Leaving the screen frees the image model and brings back a chat model that made room for it.
     DisposableEffect(controller) { onDispose { controller.leave() } }
@@ -111,12 +113,15 @@ fun ImagesScreen(controller: ImageController, ui: ImagesUi, onOpenModels: () -> 
                 state.unavailable != null -> Text(state.unavailable!!, style = MaterialTheme.typography.bodyLarge)
                 model == null -> {
                     Text("No image model yet", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Download or import an image model on the Models screen.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(onClick = onOpenModels) { Text("Open Models") }
+                    session.imageOffers().zip(ImageModels.choices).forEach { (offer, choice) ->
+                        val file = session.offers.imageFile(choice)
+                        val here = remember(downloads[offer.id] == null, session.filesVersion) { file.isFile }
+                        OfferRow(
+                            offer, session, downloads, networkAllowed,
+                            here = if (!here) null else ({ OutlinedButton(onClick = { controller.setModel(file) }, enabled = !state.checking) { Text("Use this model") } }),
+                        )
+                    }
+                    TextButton(onClick = onOpenModels) { Text("Import a file on the Models screen") }
                 }
                 else -> {
                     val fixedSteps = model.preset.steps == 1

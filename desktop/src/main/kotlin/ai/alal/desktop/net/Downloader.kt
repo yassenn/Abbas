@@ -4,6 +4,7 @@ import ai.alal.desktop.data.DataDir
 import ai.alal.desktop.models.ModelFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -21,7 +22,6 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.concurrent.ConcurrentHashMap
 
 /** One file to download: where from, what it must be, and where it goes once it has been checked. */
 data class Remote(
@@ -49,6 +49,11 @@ class Downloader(private val gate: NetworkGate, private val space: (File) -> Lon
         val target = item.target.absoluteFile
         val dir = DataDir.prepare(target.parentFile)
         val part = File(dir, target.name + PART)
+        // Already here and whole: one file of several, from before a pause.
+        if (matches(target, item)) {
+            progress(target.length(), target.length())
+            return@withContext
+        }
         var restarted = false
         while (true) {
             var have = if (part.isFile) part.length() else 0L
@@ -165,8 +170,9 @@ data class DownloadState(
     val label: String,
     val read: Long = 0L,
     val total: Long = 0L,
-    /** Set when it failed; the download is then over and waits to be dismissed. */
+    /** Set when it failed; the download then waits to be tried again or cancelled. */
     val problem: String? = null,
+    val paused: Boolean = false,
 )
 
 /** The downloads under way, by id, for the screens. */
@@ -174,36 +180,90 @@ class Downloads(
     private val scope: CoroutineScope,
     private val fetch: suspend (Remote, (Long, Long) -> Unit) -> Unit,
 ) {
+    private class Task(val label: String, val items: List<Remote>, val then: suspend () -> Unit, val job: Job)
+
     private val _state = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
     val state: StateFlow<Map<String, DownloadState>> = _state.asStateFlow()
-    private val jobs = ConcurrentHashMap<String, Job>()
+    private val tasks = HashMap<String, Task>()
+
+    /** What is still ending or being cleaned up after a cancel. A new start waits for it. */
+    private val ending = HashMap<String, Job>()
 
     /** Downloads [items] one after the other, then runs [then] (for example, to start using the file). */
+    @Synchronized
     fun start(id: String, label: String, items: List<Remote>, then: suspend () -> Unit = {}) {
-        if (jobs[id]?.isActive == true) return
-        _state.update { it + (id to DownloadState(label)) }
-        jobs[id] = scope.launch {
+        if (tasks[id]?.job?.isActive == true) return
+        val before = ending.remove(id)
+        _state.update { it + (id to (it[id]?.copy(problem = null, paused = false) ?: DownloadState(label))) }
+        lateinit var own: Job
+        own = scope.launch(start = CoroutineStart.LAZY) {
+            // A job that was paused or cancelled may still report for a moment: it no longer counts.
+            fun mine(change: (DownloadState) -> DownloadState?) = update(id, own, change)
             try {
+                before?.join()
+                val total = if (items.any { it.sizeBytes <= 0 }) 0L else items.sumOf { it.sizeBytes }
+                var done = 0L
                 for (item in items) {
-                    fetch(item) { read, total -> _state.update { all -> all[id]?.let { all + (id to it.copy(read = read, total = total)) } ?: all } }
+                    fetch(item) { read, size -> mine { it.copy(read = done + read, total = if (total > 0) total else if (items.size == 1) size else 0L) } }
+                    done += item.sizeBytes
                 }
                 then()
-                _state.update { it - id }
+                mine { null }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                fail(id, e.message ?: Downloader.FAILED)
+                mine { it.copy(problem = e.message ?: Downloader.FAILED) }
             } catch (e: Exception) {
-                fail(id, Downloader.FAILED)
+                mine { it.copy(problem = Downloader.FAILED) }
             }
+        }
+        tasks[id] = Task(label, items, then, own)
+        own.start()
+    }
+
+    /** Stops for now. What has arrived is kept, and [resume] goes on from there. */
+    @Synchronized
+    fun pause(id: String) {
+        val task = tasks[id] ?: return
+        if (!task.job.isActive) return
+        task.job.cancel()
+        ending[id] = task.job
+        _state.update { all -> all[id]?.let { all + (id to it.copy(paused = true)) } ?: all }
+    }
+
+    /** Goes on after a pause, or tries again after a problem. */
+    @Synchronized
+    fun resume(id: String) {
+        val task = tasks[id] ?: return
+        val now = _state.value[id] ?: return
+        if (now.paused || now.problem != null) {
+            // Its job has ended or is ending; the new one waits for it.
+            if (task.job.isActive || !task.job.isCompleted) ending[id] = task.job
+            tasks.remove(id)
+            start(id, task.label, task.items, task.then)
         }
     }
 
-    /** Stops the download, or dismisses its problem. What has arrived is kept, to continue from later. */
+    /** Gives the download up and deletes the part that has arrived. */
+    @Synchronized
     fun cancel(id: String) {
-        jobs.remove(id)?.cancel()
+        val task = tasks.remove(id)
         _state.update { it - id }
+        if (task == null) return
+        task.job.cancel()
+        ending[id] = scope.launch(Dispatchers.IO) {
+            task.job.join()
+            for (item in task.items) File(item.target.absoluteFile.parentFile, item.target.name + Downloader.PART).delete()
+        }
     }
 
-    private fun fail(id: String, problem: String) = _state.update { all -> all[id]?.let { all + (id to it.copy(problem = problem)) } ?: all }
+    @Synchronized
+    private fun update(id: String, own: Job, change: (DownloadState) -> DownloadState?) {
+        if (tasks[id]?.job !== own || !own.isActive) return
+        _state.update { all ->
+            val next = all[id]?.let(change)
+            if (next == null) all - id else all + (id to next)
+        }
+        if (_state.value[id] == null) tasks.remove(id)
+    }
 }

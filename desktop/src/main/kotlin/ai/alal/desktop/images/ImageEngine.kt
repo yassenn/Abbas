@@ -1,6 +1,9 @@
 package ai.alal.desktop.images
 
 import ai.alal.app.data.ModelConfig
+import ai.alal.desktop.models.ChatModels
+import ai.alal.desktop.models.objects
+import ai.alal.desktop.net.Sources
 import ai.alal.app.mcp.ImageLimits
 import ai.alal.app.mcp.ImageRequest
 import ai.alal.desktop.chat.Threads
@@ -57,6 +60,21 @@ interface ImageEngine {
  * the Turbo, LCM and SDXS distillations), the steps follow the file's name, and one model
  * is pinned by checksum.
  */
+/** An image model Alal can download: one file, with its checksum and the settings that suit it. */
+data class ImageChoice(
+    val id: String,
+    val name: String,
+    /** The name its file gets on this computer. */
+    val file: String,
+    val url: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    val licence: String,
+    val page: String,
+    val note: String,
+    val preset: ImagePreset,
+)
+
 object ImageModels {
     // The Android app's built-in image model (its ImageModelStore): same file, same checksum.
     const val BUILTIN_NAME = "SDXS-512 DreamShaper"
@@ -65,23 +83,46 @@ object ImageModels {
     const val BUILTIN_BYTES = 682_847_200L
     const val BUILTIN_SHA256 = "409ab23582ee074c6b9d5395784fc0741b0599fb9d138686c69087c71678eb6a"
 
-    /** The pinned image model, under both names its file goes by, in the form the checksum check takes. */
-    val listed: List<ModelConfig> = listOf(BUILTIN_FILE, BUILTIN_UPSTREAM_FILE).map { file ->
-        ModelConfig(
-            id = "sdxs-512-dreamshaper", name = BUILTIN_NAME, ggufFile = file, baseUrl = "",
-            estimatedRamBytes = MemoryPolicy.imageNeed(BUILTIN_BYTES), sha256 = BUILTIN_SHA256,
-        )
+    const val RECOMMENDED = "sdxs-512-dreamshaper"
+
+    /** The image models Alal offers: the Android app's, then those of the desktop's own list. All are one file. */
+    val choices: List<ImageChoice> by lazy {
+        listOf(
+            ImageChoice(
+                RECOMMENDED, BUILTIN_NAME, BUILTIN_FILE, Sources.imageModelUrl, BUILTIN_BYTES, BUILTIN_SHA256, "OpenRAIL++-M",
+                Sources.imageModelUrl.substringBefore("/resolve/"), "The fastest and smallest: one step per picture.", ImagePreset(512, 1, 1f),
+            ),
+        ) + ChatModels.document.getJSONArray("images").objects().map {
+            ImageChoice(
+                it.getString("id"), it.getString("name"), it.getString("file"),
+                "https://huggingface.co/${it.getString("repo")}/resolve/${it.getString("revision")}/${it.getString("file")}",
+                it.getLong("sizeBytes"), it.getString("sha256"), it.getString("licence"), "https://huggingface.co/${it.getString("repo")}",
+                it.getString("note"), ImagePreset(it.getInt("size"), it.getInt("steps"), it.getDouble("guidance").toFloat()),
+            )
+        }
     }
 
-    fun isBuiltin(file: File): Boolean = listed.any { it.ggufFile.equals(file.name, ignoreCase = true) }
+    /** The pinned image models, in the form the checksum check takes. The first goes by two file names. */
+    val listed: List<ModelConfig> by lazy {
+        (choices.map { it to it.file } + (choices.first() to BUILTIN_UPSTREAM_FILE)).map { (choice, file) ->
+            ModelConfig(
+                id = choice.id, name = choice.name, ggufFile = file, baseUrl = "",
+                estimatedRamBytes = MemoryPolicy.imageNeed(choice.sizeBytes), sha256 = choice.sha256,
+            )
+        }
+    }
 
-    fun displayName(file: File): String = if (isBuiltin(file)) BUILTIN_NAME else file.name
+    private fun choiceFor(file: File): ImageChoice? =
+        listed.firstOrNull { it.ggufFile.equals(file.name, ignoreCase = true) }?.let { entry -> choices.first { it.id == entry.id } }
 
-    /** The same rule as the Android app's ImageGenerator.preset. */
+    fun displayName(file: File): String = choiceFor(file)?.name ?: file.name
+
+    /** A listed model's own settings, else the same rule as the Android app's ImageGenerator.preset. */
     fun preset(file: File): ImagePreset {
+        choiceFor(file)?.let { return it.preset }
         val name = file.name.lowercase()
         return when {
-            isBuiltin(file) || "sdxs" in name -> ImagePreset(512, 1, 1f)
+            "sdxs" in name -> ImagePreset(512, 1, 1f)
             "turbo" in name || "lcm" in name -> ImagePreset(512, 4, 1f)
             else -> ImagePreset(ImageLimits.DEFAULT_SIZE, ImageLimits.DEFAULT_STEPS, ImageLimits.DEFAULT_GUIDANCE)
         }

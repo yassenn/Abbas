@@ -39,13 +39,13 @@ class PackImportException(message: String) : Exception(message)
 
 /**
  * The voice and speech recognition packs on this computer, and importing one from a folder
- * or a `.tar.bz2` archive. Nothing is downloaded. A pack from Alal's list is checked against
+ * or a `.tar.bz2` archive. Nothing is downloaded here. A pack from Alal's list is checked against
  * the list's checksums: an archive against its checksum, loose files each against theirs.
  */
 class VoiceLibrary(
     root: File,
     private val voices: List<VoicePack> = VoicePacks.all,
-    private val recognition: List<SttPack> = listOf(SttPacks.english),
+    private val recognition: List<SttPack> = listOf(SttPacks.english, SttPacks.darija),
 ) {
     private val voiceRoot = File(root, "voice-packs")
     private val recognitionRoot = File(root, "stt-packs")
@@ -56,24 +56,25 @@ class VoiceLibrary(
     /** Voices from Alal's list that are not on this computer, with the archive each comes in. */
     fun notInstalled(): List<VoicePack> {
         val have = installed().map { it.id }.toSet()
-        return voices.filter { !it.retired && it.id !in have && it.files.isEmpty() }
+        return voices.filter { !it.retired && it.id !in have }
     }
 
-    val recognitionArchive: String get() = recognition.firstOrNull()?.archiveName.orEmpty()
-
-    /** The recognition pack Alal can download, when it is not installed. */
-    fun recognitionToGet(): SttPack? =
-        recognition.firstOrNull { it.kind == SttKind.STREAMING_TRANSDUCER }?.takeIf { pack -> installed().none { it.kind == PackKind.Recognition } }
+    /** Speech recognition packs from Alal's list that are not on this computer. */
+    fun recognitionNotInstalled(): List<SttPack> {
+        val have = installed().map { it.id }.toSet()
+        return recognition.filter { it.id !in have }
+    }
 
     fun delete(pack: InstalledPack) {
         pack.dir.deleteRecursively()
     }
 
     /**
-     * Imports the pack in [source]: a pack folder, or a `.tar.bz2` archive.
+     * Imports the pack in [source]: a pack folder, or a `.tar.bz2` archive. [extras] are files of
+     * the pack that come apart from its archive. With [move] a folder is moved, not copied.
      * @throws PackImportException when it is not a complete pack, or does not match Alal's list
      */
-    fun import(source: File): InstalledPack {
+    fun import(source: File, extras: List<File> = emptyList(), move: Boolean = false): InstalledPack {
         val archive = source.isFile && source.name.endsWith(ARCHIVE)
         if (!archive && !source.isDirectory) {
             throw PackImportException("Choose a pack folder or a pack archive (a file ending in $ARCHIVE).")
@@ -104,10 +105,12 @@ class VoiceLibrary(
                 } catch (e: IOException) {
                     throw PackImportException("“${source.name}” could not be unpacked. It may be damaged, or not a pack archive.")
                 }
-            } else if (!source.copyRecursively(work, overwrite = true)) {
+            } else if (!(move && source.renameTo(work)) && !source.copyRecursively(work, overwrite = true)) {
                 throw PackImportException("“${source.name}” could not be copied.")
             }
             val content = contentRoot(work)
+            // Each is checked against the list below, with the pack's other extra files.
+            for (extra in extras) extra.copyTo(File(content, extra.name), overwrite = true)
 
             // A voice from the list that comes as loose files: each file is checked, then put together.
             if (listedVoice != null && listedVoice.files.isNotEmpty() && File(content, PiperVoiceAssembler.CONFIG_FILE).isFile &&
@@ -142,7 +145,14 @@ class VoiceLibrary(
                 }
             }
 
-            val isRecognition = SttPackFiles.discover(content) != null
+            // An audio language model: two files, both in the list with a checksum. Others are not taken.
+            val isAudioModel = File(content, SttPacks.MODEL_FILE).isFile && File(content, SttPacks.MMPROJ_FILE).isFile
+            val listedAudio = if (!isAudioModel) null else recognition.filter { it.kind == SttKind.AUDIO_LLM }
+                .firstOrNull { pack -> pack.files.all { Sha256Verify.matches(File(content, it.name), it.sha256) } }
+                ?: throw PackImportException("The files in “${source.name}” are not those of a speech recognition pack in Alal's list. Get the pack again.")
+            if (listedAudio != null) verified = true
+
+            val isRecognition = isAudioModel || SttPackFiles.discover(content) != null
             val engine = listedVoice?.engine ?: guessEngine(content)
             if (!isRecognition) {
                 try {
@@ -155,9 +165,9 @@ class VoiceLibrary(
                 }
             }
             val kind = if (isRecognition) PackKind.Recognition else PackKind.Voice
-            val listedId = if (isRecognition) listedRecognition?.id else listedVoice?.id
+            val listedId = if (isRecognition) (listedAudio ?: listedRecognition)?.id else listedVoice?.id
             val id = listedId ?: baseName.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').ifEmpty { "pack" }
-            val name = (if (isRecognition) listedRecognition?.displayName else listedVoice?.displayName) ?: baseName
+            val name = (if (isRecognition) (listedAudio ?: listedRecognition)?.displayName else listedVoice?.displayName) ?: baseName
             val target = File(if (isRecognition) recognitionRoot else voiceRoot, id)
             target.deleteRecursively()
             if (!content.renameTo(target)) throw PackImportException("The pack could not be moved into Alal's data folder.")
@@ -172,6 +182,12 @@ class VoiceLibrary(
         } finally {
             work.deleteRecursively()
         }
+    }
+
+    /** Installs [pack] from the files downloaded for it into [folder]. */
+    fun install(pack: PackDownload, folder: File): InstalledPack {
+        val first = File(folder, pack.files.first().name)
+        return if (first.name.endsWith(ARCHIVE)) import(first, extras = pack.files.drop(1).map { File(folder, it.name) }) else import(folder, move = true)
     }
 
     /** Where the pack's files are: [dir] itself, or the one folder inside it that has the models. */

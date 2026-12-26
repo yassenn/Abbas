@@ -120,9 +120,9 @@ class ImageController(
             when {
                 file.extension.lowercase() !in ImageLimits.MODEL_EXTENSIONS -> "That is not an image model file (.gguf, .safetensors or .ckpt)."
                 !file.isFile || !file.canRead() -> "That file could not be read."
-                else -> when (checker(file, ImageModels.listed)) {
+                else -> when (val found = checker(file, ImageModels.listed)) {
                     is ImportCheck.Mismatch ->
-                        "This file has the name of ${ImageModels.BUILTIN_NAME}, but its contents are different. " +
+                        "This file has the name of ${found.entry.name}, but its contents are different. " +
                             "It may be damaged, cut short or changed. Get the file again."
                     is ImportCheck.Verified -> null.also { checked = true }
                     ImportCheck.NotListed -> null

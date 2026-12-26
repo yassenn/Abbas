@@ -25,6 +25,7 @@ kotlin {
         // The JNI class of the llama.cpp engine, also compiled from where it lives.
         kotlin.srcDir(rootDir.resolve("../llama/src/main/java"))
         kotlin.include("ai/alal/llama/LlamaJni.kt")
+        kotlin.include("ai/alal/llama/AsrJni.kt")
         // The JNI class of the image engine, the same way.
         kotlin.srcDir(rootDir.resolve("../imagegen/src/main/java"))
         kotlin.include("ai/alal/imagegen/SdJni.kt")

@@ -36,8 +36,13 @@
 #   SMOKE_ENV       "NAME=value" settings, separated by spaces, given to the app in start checks (default: none)
 #   GRADLE_LOCK     lock file shared by everyone building here (default: /tmp/gradle-build.lock)
 #   GRADLE_WORKERS  --max-workers                          (default: 2)
+#   GRADLE_HEAP     most memory the Gradle process may use (default: 2048m)
+#   MIN_FREE_MEM_GB memory that must be available before Gradle starts (default: 8). With less
+#                   it waits, then builds one job at a time; under 3 GB it does not build
+#   MEM_WAIT        seconds to wait for that memory         (default: 300)
+#   LOW_MEMORY_ARGS extra Gradle arguments when it is short, e.g. "-PnativeJobs=1" (default: none)
 set -uo pipefail
-if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,38p' "$0"; exit 0; fi
+if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,43p' "$0"; exit 0; fi
 
 project="$(cd "$1" 2>/dev/null && pwd)" || { echo "No such project folder: $1" >&2; exit 2; }
 shift
@@ -71,13 +76,31 @@ if [[ ${#missing[@]} -gt 0 ]]; then say "FAILED preflight, missing: ${missing[*]
 if [[ "${java_major:-0}" -lt "$min_java" ]]; then say "FAILED preflight: Java $min_java or newer is needed"; exit 3; fi
 if [[ "${free_gb:-0}" -lt 2 ]]; then say "FAILED preflight: less than 2 GB of free disk"; exit 3; fi
 
-# 2. Gradle, one build at a time on a shared machine.
-run_gradle() { ( cd "$project" && ./gradlew "$@" --max-workers="${GRADLE_WORKERS:-2}" --console=plain ); }
+# 2. Gradle, one build at a time on a shared machine, and only with memory to spare: a build
+# that takes the last of it makes the system stop other people's programs.
+available_gb() { awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo 2>/dev/null; }
+low_args=()
+memory_check() {
+  local need="${MIN_FREE_MEM_GB:-8}" waited=0 now
+  now="$(available_gb)"
+  [[ -n "$now" ]] || { say "memory: not known on this system, not checked"; return 0; }
+  while [[ "$now" -lt "$need" && "$waited" -lt "${MEM_WAIT:-300}" ]]; do sleep 10; waited=$((waited + 10)); now="$(available_gb)"; done
+  if [[ "$now" -lt 3 ]]; then say "FAILED preflight: only $now GB of memory is available"; exit 3; fi
+  if [[ "$now" -lt "$need" ]]; then
+    export GRADLE_WORKERS=1
+    read -ra low_args <<< "${LOW_MEMORY_ARGS:-}"
+    say "memory: $now GB available after waiting $waited s, under $need GB: building one job at a time"
+  else say "memory: $now GB available$([[ $waited -gt 0 ]] && echo " after waiting $waited s")"; fi
+}
+memory_check
+export GRADLE_HEAP="${GRADLE_HEAP:-2048m}"
+# No background process is left behind, so its memory comes back when the build ends.
+run_gradle() { ( cd "$project" && nice ./gradlew "$@" --no-daemon "-Dorg.gradle.jvmargs=-Xmx$GRADLE_HEAP -Dfile.encoding=UTF-8" --max-workers="${GRADLE_WORKERS:-2}" --console=plain ); }
 start=$SECONDS
 if command -v flock >/dev/null; then
-  flock "${GRADLE_LOCK:-/tmp/gradle-build.lock}" bash -c "$(declare -f run_gradle); project='$project' run_gradle \"\$@\"" _ "${tasks[@]}" > "$log" 2>&1
+  flock "${GRADLE_LOCK:-/tmp/gradle-build.lock}" bash -c "$(declare -f run_gradle); project='$project' run_gradle \"\$@\"" _ "${tasks[@]}" "${low_args[@]}" > "$log" 2>&1
 else
-  run_gradle "${tasks[@]}" > "$log" 2>&1
+  run_gradle "${tasks[@]}" "${low_args[@]}" > "$log" 2>&1
 fi
 code=$?
 if [[ $code -eq 0 ]]; then say "gradle: ok in $((SECONDS - start)) s"; else

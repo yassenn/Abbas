@@ -97,6 +97,72 @@ object SelfTest {
         1
     }
 
+    /** The Darija voice says a fixed sentence and the Darija pack writes it down. Neither is played or kept. */
+    private fun darija(voice: ai.alal.desktop.voice.InstalledPack, asr: ai.alal.desktop.voice.InstalledPack) {
+        val said = "السلام عليكم، كيف داير اليوم؟ بغيت نشرب أتاي."
+        val rate = ai.alal.desktop.voice.Microphone.SAMPLE_RATE
+        val synth = ai.alal.desktop.voice.SherpaSynthesizer()
+        val spoken = runBlocking { synth.load(voice.voice!!, voice.dir); synth.synthesize(said, 0, 1.0f) } ?: error("the Darija voice made no sound")
+        synth.release()
+        val sound = FloatArray(rate / 2) + ai.alal.desktop.voice.Resample.to(spoken.samples, spoken.sampleRate, rate) + FloatArray(rate * 3 / 2)
+        val recognizer = ai.alal.desktop.voice.VoiceParts.recognizerFor(asr.dir)
+        try {
+            check(recognizer.finish().isEmpty()) { "words were written down before anything was said" }
+            recognizer.accept(sound, sound.size)
+            check(recognizer.turnEnded()) { "the end of the sentence was not noticed" }
+            val started = System.nanoTime()
+            val heard = recognizer.finish()
+            fun plain(s: String) = s.filter { it.isLetter() || it == ' ' }
+            println(
+                "self-test: Darija voice made ${"%.2f".format(spoken.seconds)} s of speech, written down in ${"%.1f".format((System.nanoTime() - started) / 1e9)} s " +
+                    "as “$heard”, word error rate ${"%.2f".format(ai.alal.desktop.voice.WordErrors.rate(plain(said), plain(heard)))}"
+            )
+            check(heard.isNotBlank()) { "nothing was written down" }
+        } finally {
+            recognizer.release()
+        }
+    }
+
+    /** `Alal --self-test-list`: every file Alal offers to download, one JSON object per line, for scripts/check-downloads.py. */
+    fun list(): Int {
+        ModelCatalog.loadBundled()
+        for (offer in ai.alal.desktop.ui.Offers(File("/")).all()) for (item in offer.items) {
+            println(
+                org.json.JSONObject().put("id", offer.id).put("name", offer.name).put("url", item.url).put("size", item.sizeBytes)
+                    .put("sha256", item.sha256).put("licence", offer.licence).put("page", offer.page)
+            )
+        }
+        return 0
+    }
+
+    /**
+     * `Alal --self-test-get <id>...`: downloads what the list calls by these ids through the app's
+     * own download path and installs it. Needs the internet, so no build runs it. It writes only
+     * into a scratch data folder: XDG_DATA_HOME must be set.
+     */
+    fun get(ids: List<String>): Int = try {
+        check(System.getenv("XDG_DATA_HOME")?.startsWith("/") == true) { "set XDG_DATA_HOME to a scratch folder first" }
+        ModelCatalog.loadBundled()
+        val offers = ai.alal.desktop.ui.Offers(DataDir.default())
+        val gate = ai.alal.desktop.net.NetworkGate { ai.alal.desktop.net.NetConfig(allowed = true, mode = ai.alal.desktop.net.NetRoute.OFF) }
+        val downloader = ai.alal.desktop.net.Downloader(gate)
+        for (id in ids) {
+            val offer = offers.all().firstOrNull { it.id == id } ?: error("nothing in the list is called $id")
+            val started = System.nanoTime()
+            runBlocking { for (item in offer.items) downloader.fetch(item) { _, _ -> } }
+            val took = (System.nanoTime() - started) / 1e9
+            offers.packs().firstOrNull { "pack:${it.id}" == id }?.let { pack ->
+                val installed = ai.alal.desktop.voice.VoiceLibrary(DataDir.default()).install(pack, offers.packDir(pack.id))
+                check(installed.verified) { "$id was installed without being checked" }
+            }
+            println("self-test: got $id, ${offer.sizeBytes} bytes in ${"%.0f".format(took)} s, checksum verified")
+        }
+        0
+    } catch (e: Throwable) {
+        println("self-test: get FAILED: ${e.message ?: e.javaClass.simpleName}")
+        1
+    }
+
     fun voice(): Int = try {
         val version = ai.alal.desktop.voice.SherpaLib.version()
         check(version.startsWith("1.13.8")) { "the speech engine is version $version, not the pinned 1.13.8" }
@@ -114,8 +180,10 @@ object SelfTest {
                 "sound output ${if (ai.alal.desktop.voice.JavaSoundOut().available) "visible" else "NOT visible"}"
         )
         val packs = ai.alal.desktop.voice.VoiceLibrary(DataDir.default()).installed()
-        val voice = packs.firstOrNull { it.voice != null }
-        val recognition = packs.firstOrNull { it.kind == ai.alal.desktop.voice.PackKind.Recognition }
+        val darija = ai.alal.app.voice.stt.SttPacks.darija.id
+        packs.firstOrNull { it.id == darija }?.let { asr -> packs.firstOrNull { it.id == ai.alal.app.voice.neural.VoicePacks.DARIJA_ID }?.let { darija(it, asr) } }
+        val voice = packs.firstOrNull { it.voice != null && it.id != ai.alal.app.voice.neural.VoicePacks.DARIJA_ID }
+        val recognition = packs.firstOrNull { it.kind == ai.alal.desktop.voice.PackKind.Recognition && it.id != darija }
         if (voice == null) {
             println("self-test: no voice pack installed, speech was not synthesised")
         } else {
@@ -142,7 +210,7 @@ object SelfTest {
                 val rate = ai.alal.desktop.voice.Microphone.SAMPLE_RATE
                 fun hear(speech16k: FloatArray): String {
                     val all = FloatArray(rate * 3 / 10) + speech16k + FloatArray(rate * 3 / 2)
-                    val recognizer = ai.alal.desktop.voice.SherpaRecognizer(recognition.dir)
+                    val recognizer = ai.alal.desktop.voice.VoiceParts.recognizerFor(recognition.dir)
                     try {
                         var at = 0
                         val chunk = rate / 10

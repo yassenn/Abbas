@@ -26,14 +26,14 @@ import ai.alal.desktop.images.SdImageEngine
 import ai.alal.desktop.models.ModelCheckCache
 import ai.alal.app.data.ModelConfig
 import ai.alal.desktop.data.SettingsDao
+import ai.alal.desktop.images.ImageChoice
 import ai.alal.desktop.images.ImageModels
+import ai.alal.desktop.models.ChatModels
 import ai.alal.desktop.net.Downloader
 import ai.alal.desktop.net.Downloads
 import ai.alal.desktop.net.Net
-import ai.alal.desktop.net.NetFeature
 import ai.alal.desktop.net.Remote
-import ai.alal.desktop.net.Sources
-import ai.alal.desktop.voice.PackDownload
+import ai.alal.desktop.voice.PackKind
 import ai.alal.desktop.mail.MailAccounts
 import ai.alal.desktop.mail.MailCenter
 import ai.alal.desktop.net.NetConfig
@@ -55,6 +55,9 @@ class CatalogueUi {
     var version by mutableStateOf(ModelCatalog.version)
 }
 
+/** A file to delete, once the person has said yes. */
+class Deleting(val name: String, val sizeBytes: Long, val delete: () -> Unit)
+
 /** What exists once the encrypted store is open. */
 class Session(
     val settings: SettingsRepository,
@@ -73,31 +76,92 @@ class Session(
     private val store: SettingsDao,
     private val scope: CoroutineScope,
 ) {
-    val modelsDir = File(dataDir, "models")
     val catalogue = CatalogueUi()
+    val offers = Offers(dataDir)
 
-    /** Where a model from the list is, or would be, once downloaded. The list's file names are plain names. */
-    fun modelFile(entry: ModelConfig) = File(modelsDir, File(entry.ggufFile).name)
+    /** The download waiting for the person to allow the network, or not. */
+    var asked by mutableStateOf<Offer?>(null)
 
-    fun downloadModel(entry: ModelConfig) = downloads.start(
-        "model:${entry.id}", entry.name,
-        listOf(Remote(NetFeature.ModelDownloads, entry.baseUrl + entry.ggufFile, entry.sha256.orEmpty(), 0L, modelFile(entry))),
-    )
+    /** The file the person is asked about before it is deleted. */
+    var deleting by mutableStateOf<Deleting?>(null)
 
-    fun downloadImageModel() {
-        val file = File(File(dataDir, "image-models"), ImageModels.BUILTIN_FILE)
-        downloads.start(
-            IMAGE_DOWNLOAD, ImageModels.BUILTIN_NAME,
-            listOf(Remote(NetFeature.ImageDownload, Sources.imageModelUrl, ImageModels.BUILTIN_SHA256, ImageModels.BUILTIN_BYTES, file)),
-        ) { images.setModel(file) }
+    /** Changes when a model file was deleted, so that the lists look again. */
+    var filesVersion by mutableStateOf(0)
+        private set
+
+    /** A page that no browser could be started for, to be shown instead. */
+    var pageNotOpened by mutableStateOf<String?>(null)
+
+    fun modelFile(entry: ModelConfig) = offers.modelFile(entry)
+
+    /** Starts or goes on with a download; with the network off it asks first. It never turns the network on. */
+    fun ask(offer: Offer, networkAllowed: Boolean) {
+        if (networkAllowed) get(offer) else asked = offer
     }
 
-    fun downloadPack(pack: PackDownload) {
-        val archive = File(File(dataDir, "downloads"), File(pack.archiveName).name)
-        downloads.start(
-            "pack:${pack.id}", pack.name,
-            listOf(Remote(NetFeature.VoiceDownloads, pack.url, pack.sha256, pack.sizeBytes, archive)),
-        ) { voice.importDownloaded(archive) }
+    /** Turns “Allow network” on or off, for the switch beside a download. */
+    fun allowNetwork(on: Boolean) {
+        settings.update { it.copy(networkAllowed = on) }
+        Net.config = NetConfig.from(settings.settings.value)
+    }
+
+    fun get(offer: Offer) {
+        if (downloads.state.value.containsKey(offer.id)) return downloads.resume(offer.id)
+        downloads.start(offer.id, offer.name, offer.items) { finish(offer) }
+    }
+
+    /** What follows a finished download: its feature starts using it. */
+    private suspend fun finish(offer: Offer) {
+        val file = offer.items.first().target
+        when {
+            offer.id.startsWith("image:") -> images.setModel(file)
+            offer.id.startsWith("pack:") -> offers.packs().firstOrNull { "pack:${it.id}" == offer.id }?.let { voice.importDownloaded(it, offers.packDir(it.id)) }
+            // With no chat model in use, the one just downloaded is what the person was waiting for.
+            else -> if (chat.state.value.let { !it.busy && (it.model is ModelState.None || it.model is ModelState.Failed) }) chat.loadModel(file.path, check = true)
+        }
+    }
+
+    fun downloadModel(entry: ModelConfig) = get(offers.chat(entry))
+
+    fun imageOffers(): List<Offer> = ImageModels.choices.map(offers::image)
+
+    /** Packs that are not on this computer, the recommended ones first. */
+    fun packOffers(voice: Boolean = true, recognition: Boolean = true): List<Offer> =
+        this.voice.downloadable().filter { if (it.kind == PackKind.Voice) voice else recognition }.sortedBy { !it.recommended }.map(offers::pack)
+
+    fun openPage(url: String) {
+        if (!openInBrowser(url)) pageNotOpened = url
+    }
+
+    /** Asks whether to delete a downloaded chat model. */
+    fun askDeleteModel(entry: ModelConfig) {
+        val file = modelFile(entry)
+        deleting = Deleting(entry.name, file.length()) {
+            scope.launch {
+                val loaded = (chat.state.value.model as? ModelState.Ready)?.model?.path
+                try {
+                    if (loaded == file.path) chat.unloadForOtherWork()
+                } catch (_: IllegalStateException) {
+                    return@launch
+                }
+                if (settings.settings.value.defaultModelPath == file.path) settings.update { it.copy(defaultModelPath = "") }
+                withContext(Dispatchers.IO) { file.delete() }
+                filesVersion++
+            }
+        }
+    }
+
+    /** Asks whether to delete a downloaded image model. */
+    fun askDeleteImage(choice: ImageChoice) {
+        val file = offers.imageFile(choice)
+        deleting = Deleting(choice.name, file.length()) {
+            scope.launch {
+                if (images.state.value.running) return@launch
+                if (images.state.value.model?.path == file.absolutePath) images.removeModel()
+                withContext(Dispatchers.IO) { file.delete() }
+                filesVersion++
+            }
+        }
     }
 
     /** Asks for a newer signed model list. The list in use stays unless a newer one verifies. */
@@ -117,7 +181,6 @@ class Session(
     }
 
     companion object {
-        const val IMAGE_DOWNLOAD = "image"
         const val KEY_CATALOGUE = "catalog_json"
         const val KEY_CATALOGUE_SIG = "catalog_sig"
     }
@@ -216,7 +279,7 @@ class AppModel(
         val chat = ChatController(
             engine, state.database.messages, scope,
             settings = { settings.settings.value },
-            catalogue = { ModelCatalog.models },
+            catalogue = { ChatModels.all },
             checker = checks::check,
             knowledge = DocumentSearch(state.database.knowledge),
             online = online,

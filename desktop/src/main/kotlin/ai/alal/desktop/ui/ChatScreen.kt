@@ -67,12 +67,17 @@ import ai.alal.desktop.chat.ChatState
 import ai.alal.desktop.chat.Conversation
 import ai.alal.desktop.chat.ModelState
 import ai.alal.desktop.chat.Role
+import ai.alal.desktop.models.ChatModels
+import ai.alal.desktop.net.DownloadState
 import java.io.File
 
 /** Which of the chat screen's dialogs is open. Kept outside the screen so it can be shown from code. */
 class ChatUi {
     var renaming by mutableStateOf<Conversation?>(null)
     var deleting by mutableStateOf<Conversation?>(null)
+
+    /** The voice feature whose missing pack is being offered. */
+    var need by mutableStateOf<VoiceNeed?>(null)
 }
 
 /** What the chat screen needs from the document library. */
@@ -89,6 +94,7 @@ class ChatDocuments(
 @Composable
 fun ChatScreen(
     state: ChatState, controller: ChatController, onPickModel: () -> Unit, ui: ChatUi, center: VoiceCenter, documents: ChatDocuments,
+    session: Session, downloads: Map<String, DownloadState>, networkAllowed: Boolean, onOpenModels: () -> Unit,
 ) {
     val voice = ChatVoice(
         center,
@@ -96,11 +102,18 @@ fun ChatScreen(
         center.speaker.state.collectAsState().value,
         center.dictation.state.collectAsState().value,
         center.conversation.state.collectAsState().value,
+        onNeed = { ui.need = it },
     )
     Row(Modifier.fillMaxSize()) {
         ConversationList(state, controller, ui)
         Divider()
-        ConversationPane(state, controller, onPickModel, documents, voice)
+        ConversationPane(state, controller, onPickModel, documents, voice) { ChatModelOffer(state, session, downloads, networkAllowed, onOpenModels) }
+    }
+    ui.need?.let { need ->
+        VoiceNeedDialog(
+            need, session, downloads, networkAllowed, hasVoice = voice.voice.voice != null, hasRecognition = voice.voice.recognition != null,
+            onClose = { ui.need = null },
+        )
     }
 }
 
@@ -211,7 +224,7 @@ private fun HeaderSwitch(label: String, on: Boolean, enabled: Boolean = true, on
 }
 
 @Composable
-private fun ConversationPane(state: ChatState, controller: ChatController, onPickModel: () -> Unit, documents: ChatDocuments, voice: ChatVoice) {
+private fun ConversationPane(state: ChatState, controller: ChatController, onPickModel: () -> Unit, documents: ChatDocuments, voice: ChatVoice, modelOffer: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         val model = state.model
         val open = state.conversations.firstOrNull { it.id == state.currentId }
@@ -250,7 +263,9 @@ private fun ConversationPane(state: ChatState, controller: ChatController, onPic
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.messages.isEmpty()) {
-                Text(
+                val missing = !state.useCloud && (model is ModelState.None || model is ModelState.Failed)
+                if (missing) Box(Modifier.align(Alignment.Center).padding(Space.xl).widthIn(max = 480.dp)) { modelOffer() }
+                else Text(
                     if (state.useCloud) "Ask anything. ${state.cloudAvailable} writes the reply, so this chat leaves this computer."
                     else if (model is ModelState.Ready) "Ask anything. The reply is written on this computer."
                     else "Load a model to start. It runs on this computer and nothing you write leaves it.",
@@ -310,6 +325,26 @@ private fun ConversationPane(state: ChatState, controller: ChatController, onPic
                 }
             }
         }
+    }
+}
+
+/** In place of the first message while there is no model: the recommended one, to download or load here. */
+@Composable
+private fun ChatModelOffer(state: ChatState, session: Session, downloads: Map<String, DownloadState>, networkAllowed: Boolean, onOpenModels: () -> Unit) {
+    val entry = ChatModels.offered.firstOrNull() ?: return
+    val offer = remember(entry) { session.offers.chat(entry) }
+    val file = session.modelFile(entry)
+    val here = remember(downloads[offer.id] == null, session.filesVersion) { file.isFile }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
+        Text(
+            "Chat needs a model. It runs on this computer and nothing you write leaves it.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OfferRow(
+            offer, session, downloads, networkAllowed,
+            here = if (!here) null else ({ OutlinedButton(onClick = { session.chat.loadModel(file.path, check = true) }, enabled = !state.busy) { Text("Load this model") } }),
+        )
+        TextButton(onClick = onOpenModels) { Text("See all ${ChatModels.offered.size} models") }
     }
 }
 
@@ -402,10 +437,14 @@ private fun AssistantMessage(message: ChatMessage, voice: ChatVoice) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (!message.streaming && message.text.isNotBlank() && voice.voice.canSpeak && !voice.talk.active) {
+        if (!message.streaming && message.text.isNotBlank() && voice.voice.output && !voice.talk.active) {
             val reading = voice.speaker.speakingId == message.id
             TextButton(
-                onClick = { if (reading) voice.center.speaker.stop() else voice.center.speaker.speak(message.id, message.text) },
+                onClick = {
+                    if (reading) voice.center.speaker.stop()
+                    else if (voice.voice.voice == null) voice.onNeed(VoiceNeed.ReadAloud)
+                    else voice.center.speaker.speak(message.id, message.text)
+                },
                 contentPadding = PaddingValues(horizontal = Space.s),
             ) {
                 Icon(if (reading) AlalIcons.Stop else AlalIcons.Speak, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -494,6 +533,8 @@ class ChatVoice(
     val speaker: SpeakerState,
     val dictation: DictationState,
     val talk: TalkState,
+    /** Offers the pack a feature is missing. */
+    val onNeed: (VoiceNeed) -> Unit,
 )
 
 /** Above the message box: voice problems, what is being heard, and conversation mode's state. */
@@ -549,8 +590,11 @@ private fun VoiceBar(voice: ChatVoice, canStart: Boolean) {
             maxLines = 2,
             modifier = Modifier.padding(horizontal = Space.xl).padding(bottom = Space.s),
         )
-        voice.voice.canSpeak && voice.voice.canListen -> Row(Modifier.fillMaxWidth().padding(horizontal = Space.xl), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = center.conversation::start, enabled = canStart) { Text("Start conversation mode") }
+        voice.voice.output && voice.voice.microphone -> Row(Modifier.fillMaxWidth().padding(horizontal = Space.xl), horizontalArrangement = Arrangement.End) {
+            val complete = voice.voice.canSpeak && voice.voice.canListen
+            TextButton(onClick = { if (complete) center.conversation.start() else voice.onNeed(VoiceNeed.Conversation) }, enabled = canStart || !complete) {
+                Text("Start conversation mode")
+            }
         }
     }
 }
@@ -585,13 +629,14 @@ private fun Composer(generating: Boolean, canStop: Boolean, onSend: (String) -> 
             },
         )
         Spacer(Modifier.width(Space.m))
-        if (voice.voice.canListen && !voice.talk.active) {
+        if (voice.voice.microphone && !voice.talk.active) {
             // Push to talk: one click starts listening, the next puts what was said in the box.
             val listening = voice.dictation.listening
             Tip(if (listening) "Stop listening" else "Speak a message") {
                 FilledTonalIconButton(
                     onClick = {
                         if (listening) voice.center.dictation.stop()
+                        else if (!voice.voice.canListen) voice.onNeed(VoiceNeed.Microphone)
                         else voice.center.dictation.start { said -> draft = SpeechText.joinDictation(draft, said) }
                     },
                     modifier = Modifier.size(Space.touch),

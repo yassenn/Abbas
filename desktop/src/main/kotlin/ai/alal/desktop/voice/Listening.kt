@@ -88,7 +88,8 @@ class Dictation(
 
     private fun listen(): String {
         val recognizer = recognizer()
-            ?: throw IllegalStateException("No speech recognition pack is installed. Import one on the Voice screen.")
+            ?: throw IllegalStateException("No speech recognition pack is installed. Get one on the Voice screen.")
+        val said = StringBuilder()
         try {
             microphone.open().use { mic ->
                 val frame = FloatArray(Microphone.FRAME)
@@ -98,9 +99,11 @@ class Dictation(
                     if (n == 0) continue
                     val heard = TranscriptText.tidy(recognizer.accept(frame, n))
                     _state.update { if (it.listening) it.copy(heard = heard) else it }
+                    // This kind stops hearing at its length limit: write that part down and go on.
+                    if (!recognizer.streaming && recognizer.turnEnded()) said.append(' ').append(recognizer.finish())
                 }
             }
-            return TranscriptText.tidy(recognizer.finish())
+            return TranscriptText.tidy(said.append(' ').append(recognizer.finish()).toString().trim())
         } finally {
             recognizer.release()
         }
@@ -271,7 +274,7 @@ class ConversationLoop(
 
     private fun listen() {
         val recognizer = recognizer()
-            ?: throw IllegalStateException("No speech recognition pack is installed. Import one on the Voice screen.")
+            ?: throw IllegalStateException("No speech recognition pack is installed. Get one on the Voice screen.")
         val speech = detector()
         _state.update { it.copy(bargeIn = speech != null) }
         // Speakers, not a headset, are assumed: more speech is needed before a reply is cut off.

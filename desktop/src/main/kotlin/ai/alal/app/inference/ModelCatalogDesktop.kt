@@ -143,13 +143,17 @@ object ModelCatalog {
             strengths = strengths.filter { it in STRENGTHS },
             sha256 = o.optString("sha256").lowercase(),
         )
+        return m.takeIf(::acceptable)
+    }
+
+    /** The content checks every model in a list must pass, signed or compiled into the app. */
+    internal fun acceptable(m: ModelConfig): Boolean {
         val sha = m.sha256
-        val ok = validateCustomModel(m) == null &&
+        return validateCustomModel(m) == null &&
             m.baseUrl.startsWith("https://huggingface.co/") &&
             sha != null && SHA256.matches(sha) &&
             m.estimatedRamBytes in 100_000_000L..64_000_000_000L &&
             m.contextSize in 1024..32768
-        return m.takeIf { ok }
     }
 
     private fun verify(bytes: ByteArray, sigBase64: String): Boolean = runCatching {

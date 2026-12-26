@@ -66,6 +66,9 @@ class VoiceParts(
     val detector: () -> SpeechDetector?,
 ) {
     companion object {
-        fun real() = VoiceParts(SherpaSynthesizer(), JavaSoundOut(), JavaSoundMic(), { SherpaRecognizer(it) }, { SherpaVad.orNull() })
+        /** The recogniser that runs the kind of pack in [dir]. */
+        fun recognizerFor(dir: File): TurnRecognizer = if (AudioRecognizer.handles(dir)) AudioRecognizer(dir) else SherpaRecognizer(dir)
+
+        fun real() = VoiceParts(SherpaSynthesizer(), JavaSoundOut(), JavaSoundMic(), { recognizerFor(it) }, { SherpaVad.orNull() })
     }
 }

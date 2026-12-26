@@ -210,7 +210,7 @@ class DownloadTest {
     }
 
     @Test
-    fun `cancelling stops at once, keeps what arrived and can be continued`() = runBlocking {
+    fun `pausing stops at once, keeps what arrived and can be continued`() = runBlocking {
         net.server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val from = request.getHeader("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
@@ -224,26 +224,71 @@ class DownloadTest {
         downloads.start("m", "Model", listOf(item()))
         withTimeout(10_000) { while (part.length() < 20_000) delay(20) }
         val started = System.nanoTime()
-        downloads.cancel("m")
-        assertNull(downloads.state.value["m"])
+        downloads.pause("m")
+        assertTrue(downloads.state.value["m"]!!.paused)
         delay(500)
         val kept = part.length()
         delay(500)
-        assertEquals("nothing more arrives after cancelling", kept, part.length())
+        assertEquals("nothing more arrives after pausing", kept, part.length())
         assertTrue(kept in 1 until data.size)
         assertFalse(target.exists())
         assertTrue((System.nanoTime() - started) / 1_000_000 < 5_000)
 
-        var after = false
-        downloads.start("m", "Model", listOf(item())) { after = true }
+        downloads.resume("m")
         withTimeout(10_000) { downloads.state.first { it["m"] == null } }
-        assertTrue(after)
         assertEquals("bytes=$kept-", ranges.last())
         assertArrayEquals(data, target.readBytes())
     }
 
     @Test
-    fun `a failed download says why and waits to be dismissed`() = runBlocking {
+    fun `cancelling deletes what arrived, and a new start begins again`() = runBlocking {
+        net.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                ranges += request.getHeader("Range").orEmpty()
+                val response = MockResponse().setBody(Buffer().write(data))
+                return if (ranges.size == 1) response.throttleBody(20_000, 100, TimeUnit.MILLISECONDS) else response
+            }
+        }
+        val downloads = Downloads(CoroutineScope(Dispatchers.Default), Downloader(net.gate)::fetch)
+        downloads.start("m", "Model", listOf(item()))
+        withTimeout(10_000) { while (part.length() < 20_000) delay(20) }
+        downloads.cancel("m")
+        assertNull(downloads.state.value["m"])
+        withTimeout(10_000) { while (part.exists()) delay(20) }
+        assertFalse(target.exists())
+
+        // Started again right after a cancel: the clean-up must not take the new download's file.
+        var after = false
+        downloads.start("m", "Model", listOf(item())) { after = true }
+        withTimeout(10_000) { downloads.state.first { it["m"] == null } }
+        assertTrue(after)
+        assertEquals("", ranges.last())
+        assertArrayEquals(data, target.readBytes())
+    }
+
+    @Test
+    fun `several files count as one download, and one that is already here is not fetched again`() = runBlocking {
+        serveWithRanges()
+        val second = File(dir, "second.bin")
+        val items = listOf(item().copy(sizeBytes = data.size.toLong()), item().copy(sizeBytes = data.size.toLong(), target = second))
+        target.parentFile.mkdirs()
+        target.writeBytes(data)
+        val before = net.server.requestCount
+        val totals = CopyOnWriteArrayList<Long>()
+        val downloads = Downloads(CoroutineScope(Dispatchers.Default)) { item, progress ->
+            Downloader(net.gate).fetch(item) { read, total -> progress(read, total) }
+        }
+        val watch = launch { downloads.state.collect { all -> all["m"]?.let { totals += it.total } } }
+        downloads.start("m", "Model", items)
+        withTimeout(10_000) { while (!second.isFile || downloads.state.value["m"] != null) delay(20) }
+        watch.cancelAndJoin()
+        assertEquals(before + 1, net.server.requestCount)
+        assertArrayEquals(data, second.readBytes())
+        assertTrue(totals.all { it == 0L || it == 2L * data.size })
+    }
+
+    @Test
+    fun `a failed download says why and waits`() = runBlocking {
         serveWithRanges()
         val downloads = Downloads(CoroutineScope(Dispatchers.Default), Downloader(net.gate)::fetch)
         var after = false

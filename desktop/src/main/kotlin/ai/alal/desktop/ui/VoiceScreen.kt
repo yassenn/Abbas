@@ -85,7 +85,7 @@ fun VoiceScreen(
             Column(Modifier.selectableGroup().padding(vertical = Space.s)) {
                 if (state.voices.isEmpty()) {
                     Text(
-                        "No voice yet. Import a voice pack and Alal can read replies aloud.",
+                        "No voice yet. Get one below and Alal can read replies aloud.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(Space.l),
@@ -99,16 +99,19 @@ fun VoiceScreen(
 
         SettingsGroup("Speech recognition") {
             Column(Modifier.padding(vertical = Space.s)) {
-                val pack = state.recognition
-                if (pack == null) {
+                if (state.recognitions.isEmpty()) {
                     Text(
-                        "No speech recognition pack yet. Import one to speak your messages and to use conversation mode.",
+                        "No speech recognition pack yet. Get one below to speak your messages and to use conversation mode.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(Space.l),
                     )
-                } else {
-                    PackRow(pack, selected = null, onSelect = {}, onDelete = { ui.deleting = pack })
+                }
+                state.recognitions.forEach { pack ->
+                    PackRow(
+                        pack, selected = if (state.recognitions.size > 1) pack.id == state.recognition?.id else null,
+                        onSelect = { center.chooseRecognition(pack.id) }, onDelete = { ui.deleting = pack },
+                    )
                 }
             }
         }
@@ -181,6 +184,10 @@ fun VoiceScreen(
                     "a sound output".takeIf { !state.output },
                     "a loaded model that is not busy".takeIf { !canTalk },
                 )
+                if (state.voice == null || state.recognition == null) {
+                    session.packOffers(voice = state.voice == null, recognition = state.recognition == null).filter { it.recommended }
+                        .forEach { OfferRow(it, session, downloads, networkAllowed) }
+                }
                 Button(onClick = onStartConversation, enabled = missing.isEmpty()) { Text("Start conversation") }
                 if (missing.isNotEmpty()) {
                     Text(
@@ -199,29 +206,17 @@ fun VoiceScreen(
             }
         }
 
-        val available = remember(state.packs) { center.notInstalled() }
-        val toGet = remember(state.packs) { center.downloadable().associateBy { it.archiveName } }
-        if (available.isNotEmpty()) {
-            SettingsGroup("Packs Alal knows") {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.s), modifier = Modifier.padding(Space.l)) {
-                    Text(
-                        (if (networkAllowed) "Download a pack here, or import" else "$DOWNLOADS_OFF Or import") +
-                            " the archive with this exact file name. Alal checks it before using it.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    available.forEach { (name, archive) ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-                            Text("$name: $archive", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            toGet[archive]?.let { pack ->
-                                DownloadControl(
-                                    downloads["pack:${pack.id}"], networkAllowed,
-                                    if (pack.sizeBytes > 0) "Download (${formatSize(pack.sizeBytes)})" else "Download",
-                                    onStart = { session.downloadPack(pack) }, onCancel = { session.downloads.cancel("pack:${pack.id}") },
-                                )
-                            }
-                        }
+        for ((title, offers) in listOf(
+            "Voices to download" to remember(state.packs) { session.packOffers(recognition = false) },
+            "Speech recognition to download" to remember(state.packs) { session.packOffers(voice = false) },
+        )) {
+            if (offers.isEmpty()) continue
+            SettingsGroup(title) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.l), modifier = Modifier.padding(Space.l)) {
+                    if (!networkAllowed) {
+                        Text(DOWNLOADS_OFF, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    offers.forEach { OfferRow(it, session, downloads, networkAllowed) }
                 }
             }
         }

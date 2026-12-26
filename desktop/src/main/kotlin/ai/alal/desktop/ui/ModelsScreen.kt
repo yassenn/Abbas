@@ -40,6 +40,8 @@ import ai.alal.desktop.images.ImageModels
 import ai.alal.desktop.images.ImagesState
 import ai.alal.desktop.images.MemoryPolicy
 import ai.alal.desktop.models.Memory
+import androidx.compose.material3.TextButton
+import ai.alal.desktop.models.ChatModels
 import java.io.File
 
 /** The loaded model, importing a local file, and the signed model list with what fits this computer. */
@@ -111,7 +113,7 @@ fun ModelsScreen(
                 }
                 Text(
                     if (networkAllowed) "Download a model from the list below, or import a GGUF file you already have. Either way, a file from the list is checked against the list's checksum before it is used."
-                    else "The network is off, so Alal downloads nothing. Import a GGUF file you already have, or turn on “Allow network” in Settings to download from the list below. A file from the list is checked against the list's checksum before it is used.",
+                    else "The network is off, so Alal downloads nothing. Import a GGUF file you already have, or choose Download below: it asks before the network is allowed. A file from the list is checked against the list's checksum before it is used.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -137,7 +139,7 @@ fun ModelsScreen(
                             Fact("Runs on", "CPU. It is loaded when you generate an image, not before.")
                             Fact(
                                 "Checked",
-                                if (image.checked) "Checksum matches ${ImageModels.BUILTIN_NAME}, the image model Alal knows"
+                                if (image.checked) "Checksum matches ${image.name} in Alal's list"
                                 else "Not a model Alal has a checksum for, so its checksum was not checked",
                             )
                         }
@@ -152,19 +154,25 @@ fun ModelsScreen(
                         }
                         if (image != null) OutlinedButton(onClick = onRemoveImage, enabled = !images.running) { Text("Stop using this model") }
                     }
-                    if (image == null) {
-                        DownloadControl(
-                            downloads[Session.IMAGE_DOWNLOAD], networkAllowed, "Download ${ImageModels.BUILTIN_NAME} (${formatSize(ImageModels.BUILTIN_BYTES)})",
-                            onStart = session::downloadImageModel, onCancel = { session.downloads.cancel(Session.IMAGE_DOWNLOAD) },
+                    session.imageOffers().zip(ImageModels.choices).forEach { (offer, choice) ->
+                        val file = session.offers.imageFile(choice)
+                        val here = remember(downloads[offer.id] == null, session.filesVersion) { file.isFile }
+                        val need = MemoryPolicy.imageNeed(choice.sizeBytes)
+                        OfferRow(
+                            offer, session, downloads, networkAllowed,
+                            "needs about ${formatSize(need)} of memory" + if (totalRam > 0 && need + 2_000_000_000L > totalRam) ", too much for this computer" else "",
+                            here = if (!here) null else ({
+                                val inUse = image?.path == file.absolutePath
+                                OutlinedButton(onClick = { session.images.setModel(file) }, enabled = !inUse && !images.running && !images.checking) {
+                                    Text(if (inUse) "In use" else "Use this model")
+                                }
+                                TextButton(onClick = { session.askDeleteImage(choice) }, enabled = !images.running) { Text("Delete") }
+                            }),
                         )
                     }
                     images.notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-                    val need = MemoryPolicy.imageNeed(ImageModels.BUILTIN_BYTES)
                     Text(
-                        "Alal knows one image model by checksum: ${ImageModels.BUILTIN_NAME} (${ImageModels.BUILTIN_FILE}, ${formatSize(ImageModels.BUILTIN_BYTES)}). " +
-                            "It needs about ${formatSize(need)} of memory" +
-                            (if (totalRam > 0) (if (need + 2_000_000_000L <= totalRam) ", which fits this computer. " else ", which is too much for this computer (${formatSize(totalRam)}). ") else ". ") +
-                            "Other Stable Diffusion files (.gguf, .safetensors, .ckpt) can be imported too. " +
+                        "Other Stable Diffusion files (.gguf, .safetensors, .ckpt) can be imported too. " +
                             "The chat model makes room for the image model when memory is short, and comes back when you leave Images.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -177,9 +185,22 @@ fun ModelsScreen(
             Column {
                 // Read so that the list is drawn again when an update is accepted.
                 session.catalogue.version
-                ModelCatalog.models.forEachIndexed { index, entry ->
+                ChatModels.offered.forEachIndexed { index, entry ->
                     if (index > 0) Box(Modifier.fillMaxWidth().padding(horizontal = Space.l).height(1.dp).background(MaterialTheme.colorScheme.hairline))
-                    CatalogueRow(entry, totalRam, session, downloads["model:${entry.id}"], networkAllowed, canLoad = !busy && model !is ModelState.Loading)
+                    CatalogueRow(entry, totalRam, session, downloads, networkAllowed, canLoad = !busy && model !is ModelState.Loading)
+                }
+            }
+        }
+        val older = remember(session.catalogue.version, session.filesVersion) { ChatModels.legacy.filter { session.modelFile(it).isFile } }
+        if (older.isNotEmpty()) {
+            SettingsGroup("Older models on this computer") {
+                Column {
+                    Text(
+                        "Newer models in the list above do better. These still work.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = Space.l).padding(top = Space.l),
+                    )
+                    older.forEach { CatalogueRow(it, totalRam, session, downloads, networkAllowed, canLoad = !busy && model !is ModelState.Loading) }
                 }
             }
         }
@@ -192,7 +213,7 @@ fun ModelsScreen(
             )
         }
         Text(
-            if (ModelCatalog.verified) "Signed model list, version ${ModelCatalog.version}. Its signature was verified on this computer."
+            if (ModelCatalog.verified) "Signed model list, version ${ModelCatalog.version}. Its signature was verified on this computer. ${ChatModels.extra.size} more models come with this version of Alal."
             else "The signed model list could not be verified, so the list built into this version is shown.",
             style = MaterialTheme.typography.bodyMedium,
             color = if (ModelCatalog.verified) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.warning,
@@ -201,23 +222,20 @@ fun ModelsScreen(
 }
 
 @Composable
-private fun CatalogueRow(entry: ModelConfig, totalRam: Long, session: Session, download: DownloadState?, networkAllowed: Boolean, canLoad: Boolean) {
+private fun CatalogueRow(entry: ModelConfig, totalRam: Long, session: Session, downloads: Map<String, DownloadState>, networkAllowed: Boolean, canLoad: Boolean) {
+    val offer = remember(entry) { session.offers.chat(entry) }
+    val file = session.modelFile(entry)
+    // Looked at again when a download ends or a file is deleted.
+    val here = remember(downloads[offer.id] == null, session.catalogue.version, session.filesVersion) { file.isFile }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(Space.l)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            Text(entry.name, style = MaterialTheme.typography.titleSmall)
-            Text(
-                "${entry.ggufFile} · needs about ${formatSize(entry.estimatedRamBytes)} of memory",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(Modifier.weight(1f)) {
+            OfferRow(
+                offer, session, downloads, networkAllowed, "needs about ${formatSize(entry.estimatedRamBytes)} of memory",
+                here = if (!here) null else ({
+                    OutlinedButton(onClick = { session.chat.loadModel(file.path, check = true) }, enabled = canLoad) { Text("Load this model") }
+                    TextButton(onClick = { session.askDeleteModel(entry) }, enabled = canLoad) { Text("Delete") }
+                }),
             )
-            val file = session.modelFile(entry)
-            // Looked at again when a download ends.
-            val here = remember(download == null, session.catalogue.version) { file.isFile }
-            if (here) {
-                OutlinedButton(onClick = { session.chat.loadModel(file.path, check = true) }, enabled = canLoad) { Text("Load this model") }
-            } else {
-                DownloadControl(download, networkAllowed, "Download", onStart = { session.downloadModel(entry) }, onCancel = { session.downloads.cancel("model:${entry.id}") })
-            }
         }
         Spacer(Modifier.width(Space.l))
         when (Memory.fits(entry, totalRam)) {

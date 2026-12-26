@@ -1,8 +1,13 @@
 package ai.alal.desktop.voice
 
 import ai.alal.app.voice.VoiceSettings
+import ai.alal.app.voice.neural.VoicePack
 import ai.alal.app.voice.neural.VoiceSpeaker
 import ai.alal.app.voice.neural.VoiceSpeakers
+import ai.alal.app.voice.stt.PackFile
+import ai.alal.app.voice.stt.SttKind
+import ai.alal.app.voice.stt.SttPack
+import ai.alal.app.voice.stt.SttPacks
 import ai.alal.app.voice.stt.TurnRecognizer
 import ai.alal.desktop.chat.ChatController
 import ai.alal.desktop.data.SettingsDao
@@ -24,6 +29,8 @@ data class VoiceState(
     val packs: List<InstalledPack> = emptyList(),
     /** The chosen voice, the speaker within it and the speed: the Android app's settings class. */
     val settings: VoiceSettings = VoiceSettings(),
+    /** The chosen speech recognition pack. */
+    val recognitionId: String? = null,
     /** What is being imported right now, in words for the person. */
     val working: String? = null,
     val problem: String? = null,
@@ -31,7 +38,11 @@ data class VoiceState(
     val output: Boolean = false,
 ) {
     val voices: List<InstalledPack> get() = packs.filter { it.kind == PackKind.Voice }
-    val recognition: InstalledPack? get() = packs.firstOrNull { it.kind == PackKind.Recognition }
+    val recognitions: List<InstalledPack> get() = packs.filter { it.kind == PackKind.Recognition }
+
+    /** The pack that writes down what is said: the chosen one, else the English one, else any. */
+    val recognition: InstalledPack?
+        get() = recognitions.firstOrNull { it.id == recognitionId } ?: recognitions.firstOrNull { it.id == SttPacks.english.id } ?: recognitions.firstOrNull()
 
     /** The voice replies are read with: the chosen one, or the first installed. */
     val voice: InstalledPack? get() = voices.firstOrNull { it.id == settings.packId } ?: voices.firstOrNull()
@@ -39,9 +50,44 @@ data class VoiceState(
     val canListen: Boolean get() = recognition != null && microphone
 }
 
-/** Everything voice does, without any UI: packs, the chosen voice, speaking, listening. */
 /** A pack from Alal's list that can be downloaded. */
-data class PackDownload(val id: String, val name: String, val url: String, val sha256: String, val sizeBytes: Long, val archiveName: String)
+data class PackDownload(
+    val id: String, val name: String, val kind: PackKind,
+    /** Its files, each with its own checksum. An archive comes first. */
+    val files: List<PackFile>,
+    val note: String, val licence: String, val recommended: Boolean,
+) {
+    /** The page the pack's first file is published on. */
+    val page: String = files.first().url.let {
+        if ("/releases/download/" in it) it.replace("/releases/download/", "/releases/tag/").substringBeforeLast('/') else it.substringBefore("/resolve/")
+    }
+
+    companion object {
+        /**
+         * Packs whose file was replaced on its host after Alal's list was made (seen 2026-12-26 with
+         * scripts/check-downloads.py). A download could only fail its checksum, so it is not offered;
+         * an archive that does match the list can still be imported.
+         */
+        val WITHDRAWN = setOf("kokoro-int8-multi-lang-v1_1")
+
+        fun of(pack: VoicePack) = PackDownload(
+            pack.id, pack.displayName, PackKind.Voice,
+            pack.files.ifEmpty { listOf(PackFile(pack.archiveName, pack.url, pack.sha256, pack.sizeBytes)) + pack.extraFiles.map { PackFile(it.fileName, it.url, it.sha256, it.sizeBytes) } },
+            // The notes are the Android app's; what they say of phones does not help here.
+            pack.note.split(". ").map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() && "phone" !in it }.joinToString("") { "$it. " }.trim(),
+            pack.license, pack.recommended,
+        )
+
+        fun of(pack: SttPack) = PackDownload(
+            pack.id, pack.displayName, PackKind.Recognition,
+            pack.files.ifEmpty { listOf(PackFile(pack.archiveName, pack.url, pack.sha256, pack.sizeBytes)) },
+            if (pack.kind == SttKind.AUDIO_LLM) "Moroccan Arabic, with the French and English words mixed in. Text appears when you stop talking." else "Text appears while you talk.",
+            pack.license, pack.id == SttPacks.english.id,
+        )
+    }
+}
+
+/** Everything voice does, without any UI: packs, the chosen voice, speaking, listening. */
 
 class VoiceCenter(
     private val library: VoiceLibrary,
@@ -51,11 +97,11 @@ class VoiceCenter(
     private val parts: VoiceParts,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    private val _state = MutableStateFlow(VoiceState(settings = readSettings()))
+    private val _state = MutableStateFlow(VoiceState(settings = readSettings(), recognitionId = store.all()[KEY_RECOGNITION]))
     val state: StateFlow<VoiceState> = _state.asStateFlow()
 
     val speaker = Speaker(scope, parts.synthesizer, parts.out, ::activeVoice)
-    val dictation = Dictation(scope, parts.microphone, ::newRecognizer, io)
+    val dictation = Dictation(scope, parts.microphone, { newRecognizer()?.also { (it as? AudioRecognizer)?.untilStopped() } }, io)
     val conversation = ConversationLoop(scope, chat, speaker, parts.microphone, ::newRecognizer, parts.detector, io)
 
     init {
@@ -66,31 +112,30 @@ class VoiceCenter(
     fun import(source: File) {
         if (_state.value.working != null) return
         _state.update { it.copy(working = "Importing ${source.name}…", problem = null) }
-        scope.launch { importNow(source) }
+        scope.launch { importNow(source) { library.import(source) } }
     }
 
-    /** Installs an archive Alal downloaded, then removes the archive. Waits for an import under way. */
-    suspend fun importDownloaded(source: File) {
+    /** Installs a pack whose files Alal downloaded into [folder], then removes the folder. Waits for an import under way. */
+    suspend fun importDownloaded(pack: PackDownload, folder: File) {
         state.first { it.working == null }
         try {
-            importNow(source)
+            importNow(folder) { library.install(pack, folder) }
         } finally {
-            withContext(io + NonCancellable) { source.delete() }
+            withContext(io + NonCancellable) { folder.deleteRecursively() }
         }
     }
 
     /** Packs Alal can download: every one has a pinned checksum. */
     fun downloadable(): List<PackDownload> =
-        library.notInstalled().filter { it.downloadable && it.extraFiles.isEmpty() && it.url.startsWith("https://") }
-            .map { PackDownload(it.id, it.displayName, it.url, it.sha256, it.sizeBytes, it.archiveName) } +
-            listOfNotNull(library.recognitionToGet()?.let { PackDownload(it.id, "English speech recognition", it.url, it.sha256, it.sizeBytes, it.archiveName) })
+        (library.notInstalled().map(PackDownload::of) + library.recognitionNotInstalled().map(PackDownload::of))
+            .filter { pack -> pack.id !in PackDownload.WITHDRAWN && pack.files.all { it.sha256.isNotBlank() && it.url.startsWith("https://") } }
 
-    private suspend fun importNow(source: File) {
+    private suspend fun importNow(source: File, install: () -> InstalledPack) {
         _state.update { it.copy(working = "Importing ${source.name}…", problem = null) }
         run {
             var problem: String? = null
             try {
-                withContext(io) { library.import(source) }
+                withContext(io) { install() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: PackImportException) {
@@ -132,10 +177,10 @@ class VoiceCenter(
 
     fun dismissProblem() = _state.update { it.copy(problem = null) }
 
-    /** Packs from Alal's list that are not installed, as "name: archive file". */
-    fun notInstalled(): List<Pair<String, String>> =
-        library.notInstalled().map { it.displayName to it.archiveName } +
-            if (_state.value.recognition == null) listOf("English speech recognition" to library.recognitionArchive) else emptyList()
+    fun chooseRecognition(packId: String) {
+        _state.update { it.copy(recognitionId = packId) }
+        scope.launch { withContext(io) { store.put(KEY_RECOGNITION, packId) } }
+    }
 
     private fun activeVoice(): ActiveVoice? {
         val now = _state.value
@@ -184,6 +229,7 @@ class VoiceCenter(
         const val MIN_SPEED = 0.5f
         const val MAX_SPEED = 2.0f
         const val PREVIEW_ID = "preview"
+        private const val KEY_RECOGNITION = "voice_recognition"
         private const val KEY_PACK = "voice_pack"
         private const val KEY_SPEAKER = "voice_speaker"
         private const val KEY_SPEED = "voice_speed"
