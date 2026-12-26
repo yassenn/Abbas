@@ -37,6 +37,8 @@ kotlin {
         // The plain-Kotlin part of the Android app's SttPack.kt, cut out at build time (sttPackShared below).
         kotlin.srcDir(layout.buildDirectory.dir("generated/shared"))
         kotlin.include("ai/alal/app/voice/stt/SttPackShared.kt")
+        // The desktop's network gate, under the Android class name the shared cloud, search and sign-in code calls.
+        kotlin.include("ai/alal/app/net/NetworkPrivacyDesktop.kt")
         // The desktop's offline version of the Android app's ModelCatalog object.
         kotlin.include("ai/alal/app/inference/ModelCatalogDesktop.kt")
         // The patterns apply to every source folder of this set: the desktop code plus the listed shared files.
@@ -131,6 +133,9 @@ dependencies {
     // The HTTP client the Android app uses, same version. Only ai.alal.desktop.net touches it.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.mozilla:rhino:1.7.15.1")
+    // Reads mail over IMAP: the JVM build of the library the Android app uses (android-mail 1.6.x).
+    // It gets its connections from ai.alal.desktop.net.NetworkGate and opens none itself.
+    implementation("com.sun.mail:jakarta.mail:1.6.8")
 
     // Encrypted storage: SQLite with SQLCipher-compatible page encryption (SQLite3 Multiple Ciphers).
     // Only its Linux x86-64 native code is shipped: see sqliteLinuxJar below.
@@ -156,6 +161,8 @@ dependencies {
     // A local HTTPS server and a certificate for it: tests never touch the real internet.
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
+    // A mail server inside the test, for the same library.
+    testImplementation("com.icegreen:greenmail:1.6.15")
 }
 
 // The catalogue's public key, read from the Android source so there is one copy of it.
@@ -187,6 +194,8 @@ tasks.processResources {
         into("catalog")
     }
     from(catalogKey)
+    // The window's icon: the same picture as the launcher entry's.
+    from("packaging/alal.png")
     val appVersion = project.version.toString()
     inputs.property("version", appVersion)
     filesMatching("alal-desktop.properties") { expand("version" to appVersion) }
@@ -317,6 +326,7 @@ compose.desktop {
                 "java.xml", "java.logging",
             )
             appResourcesRootDir.set(appResources)
+            linux { iconFile.set(file("packaging/alal.png")) }
         }
     }
 }

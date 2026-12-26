@@ -35,6 +35,8 @@ import ai.alal.desktop.net.Remote
 import ai.alal.desktop.net.Sources
 import ai.alal.desktop.voice.PackDownload
 import ai.alal.desktop.net.NetConfig
+import ai.alal.desktop.online.CloudAccounts
+import ai.alal.desktop.online.DesktopOnline
 import ai.alal.desktop.voice.VoiceCenter
 import ai.alal.desktop.voice.VoiceLibrary
 import ai.alal.desktop.voice.VoiceParts
@@ -61,6 +63,8 @@ class Session(
     val images: ImageController,
     val agent: AgentCenter,
     val downloads: Downloads,
+    val cloud: CloudAccounts,
+    val online: DesktopOnline,
     /** Alal's data folder: downloaded models go in folders inside it. */
     private val dataDir: File,
     private val store: SettingsDao,
@@ -116,6 +120,7 @@ class Session(
     }
 
     val agentUi = AgentUi()
+    val cloudUi = CloudUi()
     val imagesUi = ImagesUi()
     val voiceUi = VoiceUi()
     val chatUi = ChatUi()
@@ -197,12 +202,18 @@ class AppModel(
         // A model list update kept from an earlier run is verified again before it is used.
         state.database.settings.all().let { ModelCatalog.loadSaved(it[Session.KEY_CATALOGUE], it[Session.KEY_CATALOGUE_SIG]) }
         val checks = ModelCheckCache(read = { state.database.settings.all()[it] }, write = state.database.settings::put)
+        val cloud = CloudAccounts(state.database.settings) { settings.settings.value.let { it.networkAllowed && it.cloudEnabled } }
+        val online = DesktopOnline(
+            cloud, web = { settings.settings.value.let { it.networkAllowed && it.webSearchEnabled } },
+            mail = { settings.settings.value.emailEnabled },
+        )
         val chat = ChatController(
             engine, state.database.messages, scope,
             settings = { settings.settings.value },
             catalogue = { ModelCatalog.models },
             checker = checks::check,
             knowledge = DocumentSearch(state.database.knowledge),
+            online = online,
         )
         val summaries = Summaries(state.database.summaries, state.database.knowledge, state.database.messages)
         val voice = VoiceCenter(VoiceLibrary(vault.dir), state.database.settings, chat, scope, voiceParts)
@@ -218,10 +229,18 @@ class AppModel(
         val agent = AgentCenter(
             state.database.agent, state.database.settings, agentModel?.invoke(chat) ?: ChatAgentModel(chat),
             DesktopWorkspaceFs(File(vault.dir, "workspace")), DocumentSearch(state.database.knowledge), images, scope,
+            online = online,
         )
         agent.startScheduler()
+        scope.launch {
+            settings.settings.collect {
+                Net.config = NetConfig.from(it)
+                chat.refreshOnline()
+                agent.refreshTools()
+            }
+        }
         session = Session(settings, chat, Library(state.database.knowledge, summaries, chat, scope), state.keyKeptIn, voice, images, agent,
-            Downloads(scope, fetch ?: Downloader(Net.gate)::fetch), vault.dir, state.database.settings, scope,
+            Downloads(scope, fetch ?: Downloader(Net.gate)::fetch), cloud, online, vault.dir, state.database.settings, scope,
         )
         val explicit = startModel
         val default = settings.settings.value.defaultModelPath

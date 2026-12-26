@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import ai.alal.app.cloud.CloudProviders
 import ai.alal.app.core.RustCore
 import ai.alal.app.ui.theme.Space
 import ai.alal.desktop.AppInfo
@@ -56,7 +57,9 @@ fun SettingsScreen(
     pickDefaultModel: () -> Unit,
     /** Asks the chosen proxy whether it answers. */
     testProxy: suspend () -> Boolean,
+    session: Session,
 ) {
+    ConfirmCloud(session.cloudUi) { update { it.copy(cloudEnabled = true) } }
     Column(
         verticalArrangement = Arrangement.spacedBy(Space.xl),
         modifier = Modifier
@@ -216,6 +219,25 @@ fun SettingsScreen(
                     checked = settings.networkAllowed, enabled = true,
                 ) { on -> update { it.copy(networkAllowed = on) } }
 
+                val online = settings.networkAllowed
+                SwitchRow(
+                    "Cloud models",
+                    "Off by default. Lets a chat you choose be answered by a service such as ${CloudProviders.all.first().name}, with your own key. " +
+                        "That chat then leaves this computer.",
+                    checked = settings.cloudEnabled, enabled = online,
+                ) { on -> if (on) session.cloudUi.confirmingOn = true else update { it.copy(cloudEnabled = false) } }
+                SwitchRow(
+                    "Web search",
+                    "Off by default. Lets a chat, or the agent after asking you, look something up with DuckDuckGo and read the pages it finds. " +
+                        "Questions about your own mail and documents are not sent.",
+                    checked = settings.webSearchEnabled, enabled = online,
+                ) { on -> update { it.copy(webSearchEnabled = on) } }
+                SwitchRow(
+                    "Email",
+                    "Off by default. Reads new mail from accounts you add on the Email screen, when you ask. Nothing on the server is changed.",
+                    checked = settings.emailEnabled, enabled = online,
+                ) { on -> update { it.copy(emailEnabled = on) } }
+
                 Text("Route", style = MaterialTheme.typography.titleSmall)
                 Column(Modifier.selectableGroup()) {
                     ROUTES.forEach { (mode, label) ->
@@ -275,15 +297,21 @@ fun SettingsScreen(
 
                 Text("What may connect, and where", style = MaterialTheme.typography.titleSmall)
                 NetFeature.entries.forEach { feature ->
-                    Text("${feature.label}: ${feature.hosts.joinToString(", ")}", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        feature.label + (if (feature.optIn) " (own switch)" else "") + ": " + (feature.hosts + listOfNotNull(feature.also)).joinToString(", "),
+                        style = MaterialTheme.typography.bodyMedium)
                 }
                 Text(
-                    "Each starts only when you choose it, always over HTTPS. Those sites pass a download on to their own file servers. " +
+                    "Each starts only when you choose it, always encrypted (HTTPS, or TLS for mail). Those sites pass a download on to their own file servers. " +
                         "Alal sends no usage data, does not check for new versions of itself, and adds nothing to a request that identifies you or this computer.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+
+        if (settings.networkAllowed && settings.cloudEnabled) {
+            SettingsGroup("Cloud models") { CloudSection(session) }
         }
 
         SettingsGroup("Privacy") {
@@ -344,7 +372,7 @@ private fun ProxyFields(settings: AppSettings, update: ((AppSettings) -> AppSett
 }
 
 @Composable
-private fun SwitchRow(title: String, detail: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, detail: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.l)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)

@@ -3,11 +3,14 @@ package ai.alal.desktop.chat
 import ai.alal.app.data.ChatSessionEntity
 import ai.alal.app.data.MessageEntity
 import ai.alal.app.data.ModelConfig
+import ai.alal.app.inference.PromptLayout
 import ai.alal.app.viewmodel.splitThinking
 import ai.alal.desktop.data.AppSettings
 import ai.alal.desktop.data.DesktopMessageDao
 import ai.alal.desktop.models.ImportCheck
 import ai.alal.desktop.models.ModelFiles
+import ai.alal.desktop.online.Online
+import ai.alal.desktop.online.WebRules
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -16,7 +19,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,6 +48,10 @@ data class ChatMessage(
     val stats: TurnStats? = null,
     /** Names of the documents this reply was written from. */
     val sources: List<String> = emptyList(),
+    /** "Service · model" when a cloud service wrote this reply; null when this computer did. */
+    val cloudModel: String? = null,
+    /** What happened to the web search, when there is something to say about it. */
+    val webNote: String? = null,
 )
 
 /** A piece of a document that fits a question. */
@@ -83,6 +92,14 @@ data class ChatState(
     val useDocuments: Boolean = true,
     /** Why the last message got no reply, in words for the person. */
     val error: String? = null,
+    /** The cloud model set up in Settings, as "Service · model". Null while cloud models are off. */
+    val cloudAvailable: String? = null,
+    /** The cloud model answers the open conversation. Every conversation starts on this computer. */
+    val useCloud: Boolean = false,
+    /** Web search is on in Settings. */
+    val webAvailable: Boolean = false,
+    /** The open conversation looks things up on the web before a reply. */
+    val useWeb: Boolean = false,
 ) {
     val generating: Boolean get() = generatingId != null
 
@@ -91,7 +108,10 @@ data class ChatState(
 
     /** The model can do one thing at a time. */
     val busy: Boolean get() = generating || task != null
-    val canSend: Boolean get() = model is ModelState.Ready && !busy
+    val canSend: Boolean get() = (model is ModelState.Ready || useCloud) && !busy
+
+    /** The model on this computer is there and free. Summaries only ever use that one. */
+    val canUseModel: Boolean get() = model is ModelState.Ready && !busy
 }
 
 /**
@@ -114,6 +134,8 @@ class ChatController(
     private val knowledge: KnowledgeSource? = null,
     private val nanoTime: () -> Long = System::nanoTime,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Cloud models and web search, when the person turned them on. */
+    private val online: Online? = null,
 ) {
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
@@ -134,9 +156,29 @@ class ChatController(
     @Volatile
     private var stopRequested = false
 
+    /** Closes the connection of the cloud reply being written. */
+    @Volatile
+    private var endCloud: (() -> Unit)? = null
+
     init {
+        refreshOnline()
         scope.launch { refreshConversations() }
     }
+
+    /** Reads the cloud and web settings again. What was turned off there stops here at once. */
+    fun refreshOnline() {
+        val cloud = online?.cloud()?.label
+        val web = online?.webOn() == true
+        if (cloud == null) endCloud?.let { stopRequested = true; it() }
+        _state.update {
+            it.copy(cloudAvailable = cloud, useCloud = it.useCloud && cloud != null, webAvailable = web, useWeb = it.useWeb && web)
+        }
+    }
+
+    /** Answers the open conversation with the cloud model, or with the one on this computer again. */
+    fun setUseCloud(on: Boolean) = _state.update { it.copy(useCloud = on && it.cloudAvailable != null) }
+
+    fun setUseWeb(on: Boolean) = _state.update { it.copy(useWeb = on && it.webAvailable) }
 
     /**
      * Loads the model file at [path]. With [check], a file whose name is in the model list
@@ -191,6 +233,13 @@ class ChatController(
         val text = input.trim()
         val before = _state.value
         if (text.isEmpty() || !before.canSend) return
+        // Decided once per message, so that a reply never changes route half-way.
+        val cloud = if (before.useCloud) online?.cloud() else null
+        if (before.useCloud && cloud == null) {
+            refreshOnline()
+            _state.update { it.copy(error = "The cloud model is off now. Nothing was sent.") }
+            return
+        }
 
         val isNew = before.currentId == null
         val sessionId = before.currentId ?: UUID.randomUUID().toString()
@@ -198,12 +247,14 @@ class ChatController(
         val userId = UUID.randomUUID().toString()
         val replyId = UUID.randomUUID().toString()
         val options = settings()
-        val useDocuments = before.useDocuments && knowledge != null
+        // Documents go to a cloud service only when the person allowed that.
+        val useDocuments = before.useDocuments && knowledge != null && (cloud == null || online?.shareDocuments == true)
+        val useWeb = before.useWeb && online?.webOn() == true
         val contextTokens = (before.model as? ModelState.Ready)?.model?.contextTokens ?: 0
         val earlier = before.messages.filter { it.text.isNotEmpty() }.map { it.role.wire to it.text }
         val mine = Live(
             sessionId,
-            before.messages + ChatMessage(userId, Role.User, text) + ChatMessage(replyId, Role.Assistant, "", streaming = true),
+            before.messages + ChatMessage(userId, Role.User, text) + ChatMessage(replyId, Role.Assistant, "", streaming = true, cloudModel = cloud?.label),
         )
         live = mine
         _state.update { it.copy(currentId = sessionId, messages = mine.messages, generatingId = sessionId, error = null) }
@@ -230,15 +281,29 @@ class ChatController(
             } catch (_: Exception) {
                 emptyList()
             }
-            val sources = excerpts.map { it.title }.distinct()
+            // Questions about the person's own data never go to a search engine.
+            val personal = useWeb && WebRules.isPersonal(text) && (excerpts.isNotEmpty() || withContext(io) { online!!.holdsMail() })
+            val hits = if (!useWeb || personal) emptyList() else try {
+                online!!.search(WebRules.query(text, earlier.lastOrNull { it.first == Role.User.wire }?.second))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (personal || (useWeb && hits.isEmpty())) {
+                edit(mine, replyId) { it.copy(webNote = if (personal) WebRules.PERSONAL_NOTE else WebRules.NOTHING_NOTE) }
+            }
+            val sources = (excerpts.map { it.title } + hits.map { "${it.source} (web)" }).distinct()
+            // What strangers wrote on the web goes with the question, never among the instructions.
+            val question = PromptLayout.userTurn(WebRules.block(hits), text)
+            val system = listOf(options.systemPrompt.trim(), documentsContext(excerpts)).filter { it.isNotEmpty() }.joinToString("\n\n")
             val history = buildList {
-                val system = listOf(options.systemPrompt.trim(), documentsContext(excerpts)).filter { it.isNotEmpty() }
-                if (system.isNotEmpty()) add("system" to system.joinToString("\n\n"))
+                if (system.isNotEmpty()) add("system" to system)
                 addAll(earlier)
-                add(Role.User.wire to text)
+                add(Role.User.wire to question)
             }
 
-            val markers = engine.thinkingMarkers()
+            val markers = if (cloud == null) engine.thinkingMarkers() else ThinkingMarkers.NONE
             val raw = StringBuilder()
             var pieces = 0
             val startedAt = nanoTime()
@@ -247,7 +312,13 @@ class ChatController(
             var failure: String? = null
             var closed = false
             try {
-                engine.reply(history, temperature = options.temperature).collect { piece ->
+                val pieceFlow = when {
+                    // Stopped while documents or the web were being searched.
+                    cloud != null && stopRequested -> kotlinx.coroutines.flow.emptyFlow()
+                    cloud != null -> stoppable(online!!.reply(cloud, system, earlier, question, options.temperature))
+                    else -> engine.reply(history, temperature = options.temperature)
+                }
+                pieceFlow.collect { piece ->
                     lastAt = nanoTime()
                     if (pieces == 0) firstAt = lastAt
                     pieces++
@@ -287,6 +358,7 @@ class ChatController(
                         MessageEntity(
                             id = replyId, sessionId = sessionId, text = reply.text, isUser = false, timestamp = doneAt,
                             thought = reply.thought, generationTimeMs = (lastAt - startedAt) / 1_000_000, tokensPerSecond = speed,
+                            cloudModel = cloud?.label,
                         )
                     )
                     if (sources.isNotEmpty()) dao.setSources(replyId, sources)
@@ -302,7 +374,8 @@ class ChatController(
                 val shown = if (s.currentId == sessionId) s.copy(messages = mine.messages, error = failure) else s
                 shown.copy(generatingId = null)
             }
-            if (!onScreen || resetWhenDone) {
+            // The model on this computer did not see a turn that the cloud answered.
+            if (!onScreen || resetWhenDone || cloud != null) {
                 resetWhenDone = false
                 resetEngine()
             }
@@ -355,8 +428,15 @@ class ChatController(
             engine.stop()
         } else if (now.generating) {
             stopRequested = true
-            engine.stop()
+            endCloud?.invoke() ?: engine.stop()
         }
+    }
+
+    /** The same pieces, ending as if finished when the person presses Stop, even while the service is silent. */
+    private fun stoppable(pieces: Flow<String>): Flow<String> = channelFlow {
+        val reading = launch { pieces.collect { send(it) } }
+        endCloud = { reading.cancel() }
+        try { reading.join() } finally { endCloud = null }
     }
 
     /**
@@ -364,7 +444,7 @@ class ChatController(
      * that is being written in another conversation goes on and is saved there.
      */
     fun newChat() {
-        _state.update { it.copy(currentId = null, messages = emptyList(), useDocuments = true, error = null) }
+        _state.update { it.copy(currentId = null, messages = emptyList(), useDocuments = true, useCloud = false, useWeb = false, error = null) }
         resetOrDefer()
     }
 
@@ -375,7 +455,7 @@ class ChatController(
     fun open(id: String) {
         if (_state.value.currentId == id) return
         val writing = live?.takeIf { it.sessionId == id }
-        _state.update { it.copy(currentId = id, messages = writing?.messages ?: emptyList(), error = null) }
+        _state.update { it.copy(currentId = id, messages = writing?.messages ?: emptyList(), useCloud = false, useWeb = false, error = null) }
         scope.launch {
             val (rows, sources, documents) = withContext(io) { Triple(dao.messages(id), dao.sources(id), dao.usesDocuments(id)) }
             _state.update { s ->
@@ -405,7 +485,7 @@ class ChatController(
         // Only a reply in the conversation being deleted is given up.
         if (live?.sessionId == id) interrupt()
         if (_state.value.currentId == id) {
-            _state.update { it.copy(currentId = null, messages = emptyList(), useDocuments = true, error = null) }
+            _state.update { it.copy(currentId = null, messages = emptyList(), useDocuments = true, useCloud = false, useWeb = false, error = null) }
             resetOrDefer()
         }
         scope.launch {
@@ -421,7 +501,7 @@ class ChatController(
 
     private fun interrupt() {
         turn++
-        if (_state.value.generating) engine.stop()
+        if (_state.value.generating) endCloud?.invoke() ?: engine.stop()
         job?.cancel()
         job = null
         live = null
@@ -451,6 +531,7 @@ class ChatController(
         thought = row.thought,
         stats = row.tokensPerSecond?.let { TurnStats(null, it) },
         sources = sources,
+        cloudModel = row.cloudModel,
     )
 
     /** A time later than every one given before, so messages keep their order. */

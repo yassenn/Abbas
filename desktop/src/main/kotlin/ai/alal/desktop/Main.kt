@@ -48,7 +48,7 @@ fun main(args: Array<String>) {
     model.start()
     application {
         val state = rememberWindowState(size = DpSize(1180.dp, 760.dp))
-        Window(onCloseRequest = ::exitApplication, title = AppInfo.NAME, state = state) {
+        Window(onCloseRequest = ::exitApplication, title = AppInfo.NAME, state = state, icon = AppInfo.icon) {
             window.minimumSize = Dimension(860, 520)
             AlalDesktopApp(model, window)
         }

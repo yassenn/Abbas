@@ -15,6 +15,12 @@ class SettingsDao internal constructor(private val connection: Connection) {
         }
     }
 
+    fun remove(key: String) {
+        synchronized(connection) {
+            connection.prepareStatement("DELETE FROM settings WHERE key = ?").use { it.setString(1, key); it.executeUpdate() }
+        }
+    }
+
     fun put(key: String, value: String) {
         synchronized(connection) {
             connection.prepareStatement("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").use {
@@ -53,6 +59,10 @@ data class AppSettings(
     val proxyMode: String = "OFF",
     val proxyHost: String = "127.0.0.1",
     val proxyPort: Int = 9050,
+    /** The three features below reach outside this computer. Each is off until the person turns it on. */
+    val cloudEnabled: Boolean = false,
+    val webSearchEnabled: Boolean = false,
+    val emailEnabled: Boolean = false,
 ) {
     /** The same settings with every number inside what the engine accepts. */
     fun normalized() = copy(
@@ -96,6 +106,9 @@ class SettingsRepository(private val dao: SettingsDao) {
         if (after.proxyMode != before.proxyMode) dao.put("net_proxy_mode", after.proxyMode)
         if (after.proxyHost != before.proxyHost) dao.put("net_proxy_host", after.proxyHost)
         if (after.proxyPort != before.proxyPort) dao.put("net_proxy_port", after.proxyPort.toString())
+        if (after.cloudEnabled != before.cloudEnabled) dao.put("cloud_enabled", after.cloudEnabled.toString())
+        if (after.webSearchEnabled != before.webSearchEnabled) dao.put("web_search_enabled", after.webSearchEnabled.toString())
+        if (after.emailEnabled != before.emailEnabled) dao.put("email_enabled", after.emailEnabled.toString())
         _settings.value = after
     }
 
@@ -115,6 +128,9 @@ class SettingsRepository(private val dao: SettingsDao) {
             proxyMode = stored["net_proxy_mode"] ?: defaults.proxyMode,
             proxyHost = stored["net_proxy_host"] ?: defaults.proxyHost,
             proxyPort = stored["net_proxy_port"]?.toIntOrNull() ?: defaults.proxyPort,
+            cloudEnabled = stored["cloud_enabled"] == "true",
+            webSearchEnabled = stored["web_search_enabled"] == "true",
+            emailEnabled = stored["email_enabled"] == "true",
         ).normalized()
     }
 }

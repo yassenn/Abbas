@@ -134,7 +134,7 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                 )
                 Destination.Documents -> DocumentsScreen(
                     library, session.library, session.documentsUi,
-                    task = chat.task, canSummarize = chat.canSend, onStopTask = session.chat::stop,
+                    task = chat.task, canSummarize = chat.canUseModel, onStopTask = session.chat::stop,
                     onAdd = { session.library.add(pickDocumentFiles(window)) },
                 )
                 Destination.Settings -> SettingsScreen(
@@ -142,6 +142,7 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                     update = session.settings::update,
                     pickDefaultModel = { pickModelFile(window)?.let { path -> session.settings.update { it.copy(defaultModelPath = path) } } },
                     testProxy = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ai.alal.desktop.net.Net.gate.proxyReachable() } },
+                    session = session,
                 )
                 Destination.Agent -> AgentScreen(session.agent, session.agentUi, pickSkill = { pickSkillFile(window) })
                 Destination.Images -> ImagesScreen(

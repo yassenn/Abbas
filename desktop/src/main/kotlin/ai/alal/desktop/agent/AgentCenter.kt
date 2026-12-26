@@ -37,6 +37,7 @@ import ai.alal.desktop.chat.KnowledgeSource
 import ai.alal.desktop.chat.ModelState
 import ai.alal.desktop.data.DesktopAgentDao
 import ai.alal.desktop.data.SettingsDao
+import ai.alal.desktop.online.Online
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -182,6 +183,7 @@ class AgentCenter(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    private val online: Online? = null,
 ) {
     private val _state = MutableStateFlow(AgentState())
     val state: StateFlow<AgentState> = _state.asStateFlow()
@@ -232,7 +234,7 @@ class AgentCenter(
     }
 
     private fun tools(attended: Boolean): List<McpTool> =
-        DesktopToolbox.tools(fs, memory.takeIf { _state.value.memoryInAgent }, documents, images.takeIf { attended })
+        DesktopToolbox.tools(fs, memory.takeIf { _state.value.memoryInAgent }, documents, images.takeIf { attended }, online.takeIf { attended })
 
     /** Works out again which tools there are (an image model may have been added since). */
     fun refreshTools() {
@@ -241,7 +243,10 @@ class AgentCenter(
         _state.update { now ->
             now.copy(
                 tools = all.map { ToolInfo(it.name, it.description, it.risk) },
-                missing = DesktopToolbox.NOT_ON_DESKTOP + listOfNotNull(imageWhy?.let { MissingTool("Making images", it) }),
+                missing = DesktopToolbox.NOT_ON_DESKTOP + listOfNotNull(
+                    DesktopToolbox.WEB_IS_OFF.takeIf { all.none { tool -> tool.name == WebSearchTool.NAME } },
+                    imageWhy?.let { MissingTool("Making images", it) },
+                ),
                 preApprovable = UnattendedPolicy.preApprovable(WorkspaceTools.all(fs) + MemoryTools.all(memory)).map { it.name },
             )
         }

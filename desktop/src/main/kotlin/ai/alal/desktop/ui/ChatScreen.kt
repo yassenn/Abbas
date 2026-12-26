@@ -224,19 +224,28 @@ private fun ConversationPane(state: ChatState, controller: ChatController, onPic
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (state.webAvailable) {
+                Text("Search the web", style = MaterialTheme.typography.labelLarge)
+                Switch(checked = state.useWeb, onCheckedChange = controller::setUseWeb)
+            }
+            if (state.cloudAvailable != null) {
+                Text("Cloud model", style = MaterialTheme.typography.labelLarge)
+                Switch(checked = state.useCloud, onCheckedChange = controller::setUseCloud, enabled = !state.busy)
+            }
             if (documents.count > 0) {
                 Text("Answer from documents", style = MaterialTheme.typography.labelLarge)
                 Switch(checked = state.useDocuments, onCheckedChange = controller::setUseDocuments)
             }
             if (open != null && state.messages.isNotEmpty()) {
-                OutlinedButton(onClick = { documents.onSummarize(open) }, enabled = state.canSend) { Text("Summarize") }
+                OutlinedButton(onClick = { documents.onSummarize(open) }, enabled = state.canUseModel) { Text("Summarize") }
             }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.messages.isEmpty()) {
                 Text(
-                    if (model is ModelState.Ready) "Ask anything. The reply is written on this computer."
+                    if (state.useCloud) "Ask anything. ${state.cloudAvailable} writes the reply, so this chat leaves this computer."
+                    else if (model is ModelState.Ready) "Ask anything. The reply is written on this computer."
                     else "Load a model to start. It runs on this computer and nothing you write leaves it.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -262,20 +271,25 @@ private fun ConversationPane(state: ChatState, controller: ChatController, onPic
                 "Stop", controller::stop,
             )
         }
-        when (model) {
-            is ModelState.Ready -> Composer(state.busy, canStop = state.generating && !state.generatingElsewhere, onSend = controller::send, onStop = controller::stop, voice = voice)
+        if (state.useCloud) {
+            Notice("Replies come from ${state.cloudAvailable}. What you write in this chat is sent there.", "Use this computer") { controller.setUseCloud(false) }
+        }
+        when (if (state.useCloud) null else model) {
+            null, is ModelState.Ready -> Composer(state.busy, canStop = state.generating && !state.generatingElsewhere, onSend = controller::send, onStop = controller::stop, voice = voice)
             is ModelState.Loading -> ModelBar {
+                val loading = model as ModelState.Loading
                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Space.m))
                 Text(
-                    loadingText(model) + if (model.checking) ". Checking it against the model list." else ". Large models can take a minute.",
+                    loadingText(loading) + if (loading.checking) ". Checking it against the model list." else ". Large models can take a minute.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
             is ModelState.Failed -> ModelBar {
+                val failed = model as ModelState.Failed
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    Text("Couldn't load ${File(model.path).name}", style = MaterialTheme.typography.titleSmall)
-                    Text(model.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    Text("Couldn't load ${File(failed.path).name}", style = MaterialTheme.typography.titleSmall)
+                    Text(failed.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 }
                 Spacer(Modifier.width(Space.l))
                 Button(onClick = onPickModel) { Text("Choose another file") }
@@ -363,7 +377,11 @@ private fun AssistantMessage(message: ChatMessage, voice: ChatVoice) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        message.webNote?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         val notes = buildList {
+            message.cloudModel?.let { add("Cloud: $it") }
             if (message.stopped) add("Stopped")
             message.stats?.let { stats ->
                 stats.tokens?.let { add("$it tokens") }

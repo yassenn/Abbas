@@ -7,14 +7,15 @@
 # (phone data tools):
 #   ai/alal/app/mcp/PersonalTools.kt
 #
-# Left out on purpose: they open network connections, and this build is offline.
-#   ai/alal/app/cloud/CloudLlm.kt
+# Left out on purpose: the desktop has its own downloader (ai.alal.desktop.net.Downloader).
 #   ai/alal/app/inference/ModelDownloader.kt
-#   ai/alal/app/personal/OutlookAuth.kt
-#   ai/alal/app/repository/WebSearchRepository.kt
+#
+# CloudLlm, WebSearchRepository and OutlookAuth connect. They get their HTTP client from
+# NetworkPrivacy, which on the desktop is a stand-in that hands out the network gate's.
 
 ai/alal/app/agent/AgentSchedule.kt
 ai/alal/app/agent/SkillStore.kt
+ai/alal/app/cloud/CloudLlm.kt
 ai/alal/app/core/NativeCore.kt
 ai/alal/app/core/RustCore.kt
 ai/alal/app/data/AgentEntities.kt
@@ -51,12 +52,14 @@ ai/alal/app/mcp/WorkspaceFs.kt
 ai/alal/app/mcp/WorkspaceTools.kt
 ai/alal/app/perf/PerfTrace.kt
 ai/alal/app/personal/DigestParser.kt
+ai/alal/app/personal/OutlookAuth.kt
 ai/alal/app/personal/SummaryManager.kt
 ai/alal/app/personal/SummaryPrompts.kt
 ai/alal/app/personal/index/ChatContextBuilder.kt
 ai/alal/app/personal/index/ContextPolicy.kt
 ai/alal/app/personal/index/PersonalIndexLogic.kt
 ai/alal/app/repository/Retrieval.kt
+ai/alal/app/repository/WebSearchRepository.kt
 ai/alal/app/ui/MarkdownBlocks.kt
 ai/alal/app/ui/promptbuilder/PromptBuilder.kt
 ai/alal/app/ui/settings/SettingsRegistry.kt
