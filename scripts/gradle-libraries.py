@@ -5,7 +5,8 @@ import sys
 
 found = set()
 for line in sys.stdin:
-    m = re.match(r"^[| ]*[+\\]--- ([^: ]+):([^: ]+)(?::([^ ]+))?(?: -> ([^ ]+))?", line)
-    if m and (m[4] or m[3]):
-        found.add(f"{m[1]}:{m[2]}:{(m[4] or m[3]).split(':')[-1]}")
+    m = re.match(r"^[| ]*[+\\]--- ([^: ]+):([^: ]+)(?::(\{[^}]*\}|[^ ]+))?(?: -> ([^ ]+))?", line.strip("\r\n"))
+    version = m and (m[4] or m[3])
+    if version and not version.startswith("{"):
+        found.add(f"{m[1]}:{m[2]}:{version.split(':')[-1]}")
 print("\n".join(sorted(found)))

@@ -173,7 +173,7 @@ else:
             return out
         return [esc(p.encode()), esc(p.encode('utf-16-le'))]
     pf = [t for p in phrases for t in text_forms(p)]
-    net, ports, plain, libs, relative, probes = [], [], [], set(), set(), set()
+    net, ports, plain, libs, relative = [], [], [], set(), set()
     labels = E('local').split(); proxies = E('proxyl').split()
     phost, pport = E('proxy').rsplit(':', 1); stray, reached = [], 0
     lookups = []
@@ -188,9 +188,10 @@ else:
                     elif port == 53: lookups.append(f'{label}: DNS query to {host}')
                     else: stray.append(f'{label}: {call} {host}:{port}')
                 else: net.append(f'{label}: {call} {host}:{port}')
-            if label in proxies and re.search(r'connect\(.*(nscd/socket|io\.systemd\.Resolve|systemd/resolve)', line) : lookups.append(f'{label}: asked the system resolver')
+            # nscd alone proves nothing: programs ask it for the user's name. A host lookup also reads these files.
+            if label in proxies and re.search(r'connect\(.*(io\.systemd\.Resolve|systemd/resolve)', line): lookups.append(f'{label}: asked the system resolver')
             if label in labels and re.search(r'connect\(.*(nscd/socket|io\.systemd\.Resolve|systemd/resolve)', line) and 'nscd' not in line: net.append(f'{label}: asked the system resolver')
-            if label in proxies and re.search(r'open(?:at)?\(.*"/etc/(resolv\.conf|hosts)"', line): probes.add(label)
+            if label in proxies and re.search(r'open(?:at)?\(.*"/etc/(resolv\.conf|hosts)"', line): lookups.append(f'{label}: read {re.search(chr(34) + "(/etc/[^" + chr(34) + "]*)", line)[1]}, as a host lookup does')
             m = listen.search(line)
             if m and 'UNIX' not in (m[2] or ''): ports.append(f'{label}: {(m[2] or "socket")}')
             m = opened.search(line)
