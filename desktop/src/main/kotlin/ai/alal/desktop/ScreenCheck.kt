@@ -249,7 +249,14 @@ object ScreenCheck {
             try { shoot(shutScene, "21-keyring-locked") } finally { shutScene.close() }
 
             // 2. The app itself, unlocked, with test data.
-            val model = AppModel(Vault(File(scratch, "open"), MemoryKeyring(true)), DemoEngine(), scope, File(scratch, "stand-in.gguf").path, demoVoice(), DemoImageEngine(), { DemoAgentModel() })
+            val model = AppModel(Vault(File(scratch, "open"), MemoryKeyring(true)), DemoEngine(), scope, File(scratch, "stand-in.gguf").path, demoVoice(), DemoImageEngine(), { DemoAgentModel() },
+                // A download that gets a third of the way and waits: the screen check never connects anywhere.
+                fetch = { item, progress ->
+                    val total = if (item.sizeBytes > 0) item.sizeBytes else 3_600_000_000L
+                    progress(total / 3, total)
+                    kotlinx.coroutines.awaitCancellation()
+                },
+            )
             model.start()
             until("the store to open") { model.session != null }
             val session = model.session!!
@@ -322,6 +329,15 @@ object ScreenCheck {
 
                 model.destination = Destination.Models
                 shoot(scene, "05-models")
+                // The whole Models page with the network on: one download under way, the others offered.
+                session.settings.update { it.copy(networkAllowed = true) }
+                val entry = ai.alal.app.inference.ModelCatalog.models.first()
+                session.downloadModel(entry)
+                until("the stand-in download") { (session.downloads.state.value["model:${entry.id}"]?.read ?: 0L) > 0L }
+                val tallModels = ImageComposeScene(WIDTH * 2, HEIGHT * 5, Density(SCALE), thread) { AlalDesktopApp(model, null) }
+                try { shoot(tallModels, "24-models-downloads") } finally { tallModels.close() }
+                session.downloads.cancel("model:${entry.id}")
+                session.settings.update { it.copy(networkAllowed = false) }
 
                 model.destination = Destination.Documents
                 session.documentsUi.show(Shown.Document(document.id))
@@ -340,6 +356,11 @@ object ScreenCheck {
                 // The whole Settings page on a tall window, graphics card switches included.
                 val tall = ImageComposeScene(WIDTH * 2, HEIGHT * 5, Density(SCALE), thread) { AlalDesktopApp(model, null) }
                 try { shoot(tall, "22-settings-whole") } finally { tall.close() }
+                // The Network section with the switch on and a proxy chosen.
+                session.settings.update { it.copy(networkAllowed = true, proxyMode = "SOCKS", proxyHost = "127.0.0.1", proxyPort = 1080) }
+                val tallNetwork = ImageComposeScene(WIDTH * 2, HEIGHT * 6, Density(SCALE), thread) { AlalDesktopApp(model, null) }
+                try { shoot(tallNetwork, "26-settings-network") } finally { tallNetwork.close() }
+                session.settings.update { it.copy(proxyMode = "TOR") }
 
                 model.destination = Destination.Images
                 shoot(scene, "14-images")
@@ -370,6 +391,14 @@ object ScreenCheck {
 
                 model.destination = Destination.Voice
                 shoot(scene, "11-voice")
+                session.voice.downloadable().firstOrNull()?.let { pack ->
+                    session.downloadPack(pack)
+                    until("the stand-in pack download") { (session.downloads.state.value["pack:${pack.id}"]?.read ?: 0L) > 0L }
+                }
+                val tallVoice = ImageComposeScene(WIDTH * 2, HEIGHT * 4, Density(SCALE), thread) { AlalDesktopApp(model, null) }
+                try { shoot(tallVoice, "25-voice-downloads") } finally { tallVoice.close() }
+                session.voice.downloadable().forEach { session.downloads.cancel("pack:${it.id}") }
+                session.settings.update { it.copy(networkAllowed = false, proxyMode = "OFF") }
                 session.voiceUi.deleting = session.voice.state.value.voices.first()
                 shoot(scene, "12-voice-delete")
                 session.voiceUi.deleting = null

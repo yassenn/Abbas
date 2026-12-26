@@ -64,6 +64,39 @@ object SelfTest {
      * recognition pack as well, it recognises that sound back to text. No sound is played,
      * recorded or written to a file.
      */
+    /**
+     * Downloads the smallest thing Alal can download (a voice pack) through the app's own
+     * download path, straight or through Tor on this computer, and says how large it was and how
+     * long it took. This one needs the internet, so the build does not run it. It writes only
+     * into a scratch data folder: XDG_DATA_HOME must be set.
+     */
+    fun download(tor: Boolean): Int = try {
+        check(System.getenv("XDG_DATA_HOME")?.startsWith("/") == true) { "set XDG_DATA_HOME to a scratch folder first" }
+        val route = if (tor) ai.alal.desktop.net.NetRoute.TOR else ai.alal.desktop.net.NetRoute.OFF
+        val gate = ai.alal.desktop.net.NetworkGate { ai.alal.desktop.net.NetConfig(allowed = true, mode = route) }
+        if (tor) check(gate.proxyReachable()) { "Tor is not reachable at 127.0.0.1:9050" }
+        val pack = ai.alal.app.voice.neural.VoicePacks.all
+            .filter { !it.retired && it.downloadable && it.files.isEmpty() && it.extraFiles.isEmpty() && it.sizeBytes > 0 }
+            .minByOrNull { it.sizeBytes } ?: error("no pack with a pinned checksum and size")
+        val target = java.io.File(java.io.File(ai.alal.desktop.data.DataDir.default(), "downloads"), pack.archiveName)
+        target.delete()
+        java.io.File(target.path + ai.alal.desktop.net.Downloader.PART).delete()
+        val item = ai.alal.desktop.net.Remote(ai.alal.desktop.net.NetFeature.VoiceDownloads, pack.url, pack.sha256, pack.sizeBytes, target)
+        val started = System.nanoTime()
+        kotlinx.coroutines.runBlocking { ai.alal.desktop.net.Downloader(gate).fetch(item) { _, _ -> } }
+        val seconds = (System.nanoTime() - started) / 1e9
+        check(target.length() == pack.sizeBytes) { "the file is not the pinned size" }
+        println(
+            "self-test: downloaded ${pack.id} ${if (tor) "through Tor" else "directly"}: ${target.length()} bytes in " +
+                "%.1f s (%.1f MB/s), checksum verified".format(seconds, target.length() / 1e6 / seconds)
+        )
+        target.delete()
+        0
+    } catch (e: Throwable) {
+        println("self-test: download FAILED: ${e.message ?: e.javaClass.simpleName}")
+        1
+    }
+
     fun voice(): Int = try {
         val version = ai.alal.desktop.voice.SherpaLib.version()
         check(version.startsWith("1.13.8")) { "the speech engine is version $version, not the pinned 1.13.8" }

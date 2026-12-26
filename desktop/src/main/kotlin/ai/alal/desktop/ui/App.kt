@@ -141,6 +141,7 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                     settings, session.keyPlace,
                     update = session.settings::update,
                     pickDefaultModel = { pickModelFile(window)?.let { path -> session.settings.update { it.copy(defaultModelPath = path) } } },
+                    testProxy = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ai.alal.desktop.net.Net.gate.proxyReachable() } },
                 )
                 Destination.Agent -> AgentScreen(session.agent, session.agentUi, pickSkill = { pickSkillFile(window) })
                 Destination.Images -> ImagesScreen(

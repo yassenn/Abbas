@@ -42,6 +42,10 @@ import ai.alal.desktop.chat.Threads
 import ai.alal.desktop.data.AppSettings
 import ai.alal.desktop.data.KeyPlace
 import ai.alal.desktop.data.ThemeChoice
+import ai.alal.desktop.net.NetFeature
+import ai.alal.desktop.net.NetRoute
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -50,6 +54,8 @@ fun SettingsScreen(
     keyPlace: KeyPlace,
     update: ((AppSettings) -> AppSettings) -> Unit,
     pickDefaultModel: () -> Unit,
+    /** Asks the chosen proxy whether it answers. */
+    testProxy: suspend () -> Boolean,
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(Space.xl),
@@ -201,9 +207,90 @@ fun SettingsScreen(
             }
         }
 
+        SettingsGroup("Network") {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.m), modifier = Modifier.padding(Space.l)) {
+                SwitchRow(
+                    "Allow network",
+                    "Off by default. While it is off, Alal makes no connections at all. " +
+                        "While it is on, Alal connects only when you start one of the things listed below.",
+                    checked = settings.networkAllowed, enabled = true,
+                ) { on -> update { it.copy(networkAllowed = on) } }
+
+                Text("Route", style = MaterialTheme.typography.titleSmall)
+                Column(Modifier.selectableGroup()) {
+                    ROUTES.forEach { (mode, label) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(Space.touch)
+                                .selectable(
+                                    selected = mode == settings.proxyMode,
+                                    onClick = { update { it.copy(proxyMode = mode) } },
+                                    role = Role.RadioButton,
+                                ),
+                        ) {
+                            RadioButton(selected = mode == settings.proxyMode, onClick = null)
+                            Spacer(Modifier.width(Space.m))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+                if (settings.proxyMode == NetRoute.SOCKS) ProxyFields(settings, update)
+                if (settings.proxyMode != NetRoute.OFF) {
+                    val scope = rememberCoroutineScope()
+                    var testing by remember { mutableStateOf(false) }
+                    var result by remember(settings.networkAllowed, settings.proxyMode, settings.proxyHost, settings.proxyPort) { mutableStateOf<Boolean?>(null) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+                        OutlinedButton(
+                            onClick = {
+                                testing = true
+                                result = null
+                                scope.launch {
+                                    result = testProxy()
+                                    testing = false
+                                }
+                            },
+                            enabled = settings.networkAllowed && !testing,
+                        ) { Text("Test connection") }
+                        Text(
+                            when {
+                                !settings.networkAllowed -> "Turn on “Allow network” to test."
+                                testing -> "Testing"
+                                result == true -> "Reachable"
+                                result == false -> "Not reachable"
+                                else -> "Asks the proxy only; no site is contacted."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (result == false && !testing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        "Everything goes through the proxy, and the proxy looks host names up, not this computer. " +
+                            "If the proxy cannot be reached, nothing is sent: Alal never falls back to a direct connection.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                Text("What may connect, and where", style = MaterialTheme.typography.titleSmall)
+                NetFeature.entries.forEach { feature ->
+                    Text("${feature.label}: ${feature.hosts.joinToString(", ")}", style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(
+                    "Each starts only when you choose it, always over HTTPS. Those sites pass a download on to their own file servers. " +
+                        "Alal sends no usage data, does not check for new versions of itself, and adds nothing to a request that identifies you or this computer.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
         SettingsGroup("Privacy") {
             Text(
-                "Alal makes no network connections. Chats and settings are encrypted on this computer. " +
+                (if (settings.networkAllowed) "Alal connects only for what the Network section lists, when you start it. "
+                else "The network is off: Alal makes no network connections. ") +
+                    "Chats and settings are encrypted on this computer. " +
                     when (keyPlace) {
                         KeyPlace.Keyring -> "The key is kept in your desktop keyring."
                         KeyPlace.Passphrase -> "They open with your passphrase, which is not stored anywhere."
@@ -227,6 +314,32 @@ fun SettingsScreen(
                 modifier = Modifier.padding(Space.l),
             )
         }
+    }
+}
+
+private val ROUTES = listOf(
+    NetRoute.OFF to "Direct. Sites see this computer's address.",
+    NetRoute.TOR to "Tor on this computer (${NetRoute.TOR_HOST}:${NetRoute.TOR_PORT})",
+    NetRoute.SOCKS to "A SOCKS5 proxy you name",
+)
+
+@Composable
+private fun ProxyFields(settings: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit) {
+    var host by remember(settings.proxyHost) { mutableStateOf(settings.proxyHost) }
+    var port by remember(settings.proxyPort) { mutableStateOf(settings.proxyPort.toString()) }
+    val number = port.trim().toIntOrNull()?.takeIf { it in 1..65535 }
+    val changed = host.trim() != settings.proxyHost || number != settings.proxyPort
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+        OutlinedTextField(host, { host = it.take(253) }, label = { Text("Proxy host") }, singleLine = true, modifier = Modifier.weight(1f))
+        OutlinedTextField(
+            port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("Port") }, singleLine = true, isError = number == null,
+            supportingText = if (number == null) ({ Text("1 to 65535") }) else null,
+            modifier = Modifier.width(120.dp),
+        )
+        OutlinedButton(
+            onClick = { number?.let { p -> update { it.copy(proxyHost = host.trim(), proxyPort = p) } } },
+            enabled = changed && number != null && host.isNotBlank(),
+        ) { Text("Save proxy") }
     }
 }
 

@@ -32,6 +32,7 @@ fun main(args: Array<String>) {
         "--self-test-images" -> exitProcess(SelfTest.images(args.getOrNull(1), args.getOrNull(2)))
         "--self-test-voice-import" -> exitProcess(SelfTest.voiceImport(args.getOrNull(1)))
         "--self-test-voice" -> exitProcess(SelfTest.voice())
+        "--self-test-download" -> exitProcess(SelfTest.download(args.getOrNull(1) == "tor"))
         "--screen-check" -> exitProcess(ScreenCheck.run(args.getOrNull(1)))
     }
 
