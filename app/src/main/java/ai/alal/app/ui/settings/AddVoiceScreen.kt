@@ -7,8 +7,10 @@ import ai.alal.app.voice.neural.ClipAnalysis
 import ai.alal.app.voice.neural.ClipSource
 import ai.alal.app.voice.neural.CustomVoices
 import ai.alal.app.voice.neural.NeuTtsPack
+import ai.alal.app.voice.neural.VoiceCheck
 import ai.alal.app.voice.neural.VoiceClip
 import ai.alal.app.voice.neural.VoiceMaker
+import ai.alal.app.voice.neural.VoiceVerdict
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -46,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -79,11 +82,21 @@ internal fun AddVoiceScreen(voice: VoiceController, onSaved: (Int) -> Unit, onCl
     var allowed by remember { mutableStateOf(false) }
     // The text the draft was made with: editing the text afterwards needs a new one.
     var draftText by remember { mutableStateOf<String?>(null) }
+    var verdict by remember { mutableStateOf<VoiceVerdict?>(null) }
+
+    // Making and testing takes longer than the screen stays on by itself.
+    val view = LocalView.current
+    DisposableEffect(working != null) {
+        view.keepScreenOn = working != null
+        onDispose { view.keepScreenOn = false }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
             stopRecording.set(true)
+            job?.cancel()
             voice.stopSpeaking()
+            voice.output.stopSilently()
             CustomVoices.draft = null
         }
     }
@@ -113,10 +126,28 @@ internal fun AddVoiceScreen(voice: VoiceController, onSaved: (Int) -> Unit, onCl
         analysis = found
         text = ""
         draftText = null
+        verdict = null
         CustomVoices.draft = null
         if (found.usable && maker.canTranscribe) {
             working = "Writing down what is said…"
             text = maker.transcribe(found.clip)
+        }
+    }
+
+    /** The new voice says a few sentences to the recognizer. A failure here never loses the voice. */
+    suspend fun test() {
+        if (!maker.canTranscribe) return
+        try {
+            val count = VoiceCheck.SENTENCES.size
+            val spoken = voice.output.speakSilently(NeuTtsPack.pack, CustomVoices.DRAFT_ID, VoiceCheck.SENTENCES) {
+                working = "Testing the voice, sentence ${it + 1} of $count…"
+            } ?: return
+            working = "Checking what it said…"
+            verdict = maker.check(spoken)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = "The test could not finish: ${e.message}"
         }
     }
 
@@ -224,26 +255,40 @@ internal fun AddVoiceScreen(voice: VoiceController, onSaved: (Int) -> Unit, onCl
                         }
                         val ready = working == null && !recording && allowed && problem == null
 
-                        suspend fun ensureDraft() {
-                            if (draftText == text && CustomVoices.draft != null) return
-                            working = "Making the voice…"
-                            CustomVoices.draft = maker.make(name, text, found.clip)
-                            draftText = text
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(enabled = ready, onClick = {
+                        val made = CustomVoices.draft.takeIf { draftText == text }
+                        if (made == null) {
+                            Button(enabled = ready, onClick = {
                                 work("Making the voice…") {
-                                    ensureDraft()
+                                    verdict = null
+                                    draftText = null
+                                    val source = text
+                                    CustomVoices.draft = maker.make(name, source, found.clip)
+                                    draftText = source
+                                    test()
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Make the voice") }
+                            if (maker.canTranscribe) {
+                                Text(
+                                    "Alal then tests the voice without playing it. This takes one to two minutes.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else if (working == null) {
+                            Text(
+                                verdict?.message ?: "The voice is made but was not tested. Listen to it before you save it.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (verdict == VoiceVerdict.BAD) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(enabled = ready, onClick = {
                                     voice.output.preview(NeuTtsPack.pack, CustomVoices.DRAFT_ID, name)
-                                }
-                            }) { Text("Listen first") }
-                            Button(enabled = ready && CustomVoices.cleanName(name).isNotEmpty(), onClick = {
-                                work("Making the voice…") {
-                                    ensureDraft()
-                                    val made = CustomVoices.draft!!.named(CustomVoices.cleanName(name))
-                                    onSaved(withContext(Dispatchers.IO) { store.save(made) })
-                                }
-                            }) { Text("Save voice") }
+                                }) { Text("Listen") }
+                                Button(enabled = ready && CustomVoices.cleanName(name).isNotEmpty(), onClick = {
+                                    work("Saving…") {
+                                        onSaved(withContext(Dispatchers.IO) { store.save(made.named(CustomVoices.cleanName(name))) })
+                                    }
+                                }) { Text(if (verdict == VoiceVerdict.BAD) "Save anyway" else "Save voice") }
+                            }
                         }
                     }
                 }

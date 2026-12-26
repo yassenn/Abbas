@@ -129,16 +129,18 @@ class AudioLlmRecognizer(context: Context, dir: File, vadAsset: String) : TurnRe
         }
 
         /**
-         * Writes down one recording (16 kHz mono) and lets the model go again. Blocks; must not
+         * Writes down recordings (16 kHz mono) and lets the model go again. Blocks; must not
          * be used while a voice conversation is open, which holds the same recognizer.
          */
-        fun transcribeClip(context: Context, dir: File, pcm: FloatArray): String = synchronized(LOCK) {
+        fun transcribeClips(context: Context, dir: File, clips: List<FloatArray>): List<String> = synchronized(LOCK) {
             System.loadLibrary("alal-llama")
             AsrJni.init(context.applicationInfo.nativeLibraryDir)
             val rc = AsrJni.load(File(dir, SttPacks.MODEL_FILE).path, File(dir, SttPacks.MMPROJ_FILE).path, threads())
             if (rc != 0) throw IllegalStateException("Speech recognition could not load (code $rc)")
             try {
-                AsrJni.transcribe(pcm, pcm.size, MAX_TOKENS)?.let { AsrOutput.parse(String(it, Charsets.UTF_8)) }.orEmpty()
+                clips.map { pcm ->
+                    AsrJni.transcribe(pcm, pcm.size, MAX_TOKENS)?.let { AsrOutput.parse(String(it, Charsets.UTF_8)) }.orEmpty()
+                }
             } finally {
                 AsrJni.unload()
             }

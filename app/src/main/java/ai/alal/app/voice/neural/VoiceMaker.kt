@@ -32,7 +32,13 @@ class VoiceMaker(context: Context, packDir: File? = null) {
 
     /** What the recording says, or "" when nothing was understood. */
     suspend fun transcribe(clip: FloatArray): String = withContext(Dispatchers.IO) {
-        AudioLlmRecognizer.transcribeClip(app, stt.packDir(SttPacks.darija), clip)
+        AudioLlmRecognizer.transcribeClips(app, stt.packDir(SttPacks.darija), listOf(clip)).single()
+    }
+
+    /** Judges a voice by what it made of [VoiceCheck.SENTENCES] (24 kHz, one sound per sentence). */
+    suspend fun check(spoken: List<FloatArray>): VoiceVerdict = withContext(Dispatchers.IO) {
+        val clips = spoken.map { VoiceClip.resample(it, NeuTtsSpeech.SAMPLE_RATE) }
+        VoiceCheck.verdict(AudioLlmRecognizer.transcribeClips(app, stt.packDir(SttPacks.darija), clips))
     }
 
     /** Makes the voice. [text] must be what the recording says, in Arabic letters. */

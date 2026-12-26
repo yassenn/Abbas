@@ -96,6 +96,10 @@ Settings > Voice conversation > Darija offers a second voice, off by default. Pi
   encoder of `neuphonic/distill-neucodec` (Apache-2.0, int8, 126 MB, made by
   `tools/neutts-encoder/export_encoder.py`). Everything runs on the phone. The recording and its
   text are never stored or logged; only phonemes and tokens are, one encrypted file per voice.
+- A new voice is tested before it is saved (`VoiceCheck`): it says four sentences silently, the
+  Darija recognizer writes them down, and a sentence with over 30% of its letters wrong counts as
+  garbled. One gives a warning, two or more call the voice bad. The pass mark was chosen on ten
+  voices made from clips, where 6 of 10 garbled at least one sentence.
 - Files: 1035 MB in one folder, copied from the phone's storage with a pinned SHA-256 for each.
   The app does not download them.
 - The model samples, so a take can come out silent, cut short or endless. `NeuTtsSpeech` spots

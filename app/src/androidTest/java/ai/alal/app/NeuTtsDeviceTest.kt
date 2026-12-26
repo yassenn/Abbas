@@ -5,6 +5,7 @@ import ai.alal.app.voice.neural.NeuTts
 import ai.alal.app.voice.neural.NeuTtsPack
 import ai.alal.app.voice.neural.NeuTtsSpeech
 import ai.alal.app.voice.neural.NeuTtsVoice
+import ai.alal.app.voice.neural.VoiceCheck
 import ai.alal.app.voice.neural.VoiceClip
 import ai.alal.app.voice.neural.VoiceMaker
 import android.os.Bundle
@@ -81,6 +82,18 @@ class NeuTtsDeviceTest {
                 val b = ByteBuffer.allocate(pcm.size * 4).order(ByteOrder.LITTLE_ENDIAN)
                 b.asFloatBuffer().put(pcm)
                 File(out, "added_s0.f32").writeBytes(b.array())
+                // The test the app gives a new voice, when the Darija recognizer is installed here.
+                val maker = VoiceMaker(context, dir)
+                if (maker.canTranscribe) {
+                    t0 = System.nanoTime()
+                    val spoken = VoiceCheck.SENTENCES.map { voice.synthesize(it, CustomVoices.DRAFT_ID)!! }
+                    val spokenMs = (System.nanoTime() - t0) / 1_000_000
+                    t0 = System.nanoTime()
+                    val verdict = runBlocking { maker.check(spoken) }
+                    report("added_check", "$verdict speak=${spokenMs}ms check=${(System.nanoTime() - t0) / 1_000_000}ms")
+                } else {
+                    report("added_check", "skipped: no Darija recognizer")
+                }
             }
             // Stop ends a sentence that is being made.
             thread { Thread.sleep(400); NeuTts.interrupt() }

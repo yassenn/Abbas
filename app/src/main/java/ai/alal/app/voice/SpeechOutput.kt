@@ -14,6 +14,8 @@ import ai.alal.app.voice.neural.VoiceSpeakers
 import ai.alal.app.voice.neural.VoicePack
 import ai.alal.app.voice.neural.VoicePackManager
 import ai.alal.app.voice.neural.VoicePacks
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,6 +100,25 @@ class SpeechOutput(context: Context) {
     }
 
     /** Speaks the sample sentence with an explicit pack/speaker (does not change the selection). */
+    /**
+     * Has a voice say [sentences] without playing them, then lets the voice model go so that the
+     * recognizer has room. Null when it was stopped. End it early with [stopSilently].
+     */
+    suspend fun speakSilently(pack: VoicePack, speakerId: Int, sentences: List<String>, onSentence: (Int) -> Unit): List<FloatArray>? {
+        stop()
+        neuralEngine.load(pack, packManager.packDir(pack))
+        try {
+            return sentences.mapIndexed { i, sentence ->
+                onSentence(i)
+                neuralEngine.synthesize(sentence, speakerId, 1f) ?: return null
+            }
+        } finally {
+            withContext(NonCancellable) { neuralEngine.release() }
+        }
+    }
+
+    fun stopSilently() = neuralEngine.interrupt()
+
     fun preview(pack: VoicePack, speakerId: Int, name: String) {
         if (disposed || !packManager.isInstalled(pack)) return
         stop()

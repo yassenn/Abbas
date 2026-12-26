@@ -9,7 +9,9 @@
 # never touched: nothing is uninstalled, and the script refuses to run against ai.alal.app.
 #
 # Environment: CLIP (a base path: CLIP.f32 is a 16 kHz float recording and CLIP.txt what it
-# says; a voice is then made from it on the phone), VOICES (e.g. 0,4), TTS_THREADS (default 4), ADB, APK, TEST_APK. Prints timings; exit 0 = passed.
+# says; a voice is then made from it on the phone), ASR_DIR (folder with the two Darija
+# recognizer files, to also run the app's own test on that voice), VOICES
+# (e.g. 0,4), TTS_THREADS (default 4), ADB, APK, TEST_APK. Prints timings; exit 0 = passed.
 set -uo pipefail
 
 if [[ $# -lt 1 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,14p' "$0"; exit 0; fi
@@ -27,24 +29,31 @@ for f in "${NAMES[@]}"; do [[ -f "$FILES/$f" ]] || { echo "Missing $FILES/$f" >&
 "$ADB" install --user 0 -r "$TEST_APK" >/dev/null || { echo "Could not install $TEST_APK" >&2; exit 3; }
 
 "$ADB" shell "run-as $PKG mkdir -p files/neutts-test" || { echo "Could not prepare the files folder of $PKG" >&2; exit 3; }
-for f in "${NAMES[@]}"; do
-  size="$(stat -c %s -L "$FILES/$f")"
-  have="$("$ADB" shell "run-as $PKG stat -c %s files/neutts-test/$f" 2>/dev/null | tr -d '\r')"
-  # The two small files may change without changing size: always send them.
-  [[ "$have" == "$size" && "$size" -gt 10000000 ]] && continue
+# send <file> <path under files/>: skips a large file that is already there.
+send() {
+  local size have tmp="/data/local/tmp/$(basename "$2")"
+  size="$(stat -c %s -L "$1")"
+  have="$("$ADB" shell "run-as $PKG stat -c %s files/$2" 2>/dev/null | tr -d '\r')"
+  # Small files may change without changing size: always send them.
+  [[ "$have" == "$size" && "$size" -gt 10000000 ]] && return 0
   # Pushed first, then piped through run-as: the app's own user has to create the file, and
   # streaming it straight in (adb exec-in) can lose the end of a large file.
-  "$ADB" push "$FILES/$f" "/data/local/tmp/$f" >/dev/null \
-    && "$ADB" shell "cat /data/local/tmp/$f | run-as $PKG sh -c 'cat > files/neutts-test/$f'; rm -f /data/local/tmp/$f" \
-    && [[ "$("$ADB" shell "run-as $PKG stat -c %s files/neutts-test/$f" | tr -d '\r')" == "$size" ]] \
-    || { echo "Could not copy $f into $PKG" >&2; exit 3; }
-done
+  "$ADB" push "$1" "$tmp" >/dev/null \
+    && "$ADB" shell "cat $tmp | run-as $PKG sh -c 'cat > files/$2'; rm -f $tmp" \
+    && [[ "$("$ADB" shell "run-as $PKG stat -c %s files/$2" | tr -d '\r')" == "$size" ]] \
+    || { echo "Could not copy $1 into $PKG" >&2; exit 3; }
+}
+for f in "${NAMES[@]}"; do send "$FILES/$f" "neutts-test/$f"; done
+if [[ -n "${ASR_DIR:-}" ]]; then
+  P=stt-packs/fihria-asr-0.6b-q4
+  "$ADB" shell "run-as $PKG mkdir -p files/$P"
+  send "$ASR_DIR"/fihria-asr-*-Q4_K_M.gguf "$P/model.gguf"
+  send "$ASR_DIR"/mmproj-*.gguf "$P/mmproj.gguf"
+  "$ADB" shell "run-as $PKG touch files/$P/.complete"
+fi
 
 if [[ -n "${CLIP:-}" ]]; then
-  for e in f32 txt; do
-    "$ADB" push "$CLIP.$e" "/data/local/tmp/clip.$e" >/dev/null \
-      && "$ADB" shell "cat /data/local/tmp/clip.$e | run-as $PKG sh -c 'cat > files/neutts-test/clip.$e'; rm -f /data/local/tmp/clip.$e"
-  done
+  for e in f32 txt; do send "$CLIP.$e" "neutts-test/clip.$e"; done
 fi
 
 OUT="$("$ADB" shell am instrument -w -r ${TTS_THREADS:+-e tts_threads $TTS_THREADS} ${VOICES:+-e voices $VOICES} -e class ai.alal.app.NeuTtsDeviceTest "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1)"
