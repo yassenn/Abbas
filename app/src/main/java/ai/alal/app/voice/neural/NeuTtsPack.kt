@@ -23,6 +23,8 @@ import java.util.zip.ZipInputStream
 object NeuTtsPack {
     const val MODEL = "neutts-air-darija-v1.Q4_K_M.gguf"
     const val DECODER = "neucodec-decoder-int8.onnx"
+    /** Turns a recording into codec tokens, for voices the person adds. */
+    const val ENCODER = "neucodec-encoder-int8.onnx"
     const val VOICES = "neutts-voices.json"
     const val ESPEAK_ZIP = "espeak-ng-data-ar.zip"
     const val ESPEAK_DIR = "espeak-ng-data"
@@ -32,7 +34,8 @@ object NeuTtsPack {
     val items = listOf(
         Item(MODEL, 596_268_288L, "98e7a35d509e7efaa36c7c6ea003f284549ca49ae8be91359eb2e079982420bc"),
         Item(DECODER, 312_292_102L, "3ddd9e56396e6029e0e948ac0255c89c803f981f23dcf4c154f50820bd74a6b3"),
-        Item(VOICES, 5_668L, "a923eb7fc5a8cde6fb274ad82149b904afa79b3dc42d11f7e45d8cfabdea935a"),
+        Item(ENCODER, 125_641_338L, "e5943e359f980e0445e301eb6ee33dedfb99785fe810385f8a04c46a766f5e6d"),
+        Item(VOICES, 9_932L, "ac4b90630789dedd1f310e475712968e84a097d730db5dae45f5781209187736"),
         Item(ESPEAK_ZIP, 734_263L, "3ae2f501c69707efce9e051fc36f654d94fecefd42b2f100bd093ba9ad896d23"),
     )
 
@@ -51,8 +54,16 @@ object NeuTtsPack {
         speakers = listOf(
             VoiceSpeaker(0, "F1", "MA F"), VoiceSpeaker(1, "F3", "MA F"),
             VoiceSpeaker(2, "M1", "MA M"), VoiceSpeaker(3, "M2", "MA M"),
+            // Added in 2.0.18. New voices go at the end: settings remember the number.
+            VoiceSpeaker(4, "F2", "MA F"), VoiceSpeaker(5, "F4", "MA F"), VoiceSpeaker(6, "M3", "MA M"),
         ),
     )
+
+    /** "Woman 1", "Man 2": numbered among their own, in the order of the pack. */
+    fun label(s: VoiceSpeaker): String {
+        val same = pack.speakers.filter { it.tag == s.tag }
+        return (if (s.tag.endsWith("F")) "Woman " else "Man ") + (same.indexOfFirst { it.id == s.id } + 1)
+    }
 
     /** Names from [items] that [present] lacks. */
     fun missing(present: Collection<String>): List<String> = items.map { it.name }.filter { it !in present }

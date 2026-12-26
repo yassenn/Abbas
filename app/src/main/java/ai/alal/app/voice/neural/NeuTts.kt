@@ -11,7 +11,13 @@ import java.nio.IntBuffer
  * The NeuTTS Darija voice, loaded: text to phonemes to codec tokens (llama.cpp) to sound
  * (ONNX decoder). Everything runs on this phone; text is never logged. Use from one thread.
  */
-class NeuTts(nativeLibDir: String, dir: File, private val threads: Int) {
+class NeuTts(
+    nativeLibDir: String,
+    dir: File,
+    private val threads: Int,
+    /** Looks up a voice the person added; ids below [CustomVoices.DRAFT_ID] are the built-in ones. */
+    private val addedVoice: (Int) -> NeuTtsVoice? = { null },
+) {
     val voices: List<NeuTtsVoice> = NeuTtsVoices.parse(File(dir, NeuTtsPack.VOICES).readText())
     private val environment = OrtEnvironment.getEnvironment()
     private val decoder: OrtSession
@@ -41,7 +47,7 @@ class NeuTts(nativeLibDir: String, dir: File, private val threads: Int) {
 
     /** Mono PCM at 24 kHz; empty when there is nothing to say; null when stopped. */
     fun synthesize(text: String, voice: Int): FloatArray? {
-        val ref = voices.getOrNull(voice) ?: voices.first()
+        val ref = (if (voice >= CustomVoices.DRAFT_ID) addedVoice(voice) else voices.getOrNull(voice)) ?: voices.first()
         val phonemes = TtsJni.phonemize(text.toByteArray(Charsets.UTF_8))?.toString(Charsets.UTF_8).orEmpty()
         if (NeuTtsSpeech.sounds(phonemes) == 0) return FloatArray(0)
         val limit = NeuTtsSpeech.maxCodes(phonemes)

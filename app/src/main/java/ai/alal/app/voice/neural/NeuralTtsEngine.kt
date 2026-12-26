@@ -26,6 +26,7 @@ class NeuralTtsEngine(
     private val llmOnGpu: () -> Boolean = { false },
     /** Where the app's native libraries are; the NeuTTS voice loads its compute backends from there. */
     private val nativeLibDir: String = "",
+    private val addedVoice: (Int) -> NeuTtsVoice? = { null },
 ) {
     companion object {
         /** Set by the on-device speed benchmark to try other thread counts; null in normal use. */
@@ -78,7 +79,7 @@ class NeuralTtsEngine(
                 val cores = Runtime.getRuntime().availableProcessors()
                 // Like the other heavy voices: four threads, so it does not fight the language model
                 // for the processor while a reply is still being written.
-                neuTts = NeuTts(nativeLibDir, dir, (threadOverride ?: if (llmOnGpu()) cores - 2 else 4).coerceIn(1, cores))
+                neuTts = NeuTts(nativeLibDir, dir, (threadOverride ?: if (llmOnGpu()) cores - 2 else 4).coerceIn(1, cores), addedVoice)
             } else {
                 tts = OfflineTts(config = buildConfig(pack, dir))
             }

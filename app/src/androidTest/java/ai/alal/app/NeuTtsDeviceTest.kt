@@ -1,8 +1,12 @@
 package ai.alal.app
 
+import ai.alal.app.voice.neural.CustomVoices
 import ai.alal.app.voice.neural.NeuTts
 import ai.alal.app.voice.neural.NeuTtsPack
 import ai.alal.app.voice.neural.NeuTtsSpeech
+import ai.alal.app.voice.neural.NeuTtsVoice
+import ai.alal.app.voice.neural.VoiceClip
+import ai.alal.app.voice.neural.VoiceMaker
 import android.os.Bundle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,6 +20,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
 
 /**
  * Runs the NeuTTS Darija voice on a real phone and reports how fast it is. Nothing is played.
@@ -40,12 +45,14 @@ class NeuTtsDeviceTest {
         val out = File(context.filesDir, "neutts-out").apply { deleteRecursively(); mkdirs() }
 
         val threads = InstrumentationRegistry.getArguments().getString("tts_threads")?.toIntOrNull() ?: 4
+        val voices = InstrumentationRegistry.getArguments().getString("voices")?.split(",")?.map { it.toInt() }
         var t0 = System.nanoTime()
-        val voice = NeuTts(context.applicationInfo.nativeLibraryDir, dir, threads)
+        var added: NeuTtsVoice? = null
+        val voice = NeuTts(context.applicationInfo.nativeLibraryDir, dir, threads) { added }
         report("load_ms", ((System.nanoTime() - t0) / 1_000_000).toString())
         try {
-            assertEquals(4, voice.voices.size)
-            for (v in voice.voices.indices) for ((i, sentence) in SENTENCES.withIndex()) {
+            assertEquals(NeuTtsPack.pack.speakers.size, voice.voices.size)
+            for (v in voices ?: voice.voices.indices.toList()) for ((i, sentence) in SENTENCES.withIndex()) {
                 t0 = System.nanoTime()
                 val pcm = voice.synthesize(sentence, v)!!
                 val ms = (System.nanoTime() - t0) / 1_000_000
@@ -56,6 +63,24 @@ class NeuTtsDeviceTest {
                 val bytes = ByteBuffer.allocate(pcm.size * 4).order(ByteOrder.LITTLE_ENDIAN)
                 bytes.asFloatBuffer().put(pcm)
                 File(out, "v${v}_s$i.f32").writeBytes(bytes.array())
+            }
+            // A voice made here from a recording (16 kHz float), if one was pushed.
+            val clip = File(dir, "clip.f32")
+            val said = File(dir, "clip.txt")
+            if (clip.isFile && said.isFile) {
+                val bytes = ByteBuffer.wrap(clip.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+                val found = VoiceClip.analyze(FloatArray(bytes.remaining()).also { bytes.get(it) })
+                assertTrue("problems: ${found.problems}", found.usable)
+                t0 = System.nanoTime()
+                val made = runBlocking { VoiceMaker(context, dir).make("test", said.readText(), found.clip) }
+                report("added_ms", "make=${(System.nanoTime() - t0) / 1_000_000}ms clip=${(found.seconds * 1000).toInt()}ms codes=${made.codes.size}")
+                File(out, "added.json").writeText(CustomVoices.encode(made))
+                added = made
+                val pcm = voice.synthesize(SENTENCES[0], CustomVoices.DRAFT_ID)!!
+                assertTrue("the added voice can be heard", NeuTtsSpeech.voicedSeconds(pcm) > 0.3f)
+                val b = ByteBuffer.allocate(pcm.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+                b.asFloatBuffer().put(pcm)
+                File(out, "added_s0.f32").writeBytes(b.array())
             }
             // Stop ends a sentence that is being made.
             thread { Thread.sleep(400); NeuTts.interrupt() }

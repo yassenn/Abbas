@@ -3,22 +3,23 @@
 #
 # Usage: scripts/neutts-device-test.sh <voice dir> [out dir] [package]
 #
-# <voice dir> holds the four files of the voice (names in NeuTtsPack.kt), the same folder a
+# <voice dir> holds the files of the voice (names in NeuTtsPack.kt), the same folder a
 # person picks in the app. [out dir] receives the spoken samples (raw 24 kHz float).
 # [package] defaults to ai.alal.app.neutts (build with -PsideId=neutts). The real app is
 # never touched: nothing is uninstalled, and the script refuses to run against ai.alal.app.
 #
-# Environment: TTS_THREADS (default 4), ADB, APK, TEST_APK. Prints timings; exit 0 = passed.
+# Environment: CLIP (a base path: CLIP.f32 is a 16 kHz float recording and CLIP.txt what it
+# says; a voice is then made from it on the phone), VOICES (e.g. 0,4), TTS_THREADS (default 4), ADB, APK, TEST_APK. Prints timings; exit 0 = passed.
 set -uo pipefail
 
-if [[ $# -lt 1 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,12p' "$0"; exit 0; fi
+if [[ $# -lt 1 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,14p' "$0"; exit 0; fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FILES="$1"; OUTDIR="${2:-}"; PKG="${3:-ai.alal.app.neutts}"
 [[ "$PKG" == "ai.alal.app" ]] && { echo "Refusing to run against the real app." >&2; exit 2; }
 ADB="${ADB:-$(command -v adb || echo "$HOME/Android/Sdk/platform-tools/adb")}"
 APK="${APK:-$ROOT/app/build/outputs/apk/debug/app-debug.apk}"
 TEST_APK="${TEST_APK:-$ROOT/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk}"
-NAMES=(neutts-air-darija-v1.Q4_K_M.gguf neucodec-decoder-int8.onnx neutts-voices.json espeak-ng-data-ar.zip)
+NAMES=(neutts-air-darija-v1.Q4_K_M.gguf neucodec-decoder-int8.onnx neucodec-encoder-int8.onnx neutts-voices.json espeak-ng-data-ar.zip)
 for f in "${NAMES[@]}"; do [[ -f "$FILES/$f" ]] || { echo "Missing $FILES/$f" >&2; exit 2; }; done
 [[ -f "$APK" && -f "$TEST_APK" ]] || { echo "Build the app and androidTest APKs first." >&2; exit 2; }
 
@@ -39,8 +40,15 @@ for f in "${NAMES[@]}"; do
     || { echo "Could not copy $f into $PKG" >&2; exit 3; }
 done
 
-OUT="$("$ADB" shell am instrument -w -r ${TTS_THREADS:+-e tts_threads $TTS_THREADS} -e class ai.alal.app.NeuTtsDeviceTest "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1)"
-echo "$OUT" | grep -E "INSTRUMENTATION_STATUS: (load_|voice|stop_)|OK \(|FAILURES|Error|Exception|assum" | sed 's/INSTRUMENTATION_STATUS: //'
+if [[ -n "${CLIP:-}" ]]; then
+  for e in f32 txt; do
+    "$ADB" push "$CLIP.$e" "/data/local/tmp/clip.$e" >/dev/null \
+      && "$ADB" shell "cat /data/local/tmp/clip.$e | run-as $PKG sh -c 'cat > files/neutts-test/clip.$e'; rm -f /data/local/tmp/clip.$e"
+  done
+fi
+
+OUT="$("$ADB" shell am instrument -w -r ${TTS_THREADS:+-e tts_threads $TTS_THREADS} ${VOICES:+-e voices $VOICES} -e class ai.alal.app.NeuTtsDeviceTest "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1)"
+echo "$OUT" | grep -E "INSTRUMENTATION_STATUS: (load_|voice|added_|stop_)|OK \(|FAILURES|Error|Exception|assum" | sed 's/INSTRUMENTATION_STATUS: //'
 if [[ -n "$OUTDIR" ]]; then
   mkdir -p "$OUTDIR"
   "$ADB" exec-out "run-as $PKG tar cf - -C files neutts-out" | tar xf - -C "$OUTDIR"

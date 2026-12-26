@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import ai.alal.app.voice.neural.CustomVoices
 import ai.alal.app.voice.neural.NeuTtsPack
 import ai.alal.app.voice.neural.NeuralSpeaker
 import ai.alal.app.voice.neural.NeuralEngineType
@@ -41,9 +42,11 @@ class SpeechOutput(context: Context) {
     @Volatile private var disposed = false
 
     private val packManager = VoicePackManager(appContext)
+    private val customVoices = CustomVoices(appContext)
     private val neuralEngine = NeuralTtsEngine(
         llmOnGpu = { ai.alal.app.inference.LlamaEngineManager.shared(appContext).gpuInUse.value != null },
         nativeLibDir = appContext.applicationInfo.nativeLibraryDir,
+        addedVoice = { customVoices.load(it) },
     )
     private val neuralSpeaker = NeuralSpeaker(neuralEngine)
     private val voicePrefs = appContext.getSharedPreferences("voice_prefs", Context.MODE_PRIVATE)
@@ -85,7 +88,10 @@ class SpeechOutput(context: Context) {
         val pack = activeNeuralPack()
         _activeVoice.value = if (pack == null) "System voice" else {
             val speakers = VoiceSpeakers.forPack(pack, packManager.packDir(pack))
-            val name = speakers.firstOrNull { it.id == speakerFor(pack) }?.name ?: "Voice ${_settings.value.speakerId}"
+            val id = speakerFor(pack)
+            val name = speakers.firstOrNull { it.id == id }?.name
+                ?: (if (pack.engine == NeuralEngineType.NEUTTS) customVoices.load(id)?.name else null)
+                ?: "Voice $id"
             val engineName = pack.engine.label
             if (pack.speakers.size == 1 && pack.engine != NeuralEngineType.KOKORO) "$engineName · ${pack.speakers[0].name}" else "$engineName · $name"
         }
@@ -152,7 +158,7 @@ class SpeechOutput(context: Context) {
     }
 
     private fun speakerFor(pack: VoicePack): Int = when (pack.id) {
-        NeuTtsPack.pack.id -> _darijaSpeaker.value.coerceIn(0, pack.speakers.lastIndex)
+        NeuTtsPack.pack.id -> _darijaSpeaker.value
         _settings.value.packId -> _settings.value.speakerId.coerceAtLeast(0)
         else -> 0
     }

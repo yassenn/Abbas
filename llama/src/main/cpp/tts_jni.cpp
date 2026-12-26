@@ -56,6 +56,15 @@ Java_ai_alal_llama_TtsJni_load(JNIEnv *env, jobject, jstring jModel, jstring jEs
     return rc;
 }
 
+extern "C"
+JNIEXPORT jint JNICALL
+Java_ai_alal_llama_TtsJni_loadPhonemes(JNIEnv *env, jobject, jstring jEspeakData) {
+    const char *data = env->GetStringUTFChars(jEspeakData, nullptr);
+    const int rc = alal_tts::phonemes_init(data);
+    env->ReleaseStringUTFChars(jEspeakData, data);
+    return rc;
+}
+
 // UTF-8 text in, UTF-8 phonemes out.
 extern "C"
 JNIEXPORT jbyteArray JNICALL

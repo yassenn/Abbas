@@ -19,6 +19,9 @@ object TtsJni {
      */
     external fun load(modelPath: String, espeakDataDir: String, threads: Int): Int
 
+    /** Loads only the phoneme data, enough for [phonemize]. 0 = ok. Safe to call again. */
+    external fun loadPhonemes(espeakDataDir: String): Int
+
     /** UTF-8 text to UTF-8 phonemes. */
     external fun phonemize(text: ByteArray): ByteArray?
 

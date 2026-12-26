@@ -128,6 +128,22 @@ class AudioLlmRecognizer(context: Context, dir: File, vadAsset: String) : TurnRe
             return if (cores >= 8) 6 else (cores / 2).coerceIn(2, 4)
         }
 
+        /**
+         * Writes down one recording (16 kHz mono) and lets the model go again. Blocks; must not
+         * be used while a voice conversation is open, which holds the same recognizer.
+         */
+        fun transcribeClip(context: Context, dir: File, pcm: FloatArray): String = synchronized(LOCK) {
+            System.loadLibrary("alal-llama")
+            AsrJni.init(context.applicationInfo.nativeLibraryDir)
+            val rc = AsrJni.load(File(dir, SttPacks.MODEL_FILE).path, File(dir, SttPacks.MMPROJ_FILE).path, threads())
+            if (rc != 0) throw IllegalStateException("Speech recognition could not load (code $rc)")
+            try {
+                AsrJni.transcribe(pcm, pcm.size, MAX_TOKENS)?.let { AsrOutput.parse(String(it, Charsets.UTF_8)) }.orEmpty()
+            } finally {
+                AsrJni.unload()
+            }
+        }
+
         /** The native side holds one model: sessions that overlap for a moment take turns. */
         private val LOCK = Any()
         private const val LEAD_IN = MicCapture.SAMPLE_RATE * 4 / 10

@@ -4,7 +4,9 @@ import org.json.JSONObject
 import kotlin.math.sqrt
 
 /** A voice NeuTTS can imitate: a few seconds of a real speaker as phonemes and codec tokens. */
-class NeuTtsVoice(val name: String, val tag: String, val phonemes: String, val codes: IntArray)
+class NeuTtsVoice(val name: String, val tag: String, val phonemes: String, val codes: IntArray) {
+    fun named(name: String) = NeuTtsVoice(name, tag, phonemes, codes)
+}
 
 /** Reads the voices file of the NeuTTS pack. */
 object NeuTtsVoices {
