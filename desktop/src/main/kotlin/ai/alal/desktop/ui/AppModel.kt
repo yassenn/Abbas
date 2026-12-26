@@ -24,7 +24,16 @@ import ai.alal.desktop.images.ImageController
 import ai.alal.desktop.images.ImageEngine
 import ai.alal.desktop.images.SdImageEngine
 import ai.alal.desktop.models.ModelCheckCache
+import ai.alal.app.data.ModelConfig
+import ai.alal.desktop.data.SettingsDao
+import ai.alal.desktop.images.ImageModels
+import ai.alal.desktop.net.Downloader
+import ai.alal.desktop.net.Downloads
 import ai.alal.desktop.net.Net
+import ai.alal.desktop.net.NetFeature
+import ai.alal.desktop.net.Remote
+import ai.alal.desktop.net.Sources
+import ai.alal.desktop.voice.PackDownload
 import ai.alal.desktop.net.NetConfig
 import ai.alal.desktop.voice.VoiceCenter
 import ai.alal.desktop.voice.VoiceLibrary
@@ -35,6 +44,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** The model list as the Models screen shows it; [version] changes when an update is accepted. */
+class CatalogueUi {
+    var note by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false)
+    var version by mutableStateOf(ModelCatalog.version)
+}
+
 /** What exists once the encrypted store is open. */
 class Session(
     val settings: SettingsRepository,
@@ -44,7 +60,61 @@ class Session(
     val voice: VoiceCenter,
     val images: ImageController,
     val agent: AgentCenter,
+    val downloads: Downloads,
+    /** Alal's data folder: downloaded models go in folders inside it. */
+    private val dataDir: File,
+    private val store: SettingsDao,
+    private val scope: CoroutineScope,
 ) {
+    val modelsDir = File(dataDir, "models")
+    val catalogue = CatalogueUi()
+
+    /** Where a model from the list is, or would be, once downloaded. The list's file names are plain names. */
+    fun modelFile(entry: ModelConfig) = File(modelsDir, File(entry.ggufFile).name)
+
+    fun downloadModel(entry: ModelConfig) = downloads.start(
+        "model:${entry.id}", entry.name,
+        listOf(Remote(NetFeature.ModelDownloads, entry.baseUrl + entry.ggufFile, entry.sha256.orEmpty(), 0L, modelFile(entry))),
+    )
+
+    fun downloadImageModel() {
+        val file = File(File(dataDir, "image-models"), ImageModels.BUILTIN_FILE)
+        downloads.start(
+            IMAGE_DOWNLOAD, ImageModels.BUILTIN_NAME,
+            listOf(Remote(NetFeature.ImageDownload, Sources.imageModelUrl, ImageModels.BUILTIN_SHA256, ImageModels.BUILTIN_BYTES, file)),
+        ) { images.setModel(file) }
+    }
+
+    fun downloadPack(pack: PackDownload) {
+        val archive = File(File(dataDir, "downloads"), File(pack.archiveName).name)
+        downloads.start(
+            "pack:${pack.id}", pack.name,
+            listOf(Remote(NetFeature.VoiceDownloads, pack.url, pack.sha256, pack.sizeBytes, archive)),
+        ) { voice.importDownloaded(archive) }
+    }
+
+    /** Asks for a newer signed model list. The list in use stays unless a newer one verifies. */
+    fun checkCatalogue() {
+        if (catalogue.busy) return
+        catalogue.busy = true
+        scope.launch {
+            catalogue.note = withContext(Dispatchers.IO) {
+                ModelCatalog.refresh(Net.gate) { json, signature ->
+                    store.put(KEY_CATALOGUE, json)
+                    store.put(KEY_CATALOGUE_SIG, signature)
+                }
+            }
+            catalogue.version = ModelCatalog.version
+            catalogue.busy = false
+        }
+    }
+
+    companion object {
+        const val IMAGE_DOWNLOAD = "image"
+        const val KEY_CATALOGUE = "catalog_json"
+        const val KEY_CATALOGUE_SIG = "catalog_sig"
+    }
+
     val agentUi = AgentUi()
     val imagesUi = ImagesUi()
     val voiceUi = VoiceUi()
@@ -64,6 +134,8 @@ class AppModel(
     private val imageEngine: ImageEngine = SdImageEngine(),
     /** The model as the agent uses it. Null for the chat model; the screen check passes a stand-in. */
     private val agentModel: ((ChatController) -> AgentModel)? = null,
+    /** Downloads one file. Null for the real downloader; the screen check passes a stand-in. */
+    private val fetch: (suspend (Remote, (Long, Long) -> Unit) -> Unit)? = null,
 ) {
     /** Null while the store is being opened. */
     var lock by mutableStateOf<LockState?>(null)
@@ -122,6 +194,8 @@ class AppModel(
         }
         // A model's checksum is remembered in the encrypted settings with the file's size and the time
         // it was last changed, so an unchanged model is not read through again at every start.
+        // A model list update kept from an earlier run is verified again before it is used.
+        state.database.settings.all().let { ModelCatalog.loadSaved(it[Session.KEY_CATALOGUE], it[Session.KEY_CATALOGUE_SIG]) }
         val checks = ModelCheckCache(read = { state.database.settings.all()[it] }, write = state.database.settings::put)
         val chat = ChatController(
             engine, state.database.messages, scope,
@@ -146,7 +220,9 @@ class AppModel(
             DesktopWorkspaceFs(File(vault.dir, "workspace")), DocumentSearch(state.database.knowledge), images, scope,
         )
         agent.startScheduler()
-        session = Session(settings, chat, Library(state.database.knowledge, summaries, chat, scope), state.keyKeptIn, voice, images, agent)
+        session = Session(settings, chat, Library(state.database.knowledge, summaries, chat, scope), state.keyKeptIn, voice, images, agent,
+            Downloads(scope, fetch ?: Downloader(Net.gate)::fetch), vault.dir, state.database.settings, scope,
+        )
         val explicit = startModel
         val default = settings.settings.value.defaultModelPath
         when {

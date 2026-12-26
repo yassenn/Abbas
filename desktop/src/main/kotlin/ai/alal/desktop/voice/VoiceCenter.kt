@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -38,6 +40,9 @@ data class VoiceState(
 }
 
 /** Everything voice does, without any UI: packs, the chosen voice, speaking, listening. */
+/** A pack from Alal's list that can be downloaded. */
+data class PackDownload(val id: String, val name: String, val url: String, val sha256: String, val sizeBytes: Long, val archiveName: String)
+
 class VoiceCenter(
     private val library: VoiceLibrary,
     private val store: SettingsDao,
@@ -61,7 +66,28 @@ class VoiceCenter(
     fun import(source: File) {
         if (_state.value.working != null) return
         _state.update { it.copy(working = "Importing ${source.name}…", problem = null) }
-        scope.launch {
+        scope.launch { importNow(source) }
+    }
+
+    /** Installs an archive Alal downloaded, then removes the archive. Waits for an import under way. */
+    suspend fun importDownloaded(source: File) {
+        state.first { it.working == null }
+        try {
+            importNow(source)
+        } finally {
+            withContext(io + NonCancellable) { source.delete() }
+        }
+    }
+
+    /** Packs Alal can download: every one has a pinned checksum. */
+    fun downloadable(): List<PackDownload> =
+        library.notInstalled().filter { it.downloadable && it.extraFiles.isEmpty() && it.url.startsWith("https://") }
+            .map { PackDownload(it.id, it.displayName, it.url, it.sha256, it.sizeBytes, it.archiveName) } +
+            listOfNotNull(library.recognitionToGet()?.let { PackDownload(it.id, "English speech recognition", it.url, it.sha256, it.sizeBytes, it.archiveName) })
+
+    private suspend fun importNow(source: File) {
+        _state.update { it.copy(working = "Importing ${source.name}…", problem = null) }
+        run {
             var problem: String? = null
             try {
                 withContext(io) { library.import(source) }

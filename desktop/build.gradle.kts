@@ -172,9 +172,11 @@ val catalogKey by tasks.registering {
         // Where the signed model list is published, and the pinned image model's address: also the Android app's.
         val url = Regex("""const val URL\s*=\s*"(https://[^"]+)"""").find(source.readText())?.groupValues?.get(1)
             ?: error("URL not found in ${source.path}")
+        val builtIn = Regex("""BUILT_IN_VERSION\s*=\s*(\d+)""").find(source.readText())?.groupValues?.get(1)
+            ?: error("BUILT_IN_VERSION not found in ${source.path}")
         val image = Regex("""BUILTIN_URL\s*=\s*"(https://[^"]+)"\s*\+\s*"([^"]+)"""").find(imageSource.readText())
             ?.let { it.groupValues[1] + it.groupValues[2] } ?: error("BUILTIN_URL not found in ${imageSource.path}")
-        out.get().asFile.apply { parentFile.mkdirs() }.writeText("publicKey=$key\ncatalogUrl=$url\nimageModelUrl=$image\n")
+        out.get().asFile.apply { parentFile.mkdirs() }.writeText("publicKey=$key\ncatalogUrl=$url\nimageModelUrl=$image\nbuiltInVersion=$builtIn\n")
     }
 }
 

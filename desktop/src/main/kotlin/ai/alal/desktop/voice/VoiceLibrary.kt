@@ -61,6 +61,10 @@ class VoiceLibrary(
 
     val recognitionArchive: String get() = recognition.firstOrNull()?.archiveName.orEmpty()
 
+    /** The recognition pack Alal can download, when it is not installed. */
+    fun recognitionToGet(): SttPack? =
+        recognition.firstOrNull { it.kind == SttKind.STREAMING_TRANSDUCER }?.takeIf { pack -> installed().none { it.kind == PackKind.Recognition } }
+
     fun delete(pack: InstalledPack) {
         pack.dir.deleteRecursively()
     }

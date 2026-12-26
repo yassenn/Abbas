@@ -1,5 +1,6 @@
 package ai.alal.desktop.ui
 
+import ai.alal.desktop.net.DownloadState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -65,6 +66,9 @@ fun VoiceScreen(
     pickArchive: () -> File?,
     pickFolder: () -> File?,
     onStartConversation: () -> Unit,
+    session: Session,
+    downloads: Map<String, DownloadState>,
+    networkAllowed: Boolean,
 ) {
     val state by center.state.collectAsState()
     val speaker by center.speaker.state.collectAsState()
@@ -119,7 +123,7 @@ fun VoiceScreen(
                 }
             }
             Text(
-                "Alal does not download packs. Packs from Alal's list are checked against the list's checksums when imported; " +
+                "Packs from Alal's list are checked against the list's checksums, downloaded or imported; " +
                     "a file that does not match is refused.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -196,16 +200,27 @@ fun VoiceScreen(
         }
 
         val available = remember(state.packs) { center.notInstalled() }
+        val toGet = remember(state.packs) { center.downloadable().associateBy { it.archiveName } }
         if (available.isNotEmpty()) {
             SettingsGroup("Packs Alal knows") {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.xs), modifier = Modifier.padding(Space.l)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s), modifier = Modifier.padding(Space.l)) {
                     Text(
-                        "Import the archive with this exact file name and Alal checks it before using it.",
+                        (if (networkAllowed) "Download a pack here, or import" else "$DOWNLOADS_OFF Or import") +
+                            " the archive with this exact file name. Alal checks it before using it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     available.forEach { (name, archive) ->
-                        Text("$name: $archive", style = MaterialTheme.typography.bodyMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+                            Text("$name: $archive", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            toGet[archive]?.let { pack ->
+                                DownloadControl(
+                                    downloads["pack:${pack.id}"], networkAllowed,
+                                    if (pack.sizeBytes > 0) "Download (${formatSize(pack.sizeBytes)})" else "Download",
+                                    onStart = { session.downloadPack(pack) }, onCancel = { session.downloads.cancel("pack:${pack.id}") },
+                                )
+                            }
+                        }
                     }
                 }
             }

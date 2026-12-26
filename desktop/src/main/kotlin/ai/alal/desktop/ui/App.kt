@@ -71,6 +71,7 @@ private fun droppedFiles(event: DragAndDropEvent): List<File> = try {
 private fun Sections(model: AppModel, session: Session, window: Frame?) {
     val chat by session.chat.state.collectAsState()
     val settings by session.settings.settings.collectAsState()
+    val downloads by session.downloads.state.collectAsState()
     val library by session.library.state.collectAsState()
     val images by session.images.state.collectAsState()
     val pickModel = { pickModelFile(window)?.let { session.chat.loadModel(it) }; Unit }
@@ -129,6 +130,7 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                     images = images,
                     onImportImage = { pickImageModelFile(window)?.let(session.images::setModel) },
                     onRemoveImage = session.images::removeModel,
+                    session = session, downloads = downloads, networkAllowed = settings.networkAllowed,
                 )
                 Destination.Documents -> DocumentsScreen(
                     library, session.library, session.documentsUi,
@@ -155,6 +157,7 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                         model.destination = Destination.Chat
                         session.voice.conversation.start()
                     },
+                    session = session, downloads = downloads, networkAllowed = settings.networkAllowed,
                 )
                 else -> EmptyState(current)
             }

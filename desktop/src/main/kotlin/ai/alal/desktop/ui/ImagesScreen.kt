@@ -112,7 +112,7 @@ fun ImagesScreen(controller: ImageController, ui: ImagesUi, onOpenModels: () -> 
                 model == null -> {
                     Text("No image model yet", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Import an image model file on the Models screen. Alal does not download one.",
+                        "Download or import an image model on the Models screen.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

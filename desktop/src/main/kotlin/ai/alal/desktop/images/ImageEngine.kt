@@ -63,7 +63,7 @@ object ImageModels {
     const val BUILTIN_FILE = "sdxs-512-dreamshaper-q8_0.gguf"
     const val BUILTIN_UPSTREAM_FILE = "sdxs-512-tinySDdistilled_Q8_0.gguf"
     const val BUILTIN_BYTES = 682_847_200L
-    private const val BUILTIN_SHA256 = "409ab23582ee074c6b9d5395784fc0741b0599fb9d138686c69087c71678eb6a"
+    const val BUILTIN_SHA256 = "409ab23582ee074c6b9d5395784fc0741b0599fb9d138686c69087c71678eb6a"
 
     /** The pinned image model, under both names its file goes by, in the form the checksum check takes. */
     val listed: List<ModelConfig> = listOf(BUILTIN_FILE, BUILTIN_UPSTREAM_FILE).map { file ->

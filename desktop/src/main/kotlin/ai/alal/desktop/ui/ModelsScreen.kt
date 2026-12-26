@@ -1,5 +1,7 @@
 package ai.alal.desktop.ui
 
+import ai.alal.desktop.net.DownloadState
+import ai.alal.desktop.net.NetFeature
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +53,9 @@ fun ModelsScreen(
     images: ImagesState,
     onImportImage: () -> Unit,
     onRemoveImage: () -> Unit,
+    session: Session,
+    downloads: Map<String, DownloadState>,
+    networkAllowed: Boolean,
 ) {
     val totalRam = remember { Memory.totalBytes() }
     Column(
@@ -105,7 +110,8 @@ fun ModelsScreen(
                     }
                 }
                 Text(
-                    "Alal does not download anything. Get a GGUF file yourself, then import it: a file from the list below is checked against the list's checksum before it is loaded.",
+                    if (networkAllowed) "Download a model from the list below, or import a GGUF file you already have. Either way, a file from the list is checked against the list's checksum before it is used."
+                    else "The network is off, so Alal downloads nothing. Import a GGUF file you already have, or turn on “Allow network” in Settings to download from the list below. A file from the list is checked against the list's checksum before it is used.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -146,6 +152,12 @@ fun ModelsScreen(
                         }
                         if (image != null) OutlinedButton(onClick = onRemoveImage, enabled = !images.running) { Text("Stop using this model") }
                     }
+                    if (image == null) {
+                        DownloadControl(
+                            downloads[Session.IMAGE_DOWNLOAD], networkAllowed, "Download ${ImageModels.BUILTIN_NAME} (${formatSize(ImageModels.BUILTIN_BYTES)})",
+                            onStart = session::downloadImageModel, onCancel = { session.downloads.cancel(Session.IMAGE_DOWNLOAD) },
+                        )
+                    }
                     images.notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                     val need = MemoryPolicy.imageNeed(ImageModels.BUILTIN_BYTES)
                     Text(
@@ -163,11 +175,21 @@ fun ModelsScreen(
 
         SettingsGroup("Model list") {
             Column {
+                // Read so that the list is drawn again when an update is accepted.
+                session.catalogue.version
                 ModelCatalog.models.forEachIndexed { index, entry ->
                     if (index > 0) Box(Modifier.fillMaxWidth().padding(horizontal = Space.l).height(1.dp).background(MaterialTheme.colorScheme.hairline))
-                    CatalogueRow(entry, totalRam)
+                    CatalogueRow(entry, totalRam, session, downloads["model:${entry.id}"], networkAllowed, canLoad = !busy && model !is ModelState.Loading)
                 }
             }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+            OutlinedButton(onClick = session::checkCatalogue, enabled = networkAllowed && !session.catalogue.busy) { Text("Check for a newer model list") }
+            Text(
+                session.catalogue.note ?: if (networkAllowed) "Asks ${NetFeature.CatalogueUpdate.hosts.first()} only when you choose this." else DOWNLOADS_OFF,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Text(
             if (ModelCatalog.verified) "Signed model list, version ${ModelCatalog.version}. Its signature was verified on this computer."
@@ -179,7 +201,7 @@ fun ModelsScreen(
 }
 
 @Composable
-private fun CatalogueRow(entry: ModelConfig, totalRam: Long) {
+private fun CatalogueRow(entry: ModelConfig, totalRam: Long, session: Session, download: DownloadState?, networkAllowed: Boolean, canLoad: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(Space.l)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             Text(entry.name, style = MaterialTheme.typography.titleSmall)
@@ -188,6 +210,14 @@ private fun CatalogueRow(entry: ModelConfig, totalRam: Long) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val file = session.modelFile(entry)
+            // Looked at again when a download ends.
+            val here = remember(download == null, session.catalogue.version) { file.isFile }
+            if (here) {
+                OutlinedButton(onClick = { session.chat.loadModel(file.path, check = true) }, enabled = canLoad) { Text("Load this model") }
+            } else {
+                DownloadControl(download, networkAllowed, "Download", onStart = { session.downloadModel(entry) }, onCancel = { session.downloads.cancel("model:${entry.id}") })
+            }
         }
         Spacer(Modifier.width(Space.l))
         when (Memory.fits(entry, totalRam)) {
