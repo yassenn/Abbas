@@ -99,7 +99,8 @@ Settings > Voice conversation > Darija offers a second voice, off by default. Pi
 - A new voice is tested before it is saved (`VoiceCheck`): it says four sentences silently, the
   Darija recognizer writes them down, and a sentence with over 30% of its letters wrong counts as
   garbled. One gives a warning, two or more call the voice bad. The pass mark was chosen on ten
-  voices made from clips, where 6 of 10 garbled at least one sentence.
+  voices made from clips. Prepared and retried like in the app, 6 of those were good, 2 got the
+  warning and 2 were bad; two voices broken on purpose (text of another clip) were bad.
 - Files: 1035 MB in one folder, copied from the phone's storage with a pinned SHA-256 for each.
   The app does not download them.
 - The model samples, so a take can come out silent, cut short or endless. `NeuTtsSpeech` spots
