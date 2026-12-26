@@ -59,7 +59,54 @@ add_library(${CMAKE_PROJECT_NAME} SHARED
         llama_jni.cpp
         asr_jni.cpp
         asr_core.cpp
-        chat_core.cpp)
+        chat_core.cpp
+        tts_jni.cpp
+        tts_core.cpp
+        tts_phonemes.cpp)
+
+# --------------------------------------------------------------------------
+# espeak-ng (GPL-3.0-or-later), only for the phonemes of the NeuTTS Darija voice.
+# The source is not in this repository: scripts/vendor-espeak.sh fetches it into
+# third_party/espeak-ng. Without it everything builds, and that voice reports that
+# it is not available.
+# --------------------------------------------------------------------------
+set(ESPEAK_SRC ${CMAKE_CURRENT_LIST_DIR}/../../../../third_party/espeak-ng)
+if(EXISTS ${ESPEAK_SRC}/src/libespeak-ng/espeak_api.c)
+    message(STATUS "espeak-ng found: the NeuTTS Darija voice is built in")
+    set(ESPEAK_LIB ${ESPEAK_SRC}/src/libespeak-ng)
+    set(ESPEAK_UCD ${ESPEAK_SRC}/src/ucd-tools/src)
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/espeak-config/config.h
+"#define HAVE_MKSTEMP 1
+#define USE_ASYNC 0
+#define USE_KLATT 0
+#define USE_LIBPCAUDIO 0
+#define USE_LIBSONIC 0
+#define USE_MBROLA 0
+#define USE_SPEECHPLAYER 0
+#define PACKAGE_VERSION \"1.52.0\"
+")
+    add_library(alal-espeak STATIC
+            ${ESPEAK_LIB}/common.c ${ESPEAK_LIB}/mnemonics.c ${ESPEAK_LIB}/error.c ${ESPEAK_LIB}/ieee80.c
+            ${ESPEAK_LIB}/compiledata.c ${ESPEAK_LIB}/compiledict.c
+            ${ESPEAK_LIB}/dictionary.c ${ESPEAK_LIB}/encoding.c ${ESPEAK_LIB}/intonation.c ${ESPEAK_LIB}/langopts.c
+            ${ESPEAK_LIB}/numbers.c ${ESPEAK_LIB}/phoneme.c ${ESPEAK_LIB}/phonemelist.c ${ESPEAK_LIB}/readclause.c
+            ${ESPEAK_LIB}/setlengths.c ${ESPEAK_LIB}/soundicon.c ${ESPEAK_LIB}/spect.c ${ESPEAK_LIB}/ssml.c
+            ${ESPEAK_LIB}/synthdata.c ${ESPEAK_LIB}/synthesize.c ${ESPEAK_LIB}/tr_languages.c ${ESPEAK_LIB}/translate.c
+            ${ESPEAK_LIB}/translateword.c ${ESPEAK_LIB}/voices.c ${ESPEAK_LIB}/wavegen.c ${ESPEAK_LIB}/speech.c
+            ${ESPEAK_LIB}/espeak_api.c
+            ${ESPEAK_UCD}/case.c ${ESPEAK_UCD}/categories.c ${ESPEAK_UCD}/ctype.c ${ESPEAK_UCD}/proplist.c
+            ${ESPEAK_UCD}/scripts.c ${ESPEAK_UCD}/tostring.c)
+    target_include_directories(alal-espeak PRIVATE
+            ${CMAKE_CURRENT_BINARY_DIR}/espeak-config ${ESPEAK_SRC}/src/include ${ESPEAK_SRC}/src/include/compat
+            ${ESPEAK_UCD}/include ${ESPEAK_LIB})
+    target_compile_definitions(alal-espeak PRIVATE LIBESPEAK_NG_EXPORT=1 "PATH_ESPEAK_DATA=\"/nonexistent\"")
+    target_compile_options(alal-espeak PRIVATE -fPIC -fvisibility=hidden -fwrapv -w)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE ALAL_TTS_ESPEAK)
+    target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${ESPEAK_SRC}/src/include)
+    target_link_libraries(${CMAKE_PROJECT_NAME} alal-espeak)
+else()
+    message(STATUS "espeak-ng not found (run scripts/vendor-espeak.sh): building without the NeuTTS Darija voice")
+endif()
 
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
         GGML_SYSTEM_ARCH=${GGML_SYSTEM_ARCH}

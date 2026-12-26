@@ -47,8 +47,8 @@ android {
         applicationId = "ai.alal.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 275
-        versionName = "2.0.15$computeTag"
+        versionCode = 277
+        versionName = "2.0.17$computeTag"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["sharePermission"] = "ai.alal.permission.SHARE_MODELS"
         buildConfigField("boolean", "RUST_CORE", rustCoreEnabled.toString())
@@ -59,8 +59,8 @@ android {
         // with the same key as Alal.
         if (project.findProperty("legacyBridge")?.toString() == "true") {
             applicationId = "ai.abbas.app"
-            versionCode = 275
-            versionName = "2.0.15$computeTag-bridge"
+            versionCode = 277
+            versionName = "2.0.17$computeTag-bridge"
             manifestPlaceholders["appLabel"] = "Abbas"
         }
 
@@ -149,6 +149,8 @@ android {
         // copy, which breaks System.loadLibrary("alal-llama") / backend loading. Module libs win the merge.
         jniLibs {
             pickFirsts += listOf("**/libc++_shared.so", "**/libomp.so")
+            // Both the sherpa AAR and onnxruntime carry this one for 32-bit x86, which is never packaged.
+            pickFirsts += "lib/x86/libonnxruntime.so"
             // The phone's own OpenCL library is used at run time.
             excludes += "**/libOpenCL.so"
         }
@@ -172,6 +174,8 @@ dependencies {
     // sherpa-onnx (Apache-2.0): on-device neural TTS (Kokoro, Piper, Matcha, Kitten, Supertonic). Not on Maven Central, so the AAR is
     // vendored in app/libs (git-ignored; fetch with `make vendor-sherpa`). arm64-v8a is kept in abiFilters.
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-$sherpaOnnxVersion.aar"))
+    // MIT: runs the sound decoder of the NeuTTS Darija voice (sherpa-onnx keeps its own copy private).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     // Apache-2.0: extracts .tar.bz2 voice packs (pure Java).
     implementation("org.apache.commons:commons-compress:1.26.1")
     implementation("androidx.core:core-ktx:1.12.0")

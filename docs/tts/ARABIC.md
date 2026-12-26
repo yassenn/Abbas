@@ -77,3 +77,26 @@ recognizer word for word, which is the evidence that the voice is intelligible.
 - The phonemizer drops Arabic punctuation (، ؛ ؟), so it is turned into , ; ? before speaking;
   otherwise the voice does not pause there.
 - The app's own menus stay in English.
+
+## The optional high quality voice (NeuTTS, 2.0.17)
+
+Settings > Voice conversation > Darija offers a second voice, off by default. Piper stays the default.
+
+- Speech model: `Tilas/neutts-air-darija-v1`, Q4_K_M (Apache-2.0), run by llama.cpp (`tts_core.cpp`).
+- Phonemes: espeak-ng 1.52.0 `ar` (GPL-3.0-or-later), fetched by `make vendor-espeak`, never committed.
+  `tts_phonemes.cpp` copies what the Python phonemizer package does, because the model was
+  trained on that output: 576 of 576 test lines came out identical. Builds without the
+  espeak-ng source work, but this voice then reports that it is not included.
+- Sound: the NeuCodec ONNX decoder, int8 (Apache-2.0), 24 kHz, run by onnxruntime 1.22.0. This
+  adds about 18 MB to the arm64 libraries.
+- Voices: four speakers of the DODa recordings (CC BY 4.0), two women and two men, stored as
+  phonemes and codec tokens of one 3 to 6 s clip each.
+- Files: 909 MB in one folder, copied from the phone's storage with a pinned SHA-256 for each.
+  The app does not download them.
+- The model samples, so a take can come out silent, cut short or endless. `NeuTtsSpeech` spots
+  that and makes the sentence again, three times at most.
+- Checked on a PC with the Darija recognizer: six sentences per voice, 0 to 2% of letters wrong.
+- Speed on a Galaxy S25 is not settled. Measured in the background while the phone was hot and
+  in use: 5 to 8 s for a sentence of 2.4 to 3.2 s, which is slower than speech.
+- Checks: `tools/neutts-cli` runs the same C++ on a PC, `scripts/neutts-device-test.sh` times
+  it on a phone without playing anything.

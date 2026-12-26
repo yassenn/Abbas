@@ -1,7 +1,7 @@
 package ai.alal.app.voice.neural
 
 enum class NeuralEngineType(val label: String) {
-    KOKORO("Kokoro"), PIPER("Piper"), MATCHA("Matcha"), KITTEN("Kitten"), SUPERTONIC("Supertonic")
+    KOKORO("Kokoro"), PIPER("Piper"), MATCHA("Matcha"), KITTEN("Kitten"), SUPERTONIC("Supertonic"), NEUTTS("NeuTTS")
 }
 
 /** A file a pack needs that is published apart from its archive (Matcha's vocoder). */

@@ -29,9 +29,13 @@ class VoicePackManager(context: Context) {
 
     fun installed(): List<VoicePack> = VoicePacks.all.filter { isInstalled(it) }
 
+    /** Installs the high quality Darija voice from a folder on this phone. */
+    fun installNeuTts(context: Context, folder: android.net.Uri): Flow<DownloadProgress> =
+        NeuTtsPack.installFrom(context.applicationContext, folder, packDir(NeuTtsPack.pack))
+
     fun delete(pack: VoicePack) {
         packDir(pack).deleteRecursively()
-        File(root, pack.archiveName).delete()
+        if (pack.archiveName.isNotEmpty()) File(root, pack.archiveName).delete()
     }
 
     /** Download (0..0.8), verify, extract (..1.0). Cancel by cancelling the collector. */
@@ -113,7 +117,7 @@ class VoicePackManager(context: Context) {
     }.flowOn(Dispatchers.IO)
 
     companion object {
-        private const val COMPLETE_MARKER = ".complete"
+        const val COMPLETE_MARKER = ".complete"
 
         /** Extracts into [dest], stripping the archive's single top-level folder. Rejects path traversal. */
         fun extractTarBz2(archive: File, dest: File) {

@@ -65,3 +65,6 @@
 -dontwarn org.mozilla.javascript.**
 -dontwarn java.beans.**
 -dontwarn javax.script.**
+
+# ONNX Runtime calls its Java classes from native code.
+-keep class ai.onnxruntime.** { *; }

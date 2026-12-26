@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import ai.alal.app.voice.neural.NeuTtsPack
 import ai.alal.app.voice.neural.NeuralSpeaker
 import ai.alal.app.voice.neural.NeuralEngineType
 import ai.alal.app.voice.neural.NeuralTtsEngine
@@ -41,7 +42,8 @@ class SpeechOutput(context: Context) {
 
     private val packManager = VoicePackManager(appContext)
     private val neuralEngine = NeuralTtsEngine(
-        llmOnGpu = { ai.alal.app.inference.LlamaEngineManager.shared(appContext).gpuInUse.value != null }
+        llmOnGpu = { ai.alal.app.inference.LlamaEngineManager.shared(appContext).gpuInUse.value != null },
+        nativeLibDir = appContext.applicationInfo.nativeLibraryDir,
     )
     private val neuralSpeaker = NeuralSpeaker(neuralEngine)
     private val voicePrefs = appContext.getSharedPreferences("voice_prefs", Context.MODE_PRIVATE)
@@ -83,7 +85,7 @@ class SpeechOutput(context: Context) {
         val pack = activeNeuralPack()
         _activeVoice.value = if (pack == null) "System voice" else {
             val speakers = VoiceSpeakers.forPack(pack, packManager.packDir(pack))
-            val name = speakers.firstOrNull { it.id == _settings.value.speakerId }?.name ?: "Voice ${_settings.value.speakerId}"
+            val name = speakers.firstOrNull { it.id == speakerFor(pack) }?.name ?: "Voice ${_settings.value.speakerId}"
             val engineName = pack.engine.label
             if (pack.speakers.size == 1 && pack.engine != NeuralEngineType.KOKORO) "$engineName · ${pack.speakers[0].name}" else "$engineName · $name"
         }
@@ -126,7 +128,34 @@ class SpeechOutput(context: Context) {
         }
 
     private fun languagePack(code: String? = languageHint): VoicePack? =
-        code?.let { VoicePacks.forLanguage(it) }?.takeIf { packManager.isInstalled(it) }
+        if (code == "ary" && _highQualityDarija.value && packManager.isInstalled(NeuTtsPack.pack)) NeuTtsPack.pack
+        else code?.let { VoicePacks.forLanguage(it) }?.takeIf { packManager.isInstalled(it) }
+
+    /** Darija is spoken by the slower, more natural NeuTTS voice instead of Piper. Off unless switched on. */
+    private val _highQualityDarija = MutableStateFlow(voicePrefs.getBoolean("darija_high_quality", false))
+    val highQualityDarija: StateFlow<Boolean> = _highQualityDarija
+
+    /** Which of the NeuTTS voices speaks. */
+    private val _darijaSpeaker = MutableStateFlow(voicePrefs.getInt("darija_high_quality_speaker", 0))
+    val darijaSpeaker: StateFlow<Int> = _darijaSpeaker
+
+    fun setHighQualityDarija(on: Boolean) {
+        _highQualityDarija.value = on
+        voicePrefs.edit().putBoolean("darija_high_quality", on).apply()
+        refreshAvailability()
+    }
+
+    fun setDarijaSpeaker(id: Int) {
+        _darijaSpeaker.value = id
+        voicePrefs.edit().putInt("darija_high_quality_speaker", id).apply()
+        refreshAvailability()
+    }
+
+    private fun speakerFor(pack: VoicePack): Int = when (pack.id) {
+        NeuTtsPack.pack.id -> _darijaSpeaker.value.coerceIn(0, pack.speakers.lastIndex)
+        _settings.value.packId -> _settings.value.speakerId.coerceAtLeast(0)
+        else -> 0
+    }
 
     /** True when the voice for [code] is installed. */
     fun hasVoiceFor(code: String): Boolean = languagePack(code) != null
@@ -279,7 +308,7 @@ class SpeechOutput(context: Context) {
             neuralSpeaker.begin(
                 pack = pack,
                 packDir = packManager.packDir(pack),
-                speakerId = if (pack.id == _settings.value.packId) _settings.value.speakerId.coerceAtLeast(0) else 0,
+                speakerId = speakerFor(pack),
                 speed = rate,
                 onError = { neuralFailed(it) },
             ) { if (gen == generation) _speakingMessageId.value = null }

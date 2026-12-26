@@ -1,5 +1,5 @@
 # Reusable entry points (also what the remote assistant runs through Claude Connect).
-.PHONY: build audit verify-models verify-candidates device-audit catalog-key catalog catalog-verify voice-hashes vendor-sherpa
+.PHONY: build audit verify-models verify-candidates device-audit catalog-key catalog catalog-verify voice-hashes vendor-sherpa vendor-espeak
 
 build:
 	./scripts/build-apk.sh
@@ -28,6 +28,9 @@ SHERPA_SHA256 ?= b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec943547
 
 vendor-sherpa:
 	python3 scripts/fetch-verified.py $(SHERPA_URL) $(SHERPA_AAR) $(SHERPA_SHA256)
+
+vendor-espeak:
+	./scripts/vendor-espeak.sh
 
 catalog-key:
 	./tools/catalog/catalog.sh keygen

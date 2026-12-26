@@ -90,6 +90,7 @@ fun ConversationSettingsSection(voice: VoiceController) {
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (language == VoiceLanguage.DARIJA) HighQualityDarijaRow(voice)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(pack.displayName, style = MaterialTheme.typography.bodyMedium)

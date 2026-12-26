@@ -89,6 +89,7 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                     onError("model loaded but reports no sample rate")
                     return@launch
                 }
+                val ownSpeed = engine.setsOwnSpeed
                 // One chunk synthesized ahead of the one being played.
                 val audio = Channel<FloatArray>(capacity = 1)
                 val producer = launch {
@@ -99,13 +100,14 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                             val pcm = engine.synthesize(chunk.text, speakerId, speed) ?: continue
                             if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "synth ${chunk.text.length} chars in ${android.os.SystemClock.elapsedRealtime() - ts} ms -> ${pcm.size * 1000L / rate} ms of audio, since begin ${android.os.SystemClock.elapsedRealtime() - t0} ms")
                             if (pcm.isEmpty()) continue
-                            audio.send(PcmShaping.shape(pcm, rate, (chunk.pauseAfterMs / speed.coerceIn(0.5f, 2f)).toInt()))
+                            audio.send(PcmShaping.shape(pcm, rate, (if (ownSpeed) chunk.pauseAfterMs / speed.coerceIn(0.5f, 2f) else chunk.pauseAfterMs.toFloat()).toInt()))
                         }
                     } finally {
                         audio.close()
                     }
                 }
                 val t = newTrack(rate)
+                if (!ownSpeed && speed != 1f) t.playbackParams = t.playbackParams.setSpeed(speed.coerceIn(0.5f, 2f)).setPitch(1f)
                 track = t
                 var frames = 0L
                 try {
@@ -196,7 +198,10 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
     fun stop() {
         queue?.close()
         queue = null
-        job?.cancel()
+        if (job != null) {
+            job?.cancel()
+            engine.interrupt()
+        }
         job = null
         _level.value = 0f
         try { track?.pause(); track?.flush() } catch (_: Exception) {}
