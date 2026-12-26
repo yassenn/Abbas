@@ -76,11 +76,14 @@ object DocumentText {
     }
 
     /** The text of a Word document's main part. The same steps as the Android app's extractor. */
-    internal fun docxXmlToText(xml: String): String = xml
-        .replace(Regex("</w:p>"), "\n")
-        .replace(Regex("<w:tab[^>]*/>"), "\t")
-        .replace(Regex("<w:br[^>]*/>"), "\n")
-        .replace(Regex("<[^>]+>"), "")
+    internal fun docxXmlToText(xml: String): String = Markup.replaceTags(xml) { tag ->
+        when {
+            tag == "/w:p" -> "\n"
+            tag.startsWith("w:tab") && tag.endsWith("/") -> "\t"
+            tag.startsWith("w:br") && tag.endsWith("/") -> "\n"
+            else -> ""
+        }
+    }
         .replace("&lt;", "<").replace("&gt;", ">")
         .replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
         .replace(Regex(" {2,}"), " ")

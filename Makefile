@@ -1,5 +1,5 @@
 # Reusable entry points (also what the remote assistant runs through Claude Connect).
-.PHONY: build desktop-build audit verify-models verify-candidates device-audit catalog-key catalog catalog-verify voice-hashes vendor-sherpa
+.PHONY: build desktop-build desktop-audit audit verify-models verify-candidates device-audit catalog-key catalog catalog-verify voice-hashes vendor-sherpa
 
 build:
 	./scripts/build-apk.sh
@@ -22,6 +22,24 @@ desktop-build:
 	SMOKE_ENV="ALAL_KEYRING=off" \
 	APPIMAGETOOL="$${APPIMAGETOOL:-$$(command -v appimagetool || echo $$HOME/.local/share/alal-build-deps/appimagetool-x86_64.AppImage)}" \
 	./scripts/build-desktop.sh desktop
+
+# Security audit of the packaged desktop app (scripts/desktop-audit.sh does the work and knows nothing about Alal).
+# Run it after desktop-build, on test data only. With MODEL=/path/model.gguf it also watches a local chat.
+# ADVISORIES=1 looks the libraries up at osv.dev by name and version. The report is dist/desktop-security-audit.md.
+# The package is unpacked into a new temp folder, which is left there (it is named at the start).
+DESKTOP_VERSION = $(shell sed -n 's/^alalDesktopVersion=//p' desktop/gradle.properties)
+SELFTEST_SOURCE = desktop/src/main/kotlin/ai/alal/desktop/SelfTest.kt
+desktop-audit:
+	cd desktop && for c in runtimeClasspath sqliteDriver; do ./gradlew -q dependencies --configuration $$c --console=plain; done \
+	  | python3 ../scripts/gradle-libraries.py > ../dist/desktop-libraries.txt
+	folder=$$(mktemp -d) && echo "unpacked in $$folder" && tar xzf dist/Alal-$(DESKTOP_VERSION)-linux-x86_64.tar.gz -C "$$folder" && \
+	./scripts/desktop-audit.sh --app "$$folder/Alal/bin/Alal" --package "$$folder/Alal" \
+	  --report dist/desktop-security-audit.md --env ALAL_KEYRING=off --deps dist/desktop-libraries.txt $(if $(ADVISORIES),--advisories) \
+	  --write-run "--self-test-store write" --proxy-run "--self-test-dead-proxy" --proxy 127.0.0.1:9 \
+	  $(if $(MODEL),--local-run "--self-test $(MODEL)" --local-run "--self-test-docs $(MODEL)") \
+	  --phrase "$$(sed -n 's/.*TEST_TEXT = "\([^"]*\)".*/\1/p' $(SELFTEST_SOURCE))" \
+	  --secret "$$(sed -n 's/.*TEST_PASSPHRASE = "\([^"]*\)".*/\1/p' $(SELFTEST_SOURCE))" \
+	  --allow-text 'ai/alal/desktop/SelfTest' --start-seconds 8 --crash-check
 
 audit:
 	python3 tools/security/android_static_audit.py . --module app --out dist/security-audit.md --fail-on none

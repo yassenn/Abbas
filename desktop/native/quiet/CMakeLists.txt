@@ -2,6 +2,9 @@
 # for a moment, while a bundled engine that cannot be told to stay silent starts up.
 cmake_minimum_required(VERSION 3.16)
 project(alal-quiet C)
+# Error messages name source files: without the folder this was built in.
+get_filename_component(ALAL_BUILD_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../.. ABSOLUTE)
+add_compile_options(-ffile-prefix-map=${ALAL_BUILD_ROOT}/=)
 
 if(NOT JAVA_HOME)
     set(JAVA_HOME $ENV{JAVA_HOME})

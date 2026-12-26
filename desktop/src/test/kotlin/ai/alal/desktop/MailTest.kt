@@ -128,6 +128,16 @@ class MailTest {
         server.managers.userManager.getUserByEmail(address).deliver(message)
     }
 
+    private fun deliverHtml(subject: String, html: String) {
+        val message = MimeMessage(Session.getInstance(Properties()))
+        message.setFrom(InternetAddress("ana@example.org", "Ana"))
+        message.setRecipients(javax.mail.Message.RecipientType.TO, address)
+        message.subject = subject
+        message.setContent(html, "text/html; charset=iso-8859-1")
+        message.saveChanges()
+        server.managers.userManager.getUserByEmail(address).deliver(message)
+    }
+
     private fun account(host: String = "localhost", secret: String = password) =
         EmailAccount(id = "a1", label = "Test", email = address, host = host, port = front.port, secret = secret)
 
@@ -223,6 +233,15 @@ class MailTest {
         assertTrue(mail.state.value.problem!!.contains("did not accept the sign-in"))
         assertFalse(mail.state.value.problem!!.contains("wrong-made-up"))
         assertTrue(accounts.all().isEmpty())
+    }
+
+    @Test(timeout = 60_000)
+    fun `a huge hostile message does not hold up the others`() {
+        deliverHtml("Trap", "<script>".repeat(400_000))
+        deliverHtml("Caf\u00e9", "<p>Le caf\u00e9 est pr\u00eat</p>")
+        val items = kotlinx.coroutines.runBlocking { ai.alal.desktop.mail.MailReader().sync(account()) }.items
+        assertEquals(2, items.size)
+        assertTrue(items.any { it.body.contains("Le caf\u00e9 est pr\u00eat") })
     }
 
     @Test

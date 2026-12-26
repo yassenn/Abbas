@@ -85,6 +85,34 @@ object NativeLibs {
     }
 
     /**
+     * The launcher jpackage makes puts a library path with an empty first part into the environment,
+     * and for every program started from here an empty part means the folder Alal was opened in: a
+     * file there with a library's name would run as that program. Call first of all, before
+     * anything reads the environment.
+     */
+    fun cleanSearchPath() {
+        val folder = dir ?: return
+        val given = try {
+            File("/proc/self/environ").readText().split('\u0000').firstOrNull { it.startsWith(PATH_VARIABLE) }.orEmpty().removePrefix(PATH_VARIABLE)
+        } catch (_: java.io.IOException) {
+            ""
+        }
+        Stderr.env(PATH_VARIABLE.dropLast(1), searchPath(given, folder))
+    }
+
+    /** [given] without the parts that depend on the current folder, then the app's own [folder]. Never empty. */
+    internal fun searchPath(given: String, folder: File): String =
+        (given.split(':').filter { it.startsWith("/") } + folder.absolutePath).distinct().joinToString(":")
+
+    private const val PATH_VARIABLE = "LD_LIBRARY_PATH="
+
+    /** Points the database driver at its native code inside the app. Without this it unpacks a copy into the shared temp folder and runs that. */
+    fun prepareDatabase() {
+        val folder = dir ?: return
+        if (folder.resolve(System.mapLibraryName("sqlitejdbc")).isFile) System.setProperty("org.sqlite.lib.path", folder.absolutePath)
+    }
+
+    /**
      * Tells the shared RustCore class where the bundled Rust library is. Call once at start,
      * before any shared code runs. Without the library, shared code uses its Kotlin versions.
      */

@@ -203,6 +203,14 @@ private fun ConversationList(state: ChatState, controller: ChatController, ui: C
 }
 
 @Composable
+private fun HeaderSwitch(label: String, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Switch(checked = on, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+@Composable
 private fun ConversationPane(state: ChatState, controller: ChatController, onPickModel: () -> Unit, documents: ChatDocuments, voice: ChatVoice) {
     Column(Modifier.fillMaxSize()) {
         val model = state.model
@@ -224,20 +232,19 @@ private fun ConversationPane(state: ChatState, controller: ChatController, onPic
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (state.webAvailable) {
-                Text("Search the web", style = MaterialTheme.typography.labelLarge)
-                Switch(checked = state.useWeb, onCheckedChange = controller::setUseWeb)
-            }
-            if (state.cloudAvailable != null) {
-                Text("Cloud model", style = MaterialTheme.typography.labelLarge)
-                Switch(checked = state.useCloud, onCheckedChange = controller::setUseCloud, enabled = !state.busy)
-            }
-            if (documents.count > 0) {
-                Text("Answer from documents", style = MaterialTheme.typography.labelLarge)
-                Switch(checked = state.useDocuments, onCheckedChange = controller::setUseDocuments)
-            }
             if (open != null && state.messages.isNotEmpty()) {
                 OutlinedButton(onClick = { documents.onSummarize(open) }, enabled = state.canUseModel) { Text("Summarize") }
+            }
+        }
+        // The switches have a line of their own, so the model's name keeps its room.
+        if (state.webAvailable || state.cloudAvailable != null || documents.count > 0) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Space.l),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.xl).padding(bottom = Space.xs),
+            ) {
+                if (state.webAvailable) HeaderSwitch("Search the web", state.useWeb, onChange = controller::setUseWeb)
+                if (state.cloudAvailable != null) HeaderSwitch("Cloud model", state.useCloud, !state.busy, controller::setUseCloud)
+                if (documents.count > 0) HeaderSwitch("Answer from documents", state.useDocuments, onChange = controller::setUseDocuments)
             }
         }
 

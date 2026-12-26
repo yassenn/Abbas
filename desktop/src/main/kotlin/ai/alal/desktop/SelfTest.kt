@@ -223,6 +223,47 @@ object SelfTest {
     }
 
     /**
+     * `Alal --self-test-dead-proxy`: with a SOCKS proxy chosen that does not answer (port 9 of this
+     * computer), tries one connection of every kind Alal makes. All must fail. That none went
+     * around the proxy is for a tracer to see: scripts/desktop-audit.sh runs this under one.
+     */
+    fun deadProxy(): Int = try {
+        val config = ai.alal.desktop.net.NetConfig(
+            allowed = true, mode = ai.alal.desktop.net.NetRoute.SOCKS, host = "127.0.0.1", port = 9,
+            on = ai.alal.desktop.net.NetFeature.entries.filter { it.optIn }.toSet(),
+        )
+        val gate = ai.alal.desktop.net.NetworkGate { config }
+        var tried = 0
+        for (feature in ai.alal.desktop.net.NetFeature.entries) for (host in feature.hosts) {
+            val reached = try {
+                gate.getBytes(feature, "https://$host/", 1024)
+                true
+            } catch (e: java.io.IOException) {
+                check(e !is ai.alal.desktop.net.NetworkRefusedException) { "${feature.label} was refused before the proxy was tried" }
+                false
+            }
+            check(!reached) { "${feature.label} connected although the proxy is dead" }
+            tried++
+        }
+        val mail = try {
+            runBlocking {
+                ai.alal.desktop.mail.MailReader({ gate }).test(
+                    ai.alal.app.data.EmailAccount("dead-proxy", "Test", "test@example.org", "imap.example.org", secret = "none")
+                )
+            }
+            true
+        } catch (e: ai.alal.desktop.mail.MailException) {
+            false
+        }
+        check(!mail) { "mail connected although the proxy is dead" }
+        println("self-test: ok, ${tried + 1} connections of every kind failed with the dead proxy")
+        0
+    } catch (e: Throwable) {
+        println("self-test: FAILED, dead proxy: ${e.message ?: e.javaClass.simpleName}")
+        1
+    }
+
+    /**
      * `Alal --self-test-store write|read|forget`: checks that a conversation survives a
      * restart. `write` saves a fixed test conversation in the encrypted store, `read` (a
      * new process) finds it and removes it, `forget` removes the store's key from the

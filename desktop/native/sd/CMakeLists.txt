@@ -15,6 +15,9 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 set(CMAKE_PLATFORM_NO_VERSIONED_SONAME ON)
+# Error messages name source files: without the folder this was built in.
+get_filename_component(ALAL_BUILD_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../.. ABSOLUTE)
+add_compile_options(-ffile-prefix-map=${ALAL_BUILD_ROOT}/=)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
 set(ALAL_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../..)

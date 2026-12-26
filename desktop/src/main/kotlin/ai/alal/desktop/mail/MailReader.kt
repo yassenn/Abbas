@@ -5,6 +5,7 @@ import ai.alal.app.data.IngestedItemEntity
 import ai.alal.app.data.PersonalSource
 import ai.alal.app.net.NetworkPrivacy
 import ai.alal.app.personal.OutlookAuth
+import ai.alal.desktop.docs.Markup
 import ai.alal.desktop.net.NetFeature
 import ai.alal.desktop.net.NetworkGate
 import ai.alal.desktop.net.NetworkRefusedException
@@ -13,6 +14,7 @@ import com.sun.mail.imap.IMAPMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.nio.charset.Charset
 import java.util.Date
 import javax.mail.AuthenticationFailedException
 import javax.mail.Folder
@@ -22,7 +24,9 @@ import javax.mail.Part
 import javax.mail.Session
 import javax.mail.Store
 import javax.mail.UIDFolder
+import javax.mail.internet.ContentType
 import javax.mail.internet.InternetAddress
+import javax.mail.internet.MimeUtility
 import javax.mail.search.ComparisonTerm
 import javax.mail.search.ReceivedDateTerm
 
@@ -137,8 +141,8 @@ class MailReader(private val gate: () -> NetworkGate = { NetworkPrivacy.gate }, 
     private fun textOf(part: Part, depth: Int): String {
         if (depth > 5) return ""
         return when {
-            part.isMimeType("text/plain") -> part.content as? String ?: ""
-            part.isMimeType("text/html") -> htmlToText(part.content as? String ?: "")
+            part.isMimeType("text/plain") -> read(part)
+            part.isMimeType("text/html") -> htmlToText(read(part))
             part.isMimeType("multipart/*") -> {
                 val multipart = part.content as Multipart
                 val parts = (0 until multipart.count).map { multipart.getBodyPart(it) }
@@ -150,15 +154,27 @@ class MailReader(private val gate: () -> NetworkGate = { NetworkPrivacy.gate }, 
         }
     }
 
-    private fun htmlToText(html: String): String = html
-        .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
-        .replace(Regex("(?i)<br\\s*/?>|</p>|</div>"), "\n")
-        .replace(Regex("<[^>]+>"), " ")
+    /** The start of a text part: a message can be made as large as its sender likes, and only its first lines are kept. */
+    private fun read(part: Part): String {
+        val bytes = part.inputStream.use { it.readNBytes(MAX_PART_BYTES) }
+        val charset = try {
+            ContentType(part.contentType).getParameter("charset")?.let { Charset.forName(MimeUtility.javaCharset(it)) }
+        } catch (_: Exception) {
+            null
+        }
+        return String(bytes, charset ?: Charsets.UTF_8)
+    }
+
+    internal fun htmlToText(html: String): String = Markup.replaceTags(
+        listOf("script", "style").fold(html, Markup::dropElement)
+            .replace(Regex("(?i)<br\\s*/?>|</p>|</div>"), "\n")
+    ) { " " }
         .replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
 
     private companion object {
         const val MAX_PER_ACCOUNT = 40
         const val MAX_BODY = 1_500
+        const val MAX_PART_BYTES = 512 * 1024
         const val FIRST_SYNC_MS = 3L * 24 * 60 * 60 * 1000
     }
 }

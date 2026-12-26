@@ -110,16 +110,17 @@ val sttPackShared by tasks.registering {
 tasks.matching { it.name == "compileKotlin" }.configureEach { dependsOn(sttPackShared, sherpaFetch) }
 
 // The database driver's jar carries native code for every system it supports (about 24 MB).
-// This repacks it with the one this app runs on.
+// This repacks it with none: the one for this system goes beside the app's other native code (nativeLibs),
+// so that the driver never unpacks it into a temp folder.
 val sqliteDriver: Configuration by configurations.creating { isTransitive = false }
 val sqliteLinuxJar by tasks.registering(Jar::class) {
-    archiveBaseName.set("sqlite-jdbc-linux-x86_64")
+    archiveBaseName.set("sqlite-jdbc-classes")
     archiveVersion.set("")
     destinationDirectory.set(layout.buildDirectory.dir("repacked"))
     includeEmptyDirs = false
     from({ sqliteDriver.map { zipTree(it) } }) {
         exclude("META-INF/MANIFEST.MF", "META-INF/versions/**", "META-INF/native-image/**")
-        exclude { it.path.startsWith("org/sqlite/native/") && !it.isDirectory && !it.path.startsWith("org/sqlite/native/Linux/x86_64/") }
+        exclude("org/sqlite/native/**")
     }
 }
 
@@ -271,6 +272,9 @@ val quietBuild by tasks.registering(Exec::class) {
 }
 
 val cargoBuild by tasks.registering(Exec::class) {
+    // The library names its source files in error messages: without the folders of whoever built it.
+    val cargoHome = System.getenv("CARGO_HOME") ?: (System.getProperty("user.home") + "/.cargo")
+    environment("RUSTFLAGS", "--remap-path-prefix=$cargoHome=cargo --remap-path-prefix=${rootDir.resolve("..").canonicalPath}=alal")
     commandLine(
         "cargo", "build", "--release", "--locked", "--jobs", nativeJobs.get(),
         "--manifest-path", rootDir.resolve("../core-rs/Cargo.toml").path,
@@ -286,6 +290,11 @@ val nativeLibs by tasks.registering(Sync::class) {
     // The speech engine's native code, out of its jar, so nothing is unpacked into a temp folder at run time.
     from({ zipTree(file("libs/$sherpaNativeJar")) }) {
         include("sherpa-onnx/native/linux-x64/*.so")
+        eachFile { path = name }
+    }
+    // The database driver's native code, the same way.
+    from({ sqliteDriver.map { zipTree(it) } }) {
+        include("org/sqlite/native/Linux/x86_64/libsqlitejdbc.so")
         eachFile { path = name }
     }
     // The voice activity model the Android app ships in its assets (used to notice someone starting to speak).
@@ -308,12 +317,16 @@ tasks.test {
     systemProperty("alal.native.dir", appResources.get().dir("linux-x64").asFile.path)
     // Set before any test runs, so shared code uses the Rust core whichever test touches it first.
     systemProperty("sherpa_onnx.native.path", appResources.get().dir("linux-x64").asFile.path)
+    systemProperty("org.sqlite.lib.path", appResources.get().dir("linux-x64").asFile.path)
     systemProperty("alal.core.lib", appResources.get().file("linux-x64/libalal_core.so").asFile.path)
 }
 
 compose.desktop {
     application {
         mainClass = "ai.alal.desktop.MainKt"
+        // A crash must not write what is in memory (chats, the database key) to a file: no core dump
+        // and no Java error file. No performance data file in the temp folder either.
+        jvmArgs("-XX:-CreateCoredumpOnCrash", "-XX:ErrorFile=/dev/null", "-XX:-UsePerfData")
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
             packageName = "Alal"
