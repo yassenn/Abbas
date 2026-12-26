@@ -24,6 +24,8 @@ import ai.alal.desktop.images.ImageController
 import ai.alal.desktop.images.ImageEngine
 import ai.alal.desktop.images.SdImageEngine
 import ai.alal.desktop.models.ModelCheckCache
+import ai.alal.desktop.net.Net
+import ai.alal.desktop.net.NetConfig
 import ai.alal.desktop.voice.VoiceCenter
 import ai.alal.desktop.voice.VoiceLibrary
 import ai.alal.desktop.voice.VoiceParts
@@ -111,7 +113,13 @@ class AppModel(
         if (state !is LockState.Open) return
         val settings = SettingsRepository(state.database.settings)
         NativeLibs.imagesOnGpu = settings.settings.value.imagesUseGpu
-        scope.launch { settings.settings.collect { NativeLibs.imagesOnGpu = it.imagesUseGpu } }
+        Net.config = NetConfig.from(settings.settings.value)
+        scope.launch {
+            settings.settings.collect {
+                NativeLibs.imagesOnGpu = it.imagesUseGpu
+                Net.config = NetConfig.from(it)
+            }
+        }
         // A model's checksum is remembered in the encrypted settings with the file's size and the time
         // it was last changed, so an unchanged model is not read through again at every start.
         val checks = ModelCheckCache(read = { state.database.settings.all()[it] }, write = state.database.settings::put)

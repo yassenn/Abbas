@@ -47,6 +47,12 @@ data class AppSettings(
     val useGpu: Boolean = false,
     /** Draw images on the graphics card. Read when Alal starts. */
     val imagesUseGpu: Boolean = false,
+    /** The master switch for every network connection. Off until the person turns it on. */
+    val networkAllowed: Boolean = false,
+    /** OFF (direct), TOR or SOCKS, as in the Android app. */
+    val proxyMode: String = "OFF",
+    val proxyHost: String = "127.0.0.1",
+    val proxyPort: Int = 9050,
 ) {
     /** The same settings with every number inside what the engine accepts. */
     fun normalized() = copy(
@@ -54,12 +60,17 @@ data class AppSettings(
         contextTokens = CONTEXT_CHOICES.minByOrNull { kotlin.math.abs(it - contextTokens) } ?: 8192,
         temperature = (Math.round(temperature.coerceIn(0f, 2f) * 10) / 10f),
         systemPrompt = systemPrompt.take(MAX_PROMPT_CHARS),
+        proxyMode = proxyMode.takeIf { it in PROXY_MODES } ?: "OFF",
+        // Tor is always the Tor service on this computer, as on Android.
+        proxyHost = if (proxyMode == "TOR") "127.0.0.1" else proxyHost.trim().take(253).ifEmpty { "127.0.0.1" },
+        proxyPort = if (proxyMode == "TOR") 9050 else proxyPort.coerceIn(1, 65535),
     )
 
     companion object {
         const val MAX_THREADS = 64
         const val MAX_PROMPT_CHARS = 8000
         val CONTEXT_CHOICES = listOf(2048, 4096, 8192, 16384, 32768)
+        val PROXY_MODES = listOf("OFF", "TOR", "SOCKS")
     }
 }
 
@@ -81,6 +92,10 @@ class SettingsRepository(private val dao: SettingsDao) {
         if (after.defaultModelPath != before.defaultModelPath) dao.put("default_model_path", after.defaultModelPath)
         if (after.useGpu != before.useGpu) dao.put("use_gpu", after.useGpu.toString())
         if (after.imagesUseGpu != before.imagesUseGpu) dao.put("images_use_gpu", after.imagesUseGpu.toString())
+        if (after.networkAllowed != before.networkAllowed) dao.put("network_allowed", after.networkAllowed.toString())
+        if (after.proxyMode != before.proxyMode) dao.put("net_proxy_mode", after.proxyMode)
+        if (after.proxyHost != before.proxyHost) dao.put("net_proxy_host", after.proxyHost)
+        if (after.proxyPort != before.proxyPort) dao.put("net_proxy_port", after.proxyPort.toString())
         _settings.value = after
     }
 
@@ -96,6 +111,10 @@ class SettingsRepository(private val dao: SettingsDao) {
             defaultModelPath = stored["default_model_path"] ?: defaults.defaultModelPath,
             useGpu = stored["use_gpu"] == "true",
             imagesUseGpu = stored["images_use_gpu"] == "true",
+            networkAllowed = stored["network_allowed"] == "true",
+            proxyMode = stored["net_proxy_mode"] ?: defaults.proxyMode,
+            proxyHost = stored["net_proxy_host"] ?: defaults.proxyHost,
+            proxyPort = stored["net_proxy_port"]?.toIntOrNull() ?: defaults.proxyPort,
         ).normalized()
     }
 }

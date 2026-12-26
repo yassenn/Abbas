@@ -128,6 +128,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
     // Used by the shared agent and tool code. Android ships org.json; the desktop JVM does not.
     implementation("org.json:json:20261213")
+    // The HTTP client the Android app uses, same version. Only ai.alal.desktop.net touches it.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.mozilla:rhino:1.7.15.1")
 
     // Encrypted storage: SQLite with SQLCipher-compatible page encryption (SQLite3 Multiple Ciphers).
@@ -151,18 +153,28 @@ dependencies {
     implementation("androidx.room:room-common:2.8.5")
 
     testImplementation("junit:junit:4.13.2")
+    // A local HTTPS server and a certificate for it: tests never touch the real internet.
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
 }
 
 // The catalogue's public key, read from the Android source so there is one copy of it.
 val catalogKey by tasks.registering {
     val source = rootDir.resolve("../app/src/main/java/ai/alal/app/inference/ModelCatalog.kt")
     val out = layout.buildDirectory.file("generated/catalog/alal-catalog.properties")
+    val imageSource = rootDir.resolve("../app/src/main/java/ai/alal/app/agent/ImageModelStore.kt")
     inputs.file(source)
+    inputs.file(imageSource)
     outputs.file(out)
     doLast {
         val key = Regex("""PUBLIC_KEY\s*=\s*"([A-Za-z0-9+/=]+)"""").find(source.readText())?.groupValues?.get(1)
             ?: error("PUBLIC_KEY not found in ${source.path}")
-        out.get().asFile.apply { parentFile.mkdirs() }.writeText("publicKey=$key\n")
+        // Where the signed model list is published, and the pinned image model's address: also the Android app's.
+        val url = Regex("""const val URL\s*=\s*"(https://[^"]+)"""").find(source.readText())?.groupValues?.get(1)
+            ?: error("URL not found in ${source.path}")
+        val image = Regex("""BUILTIN_URL\s*=\s*"(https://[^"]+)"\s*\+\s*"([^"]+)"""").find(imageSource.readText())
+            ?.let { it.groupValues[1] + it.groupValues[2] } ?: error("BUILTIN_URL not found in ${imageSource.path}")
+        out.get().asFile.apply { parentFile.mkdirs() }.writeText("publicKey=$key\ncatalogUrl=$url\nimageModelUrl=$image\n")
     }
 }
 
