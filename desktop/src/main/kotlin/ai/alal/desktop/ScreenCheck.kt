@@ -362,6 +362,47 @@ object ScreenCheck {
                 try { shoot(tallNetwork, "26-settings-network") } finally { tallNetwork.close() }
                 session.settings.update { it.copy(proxyMode = "TOR") }
 
+                // The three opt-in features, with a made-up key and made-up mail. Nothing connects.
+                session.cloudUi.confirmingOn = true
+                shoot(scene, "27-cloud-confirm")
+                session.cloudUi.confirmingOn = false
+                session.cloud.setKey(session.cloud.providerId, "made-up key (screen check)")
+                session.cloud.setModel(session.cloud.providerId, "stand-in/model")
+                session.settings.update { it.copy(cloudEnabled = true, webSearchEnabled = true, emailEnabled = true) }
+                until("the cloud model to be offered") { session.chat.state.value.let { it.cloudAvailable != null && it.webAvailable } }
+                val tallCloud = ImageComposeScene(WIDTH * 2, HEIGHT * 7, Density(SCALE), thread) { AlalDesktopApp(model, null) }
+                try { shoot(tallCloud, "28-settings-cloud") } finally { tallCloud.close() }
+                session.chat.setUseCloud(true)
+                session.chat.setUseWeb(true)
+                model.destination = Destination.Chat
+                shoot(scene, "29-chat-cloud")
+                session.chat.setUseCloud(false)
+                session.chat.setUseWeb(false)
+                val database = (model.lock as LockState.Open).database
+                ai.alal.desktop.mail.MailAccounts(database.settings).upsert(
+                    ai.alal.app.data.EmailAccount("screen-check", "example.org", "gardener@example.org", "imap.example.org", secret = "made up")
+                )
+                database.mail.insert(
+                    listOf("Seed list" to "Could you send the seed list before Friday?", "Heater check" to "The heater was checked and works.")
+                        .mapIndexed { i, (subject, text) ->
+                            ai.alal.app.data.IngestedItemEntity(
+                                source = "EMAIL", sourceKey = "email:screen-check:1:$i", app = "example.org", sender = "Test sender",
+                                title = subject, body = "Subject: $subject. $text", timestamp = System.currentTimeMillis() - i * 3_600_000L,
+                            )
+                        }
+                )
+                session.mail.reload()
+                until("the test mail") { session.mail.state.value.items.size == 2 }
+                model.destination = Destination.Email
+                shoot(scene, "30-email")
+                session.emailUi.adding = true
+                shoot(scene, "31-email-add")
+                session.emailUi.adding = false
+                session.emailUi.removing = session.mail.state.value.accounts.first()
+                shoot(scene, "32-email-remove")
+                session.emailUi.removing = null
+                session.settings.update { it.copy(cloudEnabled = false, webSearchEnabled = false, emailEnabled = false) }
+
                 model.destination = Destination.Images
                 shoot(scene, "14-images")
                 session.imagesUi.deleting = session.images.state.value.shown

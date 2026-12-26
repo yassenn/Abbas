@@ -34,6 +34,8 @@ import ai.alal.desktop.net.NetFeature
 import ai.alal.desktop.net.Remote
 import ai.alal.desktop.net.Sources
 import ai.alal.desktop.voice.PackDownload
+import ai.alal.desktop.mail.MailAccounts
+import ai.alal.desktop.mail.MailCenter
 import ai.alal.desktop.net.NetConfig
 import ai.alal.desktop.online.CloudAccounts
 import ai.alal.desktop.online.DesktopOnline
@@ -65,6 +67,7 @@ class Session(
     val downloads: Downloads,
     val cloud: CloudAccounts,
     val online: DesktopOnline,
+    val mail: MailCenter,
     /** Alal's data folder: downloaded models go in folders inside it. */
     private val dataDir: File,
     private val store: SettingsDao,
@@ -121,6 +124,7 @@ class Session(
 
     val agentUi = AgentUi()
     val cloudUi = CloudUi()
+    val emailUi = EmailUi()
     val imagesUi = ImagesUi()
     val voiceUi = VoiceUi()
     val chatUi = ChatUi()
@@ -205,7 +209,7 @@ class AppModel(
         val cloud = CloudAccounts(state.database.settings) { settings.settings.value.let { it.networkAllowed && it.cloudEnabled } }
         val online = DesktopOnline(
             cloud, web = { settings.settings.value.let { it.networkAllowed && it.webSearchEnabled } },
-            mail = { settings.settings.value.emailEnabled },
+            mail = { settings.settings.value.emailEnabled || state.database.mail.recent(1).isNotEmpty() },
         )
         val chat = ChatController(
             engine, state.database.messages, scope,
@@ -239,8 +243,12 @@ class AppModel(
                 agent.refreshTools()
             }
         }
-        session = Session(settings, chat, Library(state.database.knowledge, summaries, chat, scope), state.keyKeptIn, voice, images, agent,
-            Downloads(scope, fetch ?: Downloader(Net.gate)::fetch), cloud, online, vault.dir, state.database.settings, scope,
+        val library = Library(state.database.knowledge, summaries, chat, scope)
+        val mail = MailCenter(
+            state.database.mail, MailAccounts(state.database.settings), summaries, chat, scope, onSummary = library::reload,
+        )
+        session = Session(settings, chat, library, state.keyKeptIn, voice, images, agent,
+            Downloads(scope, fetch ?: Downloader(Net.gate)::fetch), cloud, online, mail, vault.dir, state.database.settings, scope,
         )
         val explicit = startModel
         val default = settings.settings.value.defaultModelPath

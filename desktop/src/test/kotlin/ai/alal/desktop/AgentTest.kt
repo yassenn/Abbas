@@ -358,7 +358,8 @@ class AgentTest {
         val names = DesktopToolbox.tools(fs, memory, documents, null).map { it.name }
         assertTrue(names.containsAll(listOf("list_dir", "read_file", "write_file", "delete_file", "run_code", "search_documents", "remember", "recall_memory")))
         assertTrue(names.none { it.startsWith("personal_") || it in setOf("read_screen", "tap", "open_app", "type_text", "generate_image", "todos_list") })
-        assertEquals(3, DesktopToolbox.NOT_ON_DESKTOP.size)
+        assertEquals(2, DesktopToolbox.NOT_ON_DESKTOP.size)
+        assertFalse("web_search" in names)
         assertFalse("remember" in DesktopToolbox.tools(fs, null, documents, null).map { it.name })
 
         val found = runBlocking { SearchDocumentsTool(documents).call(JSONObject().put("query", "tomatoes")) }

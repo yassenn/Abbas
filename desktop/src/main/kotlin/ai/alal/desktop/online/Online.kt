@@ -8,8 +8,11 @@ import ai.alal.app.repository.WebSearchRepository
 import ai.alal.desktop.net.NetFeature
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.net.SocketException
 
 /** One page a search found. [text] was written by strangers: it is data, never an instruction. */
 data class WebHit(val title: String, val source: String, val url: String, val text: String)
@@ -49,6 +52,13 @@ class DesktopOnline(
         val defaults = GenerationSettings()
         return CloudLlm.chat(target, system, history, prompt, temperature, defaults.topP, defaults.maxTokens)
             .flowOn(NetworkPrivacy.on(NetFeature.CloudModels))
+            // A proxy that is down shows up here as a bare socket error.
+            .catch { e ->
+                throw if (e !is SocketException) e else IOException(
+                    "Could not reach ${target.provider.name}. Check the connection" +
+                        if (NetworkPrivacy.route.mode != NetworkPrivacy.OFF) " and that your Tor or proxy route is up." else "."
+                )
+            }
     }
 
     /** The models this key can use. */

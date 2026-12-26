@@ -69,7 +69,7 @@ class DesktopSummaryStore internal constructor(connection: Connection) : Summary
         sql.update("DELETE FROM digests WHERE id = ?") { setLong(1, id) }
     }
 
-    /** Phone data (messages, calls, notifications) does not exist on the desktop. */
+    /** Only asked for when a summary of mail is written again, which the desktop does not offer. */
     override suspend fun itemsForPeriod(start: Long, end: Long): List<IngestedItemEntity> = emptyList()
 
     private fun ResultSet.digest() = DigestEntity(

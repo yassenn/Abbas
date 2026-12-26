@@ -60,6 +60,12 @@ object AlalIcons {
         )
     }
 
+    val Mail: ImageVector by lazy {
+        materialIcon("Mail", mirror = false,
+            "M22,6 c0,-1.1,-0.9,-2,-2,-2 H4 c-1.1,0,-2,0.9,-2,2 v12 c0,1.1,0.9,2,2,2 h16 c1.1,0,2,-0.9,2,-2 V6 Z M20,6 l-8,5 l-8,-5 h16 Z M20,18 H4 V8 l8,5 l8,-5 v10 Z",
+        )
+    }
+
     val Send: ImageVector by lazy {
         materialIcon("Send", mirror = true,
             "M2.01,21 L23,12 L2.01,3 L2,10 l15,2 l-15,2 Z",

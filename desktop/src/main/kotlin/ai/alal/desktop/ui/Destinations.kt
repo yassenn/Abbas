@@ -42,6 +42,7 @@ enum class Destination(
         "No voices installed",
         "Speech recognition and spoken replies run on this computer once a voice pack is added.",
     ),
+    Email("Email", AlalIcons.Mail, "", ""),
     Settings(
         "Settings", AlalIcons.Settings,
         "", "",

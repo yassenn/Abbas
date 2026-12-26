@@ -47,6 +47,9 @@ class Library(
         scope.launch { refresh() }
     }
 
+    /** Reads the lists again, after a summary was written elsewhere. */
+    fun reload() { scope.launch { refresh() } }
+
     /** Adds files one after another. A file that cannot be read is named in [LibraryState.problem]. */
     fun add(files: List<File>) {
         if (files.isEmpty() || _state.value.working != null) return

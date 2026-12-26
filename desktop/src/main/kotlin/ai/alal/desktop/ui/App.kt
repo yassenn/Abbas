@@ -144,6 +144,16 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                     testProxy = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ai.alal.desktop.net.Net.gate.proxyReachable() } },
                     session = session,
                 )
+                Destination.Email -> EmailScreen(
+                    session.mail.state.collectAsState().value, session.mail, session.emailUi,
+                    on = settings.networkAllowed && settings.emailEnabled,
+                    canSummarize = chat.canUseModel, task = chat.task,
+                    onOpenSettings = { model.destination = Destination.Settings },
+                    onViewSummary = { id ->
+                        session.documentsUi.show(Shown.Summary(id))
+                        model.destination = Destination.Documents
+                    },
+                )
                 Destination.Agent -> AgentScreen(session.agent, session.agentUi, pickSkill = { pickSkillFile(window) })
                 Destination.Images -> ImagesScreen(
                     session.images, session.imagesUi,

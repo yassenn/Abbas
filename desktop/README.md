@@ -63,6 +63,25 @@ build when another class could open a connection. Routing mirrors the Android ap
 Tor on this computer (127.0.0.1:9050) or a SOCKS5 proxy; with a proxy, host names are looked
 up by the proxy and nothing falls back to a direct connection.
 
+Three features have a switch of their own besides “Allow network”. All are off by default:
+
+- **Cloud models** (the Android app's `CloudLlm`, compiled in place): OpenRouter, DeepSeek, Groq,
+  Gemini, Mistral and Cerebras, with the person's own key. Every conversation starts on this
+  computer; the cloud model is switched on per conversation. Documents go along only when
+  allowed; mail and the agent's memory never do.
+- **Web search** (`WebSearchRepository`, compiled in place): DuckDuckGo Lite and the pages it
+  finds, never an address on this computer or its network. Questions that look like they are
+  about the person's own mail or documents are not searched (the Android app's word list). The
+  agent has it as a tool that asks before every search; schedules cannot use it.
+- **Email**: reads the inbox over IMAP when asked, read-only, with jakarta.mail 1.6.8 (the JVM
+  build of the Android app's library). The library opens no connection: the gate hands it a
+  socket that is already routed and TLS-checked. Outlook uses Microsoft's device-code sign-in
+  and needs the person's own app registration. Messages with a one-time code are not stored.
+  Mail is summarized by the model on this computer only.
+
+Keys, passwords and mail are in the encrypted database. Text from pages and mail reaches a
+model only as marked data, and nothing in it can start an action without the person's yes.
+
 Downloads (chat models from the signed list, voice and recognition packs, the pinned image
 model) take their addresses and checksums from the Android source and the signed catalogue.
 A download continues from where it stopped, checks free space first, and only becomes a

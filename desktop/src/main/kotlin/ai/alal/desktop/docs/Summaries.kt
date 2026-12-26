@@ -1,6 +1,8 @@
 package ai.alal.desktop.docs
 
 import ai.alal.app.data.DigestEntity
+import ai.alal.app.data.IngestedItemEntity
+import ai.alal.app.data.SummaryOrigin
 import ai.alal.app.personal.BuiltInPrompts
 import ai.alal.app.personal.PromptSpec
 import ai.alal.app.personal.PromptTemplate
@@ -67,13 +69,24 @@ class Summaries(
         return write(turns, "${spec.label} of $title", "$CONVERSATION:$sessionId", spec, generator, onProgress)
     }
 
+    /**
+     * What the mail in [items] says and asks for. Mail is written by strangers: it goes to the model
+     * as marked data under the shared PromptTemplate, and all that comes back is text that is saved.
+     */
+    suspend fun ofMail(items: List<IngestedItemEntity>, generator: SummaryGenerator, onProgress: (String) -> Unit = {}): Long {
+        if (items.isEmpty()) throw SummaryException("There is no mail to summarize")
+        val parts = items.map { "From ${it.sender ?: "Unknown sender"} (${it.app.orEmpty()}): ${it.body}" }
+        val title = "Email summary, ${items.size} ${if (items.size == 1) "message" else "messages"}"
+        return write(parts, title, SummaryOrigin.ITEMS, MAIL, generator, onProgress, items.minOf { it.timestamp }, items.maxOf { it.timestamp })
+    }
+
     suspend fun rename(id: Long, title: String) = manager(NO_MODEL).rename(id, title)
 
     suspend fun delete(id: Long) = manager(NO_MODEL).delete(id)
 
     private suspend fun write(
         sections: List<String>, title: String, sourceRef: String, spec: PromptSpec,
-        generator: SummaryGenerator, onProgress: (String) -> Unit,
+        generator: SummaryGenerator, onProgress: (String) -> Unit, from: Long? = null, to: Long? = null,
     ): Long {
         val instruction = spec.instruction
         val text = manager(generator).reduce(
@@ -84,7 +97,7 @@ class Summaries(
         val now = clock()
         return store.create(
             DigestEntity(
-                createdAt = now, periodStart = now, periodEnd = now, itemCount = sections.size,
+                createdAt = now, periodStart = from ?: now, periodEnd = to ?: now, itemCount = sections.size,
                 summary = text, title = title.take(MAX_TITLE), updatedAt = now, sourceRef = sourceRef, prompt = instruction,
             ),
             emptyList(),
@@ -98,6 +111,12 @@ class Summaries(
         const val DOCUMENT = "document"
         const val CONVERSATION = "conversation"
         const val MAX_TITLE = 120
+
+        private val MAIL = PromptSpec(
+            "Email summary",
+            "Summarize these emails, most important first, one short bullet per email or thread, starting with the sender. " +
+                "Keep names, dates and amounts. End with a list of what the reader has to do, with dates, if anything.",
+        )
 
         private val NO_MODEL = object : SummaryGenerator {
             override val charBudget = 0

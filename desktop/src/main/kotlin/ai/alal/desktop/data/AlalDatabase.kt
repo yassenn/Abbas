@@ -25,6 +25,7 @@ class AlalDatabase private constructor(private val connection: Connection, val f
     val summaries = DesktopSummaryStore(connection)
     val images = DesktopImageDao(connection)
     val agent = DesktopAgentDao(connection)
+    val mail = DesktopMailDao(connection)
 
     override fun close() {
         synchronized(connection) { runCatching { connection.close() } }
@@ -32,7 +33,7 @@ class AlalDatabase private constructor(private val connection: Connection, val f
 
     companion object {
         const val KEY_BYTES = 32
-        private const val SCHEMA_VERSION = 4
+        private const val SCHEMA_VERSION = 5
 
         private val SCHEMA = listOf(
             "CREATE TABLE IF NOT EXISTS `chat_sessions` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, " +
@@ -64,6 +65,11 @@ class AlalDatabase private constructor(private val connection: Connection, val f
                 "`negative` TEXT NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `steps` INTEGER NOT NULL, " +
                 "`guidance` REAL NOT NULL, `seed` INTEGER NOT NULL, `model` TEXT NOT NULL, `seconds` REAL NOT NULL, " +
                 "`png` BLOB NOT NULL, PRIMARY KEY(`id`))",
+            // Mail, in the table the Android app keeps collected messages in.
+            "CREATE TABLE IF NOT EXISTS `ingested_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `source` TEXT NOT NULL, `sourceKey` TEXT NOT NULL, `app` TEXT, `sender` TEXT, `title` TEXT, `body` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `summarized` INTEGER NOT NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_ingested_items_sourceKey` ON `ingested_items` (`sourceKey`)",
+            "CREATE INDEX IF NOT EXISTS `index_ingested_items_timestamp` ON `ingested_items` (`timestamp`)",
+            "CREATE INDEX IF NOT EXISTS `index_ingested_items_summarized` ON `ingested_items` (`summarized`)",
             // Whether a conversation answers from the document library.
             // The agent's tables, as the Android app's Room schema has them.
             "CREATE TABLE IF NOT EXISTS `agent_tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `goal` TEXT NOT NULL, `status` TEXT NOT NULL, `approvalMode` INTEGER NOT NULL, `maxSteps` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `result` TEXT, `scheduleId` INTEGER)",

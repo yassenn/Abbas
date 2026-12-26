@@ -27,10 +27,12 @@ import kotlin.concurrent.thread
 
 /** A local HTTPS server with its own certificate, and a gate that trusts it. Nothing leaves this computer. */
 class LocalNet : AutoCloseable {
-    private val held = HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName(PROXIED_HOST).build()
+    private val held = HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName(PROXIED_HOST)
+        .addSubjectAlternativeName("lite.duckduckgo.com").addSubjectAlternativeName("garden.example.org").build()
     private val trust = HandshakeCertificates.Builder().addTrustedCertificate(held.certificate).build()
+    val serverTls = HandshakeCertificates.Builder().heldCertificate(held).build().sslSocketFactory()
     val server = MockWebServer().apply {
-        useHttps(HandshakeCertificates.Builder().heldCertificate(held).build().sslSocketFactory(), false)
+        useHttps(serverTls, false)
         start(InetAddress.getLoopbackAddress(), 0)
     }
 
@@ -116,6 +118,11 @@ class NetworkGateTest {
         for (feature in NetFeature.entries) {
             assertThrows(NetworkRefusedException::class.java) { net.gate.getBytes(feature, net.url("/f"), 100) }
         }
+        net.config = NetConfig(allowed = false, on = NetFeature.entries.toSet())
+        for (feature in NetFeature.entries) {
+            assertThrows(NetworkRefusedException::class.java) { net.gate.getBytes(feature, net.url("/f"), 100) }
+        }
+        assertThrows(NetworkRefusedException::class.java) { net.gate.mailProperties("localhost", 993) }
         assertFalse(net.gate.proxyReachable())
         assertEquals(0, net.server.requestCount)
     }
@@ -218,14 +225,23 @@ class NetworkGateTest {
         // Anything that can open a connection by itself.
         val anywhere = Regex(
             """\bSocket\s*\(|ServerSocket|DatagramSocket|SocketChannel|MulticastSocket|\bURL\s*\(|\bURI\s*\([^)]*\)\s*\.toURL|openConnection|""" +
-                """openStream\s*\(|HttpURLConnection|HttpsURLConnection|java\.net\.http|HttpClient|OkHttpClient|javax\.mail|jakarta\.mail|\bjava\.rmi|""" +
+                """openStream\s*\(|HttpURLConnection|HttpsURLConnection|java\.net\.http|OkHttpClient(\.Builder)?\s*\(|\.newBuilder\s*\(|""" +
+                """import okhttp3\S* as |SocketFactory|jakarta\.mail|\bjava\.rmi|""" +
                 """InetAddress\.getByName|InetAddress\.getAllByName|Desktop\.getDesktop\(\)\.browse"""
         )
         val offenders = (own + shared).filter { it.name != "NetworkGate.kt" && anywhere.containsMatchIn(code(it)) }.map { it.name }
         assertEquals("these files could open a connection outside the gate", emptyList<String>(), offenders)
         // The HTTP library itself stays inside the net package.
-        val library = own.filter { !it.path.contains("/desktop/net/") && Regex("""\bokhttp3\.|\bokio\.""").containsMatchIn(code(it)) }.map { it.name }
+        // (Android's CloudLlm, WebSearchRepository and OutlookAuth build requests with it; their client is the gate's.)
+        val library = own.filter { !it.path.contains("/desktop/net/") && it.name != "NetworkPrivacyDesktop.kt" && Regex("""\bokhttp3\.|\bokio\.""").containsMatchIn(code(it)) }.map { it.name }
         assertEquals("these files use the HTTP library outside the net package", emptyList<String>(), library)
+        // The mail library could connect by itself. One class uses it, and only with the gate's properties.
+        val mail = (own + shared).filter { Regex("""javax\.mail|com\.sun\.mail""").containsMatchIn(code(it)) }
+        assertEquals(listOf("MailReader.kt"), mail.map { it.name })
+        val reader = code(mail.single())
+        assertEquals(listOf("Session.getInstance(properties)"), Regex("""Session\.get\w*Instance\([^)]*\)""").findAll(reader).map { it.value }.toList())
+        assertTrue(reader.contains("val properties = gate().mailProperties(account.host, account.port)"))
+        assertFalse(Regex("""socks|proxy\.host|\.socketFactory|setDebug|mail\.debug|Transport""").containsMatchIn(reader))
     }
 
     /** A source file without its comments, so that words in prose do not count. */
