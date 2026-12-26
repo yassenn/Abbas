@@ -195,6 +195,8 @@ object ScreenCheck {
             0
         } catch (e: Throwable) {
             println("self-test: FAILED, screen check: ${e.message ?: e.javaClass.simpleName}")
+            // Where it happened: names of code only, and everything drawn here is test data.
+            e.stackTrace.take(40).forEach { println("  at $it") }
             1
         } finally {
             scratch.deleteRecursively()
