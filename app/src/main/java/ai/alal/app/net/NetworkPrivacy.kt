@@ -6,6 +6,8 @@ import okhttp3.OkHttpClient
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.Properties
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocketFactory
 
 /**
@@ -82,10 +84,11 @@ object NetworkPrivacy {
         host: String,
         port: Int,
         r: Route = route,
-        tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+        tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
+        names: HostnameVerifier = HttpsURLConnection.getDefaultHostnameVerifier()
     ): MailTarget {
         if (r.mode == OFF) return MailTarget("imaps", host, proxied = false)
-        props["mail.imap.socketFactory"] = ProxiedTlsSocketFactory(r.host, r.port, host, port, tls)
+        props["mail.imap.socketFactory"] = ProxiedTlsSocketFactory(r.host, r.port, host, port, tls, names)
         props["mail.imap.socketFactory.fallback"] = "false"
         return MailTarget("imap", MAIL_PLACEHOLDER, proxied = true)
     }

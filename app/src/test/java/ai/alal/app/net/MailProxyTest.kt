@@ -11,6 +11,7 @@ import java.net.InetSocketAddress
 import java.security.KeyStore
 import java.util.Properties
 import javax.mail.MessagingException
+import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
@@ -36,6 +37,12 @@ import kotlin.concurrent.thread
 class MailProxyTest {
     private val loopback: InetAddress = InetAddress.getLoopbackAddress()
     private val open = ArrayList<Closeable>()
+
+    /**
+     * The second name check. The desktop JVM's default verifier refuses every name (Android's
+     * checks the certificate), so these tests bring one that agrees and rely on the first check.
+     */
+    private val accept = HostnameVerifier { _, _ -> true }
 
     @After fun closeAll() = open.forEach { runCatching { it.close() } }
 
@@ -203,7 +210,7 @@ class MailProxyTest {
         val socks = FakeSocks(relayPort = imap.port)
         val store = EmailCollector.open(
             account("localhost", imap.port), "pw",
-            NetworkPrivacy.Route(NetworkPrivacy.SOCKS, "127.0.0.1", socks.port), tls.client
+            NetworkPrivacy.Route(NetworkPrivacy.SOCKS, "127.0.0.1", socks.port), tls.client, accept
         )
         try {
             assertTrue(store.isConnected)
@@ -219,7 +226,7 @@ class MailProxyTest {
         val tls = TestTls("other.example.test")
         val imap = FakeImap(tls)
         val socks = FakeSocks(relayPort = imap.port)
-        val socket = ProxiedTlsSocketFactory("127.0.0.1", socks.port, "localhost", imap.port, tls.client).createSocket()
+        val socket = ProxiedTlsSocketFactory("127.0.0.1", socks.port, "localhost", imap.port, tls.client, accept).createSocket()
         try {
             socket.connect(InetSocketAddress("192.0.2.1", imap.port), 5_000)
             fail("a certificate for another name must not be accepted")
@@ -231,7 +238,7 @@ class MailProxyTest {
         try {
             EmailCollector.open(
                 account("localhost", imap.port), "pw",
-                NetworkPrivacy.Route(NetworkPrivacy.SOCKS, "127.0.0.1", socks.port), tls.client
+                NetworkPrivacy.Route(NetworkPrivacy.SOCKS, "127.0.0.1", socks.port), tls.client, accept
             ).close()
             fail("login must not happen over a connection with the wrong certificate")
         } catch (e: MessagingException) {
@@ -240,11 +247,29 @@ class MailProxyTest {
         assertFalse("no password may be sent", "LOGIN" in imap.commands)
     }
 
+    @Test fun theSecondNameCheckAloneAlsoRefuses() {
+        // A good certificate for the right name, but the platform's verifier says no.
+        val tls = TestTls("localhost")
+        val imap = FakeImap(tls)
+        val socks = FakeSocks(relayPort = imap.port)
+        val socket = ProxiedTlsSocketFactory(
+            "127.0.0.1", socks.port, "localhost", imap.port, tls.client, HostnameVerifier { _, _ -> false }
+        ).createSocket()
+        try {
+            socket.connect(InetSocketAddress("192.0.2.1", imap.port), 5_000)
+            fail("must be refused")
+        } catch (e: SSLException) {
+            assertTrue(imap.commands.isEmpty())
+        } finally {
+            socket.close()
+        }
+    }
+
     @Test fun theSameCertificateIsAcceptedForItsOwnName() {
         val tls = TestTls("localhost")
         val imap = FakeImap(tls)
         val socks = FakeSocks(relayPort = imap.port)
-        ProxiedTlsSocketFactory("127.0.0.1", socks.port, "localhost", imap.port, tls.client).createSocket().use { socket ->
+        ProxiedTlsSocketFactory("127.0.0.1", socks.port, "localhost", imap.port, tls.client, accept).createSocket().use { socket ->
             socket.soTimeout = 5_000
             socket.connect(InetSocketAddress("192.0.2.1", imap.port), 5_000)
             assertEquals("* OK ready", socket.getInputStream().bufferedReader(Charsets.US_ASCII).readLine())

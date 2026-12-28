@@ -9,6 +9,9 @@ import java.net.Socket
 import java.net.SocketAddress
 import java.net.SocketException
 import javax.net.SocketFactory
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
@@ -27,7 +30,8 @@ internal class ProxiedTlsSocketFactory(
     private val proxyPort: Int,
     private val serverHost: String,
     private val serverPort: Int,
-    private val tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+    private val tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
+    private val names: HostnameVerifier = HttpsURLConnection.getDefaultHostnameVerifier()
 ) : SocketFactory() {
 
     override fun createSocket(): Socket = Tunnel()
@@ -60,6 +64,11 @@ internal class ProxiedTlsSocketFactory(
                 // The certificate must be valid for the server's name, checked during the handshake.
                 session.sslParameters = session.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
                 session.startHandshake()
+                // Checked a second time by the platform's own verifier, so the name check does
+                // not rest on the handshake setting alone.
+                if (!names.verify(serverHost, session.session)) {
+                    throw SSLPeerUnverifiedException("The certificate is not valid for the mail server")
+                }
                 secure = session
             } catch (e: Exception) {
                 try { raw.close() } catch (_: Exception) { }
