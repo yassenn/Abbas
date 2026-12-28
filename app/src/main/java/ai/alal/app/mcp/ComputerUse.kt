@@ -20,6 +20,16 @@ data class ScreenSnapshot(val app: String, val nodes: List<ScreenNode>)
 data class InstalledApp(val pkg: String, val label: String)
 
 /**
+ * Whether an item on the live screen is still the one the agent was shown, and the user
+ * approved. Lists reuse their rows, so the same place can hold another item a moment later.
+ */
+object ScreenIdentity {
+    /** [seen] is the item from the last read_screen, [now] the same place read again just before acting. */
+    fun same(seen: ScreenNode, now: ScreenNode): Boolean =
+        seen.role == now.role && seen.label == now.label && seen.editable == now.editable && seen.password == now.password
+}
+
+/**
  * The phone's screen as the agent can reach it, through the accessibility service the user
  * switched on. No screenshots are taken; nothing read here is logged or sent anywhere.
  */

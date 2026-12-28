@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import ai.alal.app.mcp.InstalledApp
 import ai.alal.app.mcp.ScreenController
+import ai.alal.app.mcp.ScreenIdentity
 import ai.alal.app.mcp.ScreenNode
 import ai.alal.app.mcp.ScreenSnapshot
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +109,19 @@ class AndroidScreenController(context: Context) : ScreenController {
 
     private fun collect(node: AccessibilityNodeInfo, out: MutableList<ScreenNode>, refs: MutableMap<Int, AccessibilityNodeInfo>, depth: Int) {
         if (depth > 40 || out.size >= MAX_NODES || !node.isVisibleToUser) return
+        val item = describe(node, out.size + 1)
+        if (item != null) {
+            out += item
+            refs[item.id] = node
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            collect(child, out, refs, depth + 1)
+        }
+    }
+
+    /** [node] as read_screen lists it under [id], or null when it is not something the agent can refer to. */
+    private fun describe(node: AccessibilityNodeInfo, id: Int): ScreenNode? {
         val password = node.isPassword
         val text = if (password) "" else node.text?.toString()?.trim().orEmpty()
         val described = node.contentDescription?.toString()?.trim().orEmpty()
@@ -120,18 +134,11 @@ class AndroidScreenController(context: Context) : ScreenController {
         }
         val editable = node.isEditable
         val leafButton = node.isClickable && node.childCount == 0
-        if (label.isNotEmpty() || editable || password || node.isScrollable || leafButton) {
-            val id = out.size + 1
-            out += ScreenNode(
-                id, role(node, editable), label.take(120), editable = editable, password = password,
-                scrollable = node.isScrollable, checked = if (node.isCheckable) node.isChecked else null
-            )
-            refs[id] = node
-        }
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            collect(child, out, refs, depth + 1)
-        }
+        if (!(label.isNotEmpty() || editable || password || node.isScrollable || leafButton)) return null
+        return ScreenNode(
+            id, role(node, editable), label.take(120), editable = editable, password = password,
+            scrollable = node.isScrollable, checked = if (node.isCheckable) node.isChecked else null
+        )
     }
 
     private fun role(node: AccessibilityNodeInfo, editable: Boolean): String {
@@ -147,11 +154,20 @@ class AndroidScreenController(context: Context) : ScreenController {
         }
     }
 
-    /** The live node behind a snapshot id, or null when the screen moved on. Password nodes are never returned. */
+    /**
+     * The live node behind a snapshot id, or null when the screen moved on. Password nodes are
+     * never returned. Used by every action (tap, text entry, scroll), so none of them can land
+     * on something other than the item the agent was shown and the user approved.
+     */
     private fun live(id: Int): AccessibilityNodeInfo? {
         val node = lastNodes[id] ?: return null
+        val seen = lastSnapshot?.nodes?.firstOrNull { it.id == id } ?: return null
         return try {
-            if (node.refresh() && !node.isPassword) node else null
+            if (!node.refresh() || node.isPassword) return null
+            // A list reuses its rows: after a scroll or an update the same node can show another
+            // item. Read it again and refuse unless it is still what read_screen listed.
+            val now = describe(node, id) ?: return null
+            if (ScreenIdentity.same(seen, now)) node else null
         } catch (e: Exception) {
             null
         }
