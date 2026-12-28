@@ -7,6 +7,7 @@ import ai.alal.app.data.IngestedItemEntity
 import ai.alal.app.data.PersonalSource
 import ai.alal.app.net.NetworkPrivacy
 import com.sun.mail.imap.IMAPFolder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Date
@@ -40,13 +41,21 @@ object EmailCollector {
         val store = EmailAccounts(context)
         val out = mutableListOf<IngestedItemEntity>()
         for (account in store.all()) {
+            var current = account
             try {
-                val (items, updated) = sync(account)
+                val (password, signedIn) = credentials(account)
+                // Microsoft may replace the sign-in token on every use: keep the new one even
+                // if reading the mail fails below.
+                if (signedIn != account) store.update(signedIn)
+                current = signedIn
+                val (items, updated) = sync(signedIn, password)
                 out += items
-                store.upsert(updated)
+                settings.afterSave.whenSaved { store.update(updated) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Email sync failed for ${account.label}", e)
-                store.upsert(account.copy(lastError = e.message ?: e.javaClass.simpleName))
+                store.update(current.copy(lastError = e.message ?: e.javaClass.simpleName))
             }
         }
         return out
@@ -114,9 +123,16 @@ object EmailCollector {
         return store
     }
 
-    private suspend fun sync(original: EmailAccount): Pair<List<IngestedItemEntity>, EmailAccount> =
+    /**
+     * The messages (oldest first) to read in this run. When continuing, the oldest ones: the
+     * place to continue from is one number, so anything skipped before it would never be read.
+     * A first sync has no such place and takes the newest.
+     */
+    internal fun <T> batch(found: List<T>, resume: Boolean, max: Int = MAX_PER_ACCOUNT): List<T> =
+        if (resume) found.take(max) else found.takeLast(max)
+
+    private suspend fun sync(account: EmailAccount, password: String): Pair<List<IngestedItemEntity>, EmailAccount> =
         withContext(Dispatchers.IO) {
-            val (password, account) = credentials(original)
             val store = open(account, password)
             try {
                 val inbox = store.getFolder("INBOX") as IMAPFolder
@@ -130,7 +146,7 @@ object EmailCollector {
                     } else {
                         inbox.search(ReceivedDateTerm(ComparisonTerm.GE, Date(System.currentTimeMillis() - FIRST_SYNC_MS))).toList()
                     }
-                    val messages = found.takeLast(MAX_PER_ACCOUNT)
+                    val messages = batch(found, resume)
 
                     var maxUid = account.lastUid
                     val items = messages.mapNotNull { msg ->

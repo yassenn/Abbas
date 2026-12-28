@@ -8,6 +8,7 @@
 
 #include "chat.h"
 #include "common.h"
+#include "control_text.h"
 #include "ggml-backend.h"
 #include "llama.h"
 #include "logging.h"
@@ -79,6 +80,20 @@ static std::vector<std::string> g_think_ends;
 // enable_thinking flag: it closes the reasoning block so the model answers directly.
 // Empty when the template honours the flag itself (or has no reasoning block).
 static std::string g_thinking_off_suffix;
+
+// Text of the model's control tokens. Message text must not turn into them (see submit).
+static alal::ControlText g_control_text;
+
+static void load_control_text() {
+    const llama_vocab * vocab = llama_model_get_vocab(g_model);
+    std::vector<std::string> texts;
+    for (llama_token t = 0; t < llama_vocab_n_tokens(vocab); t++) {
+        if (!(llama_vocab_get_attr(vocab, t) & (LLAMA_TOKEN_ATTR_CONTROL | LLAMA_TOKEN_ATTR_UNKNOWN))) continue;
+        const char * text = llama_vocab_get_text(vocab, t);
+        if (text) texts.emplace_back(text);
+    }
+    g_control_text = alal::ControlText(std::move(texts));
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -302,6 +317,7 @@ int load_model(const char * path, bool use_gpu) {
         g_gpu_name.clear();
         return 1;
     }
+    load_control_text();
     LOGi("Model loaded successfully");
     return 0;
 }
@@ -394,7 +410,7 @@ int create_context(int n_ctx_req, int n_threads_req, int n_threads_batch_req, in
     return 0;
 }
 
-void set_sampler(float temp, float top_p, int seed) {
+void set_sampler(float temp, float top_p, int seed, float frequency_penalty, float presence_penalty) {
     if (!g_model) return;
     if (g_sampler) { common_sampler_free(g_sampler); g_sampler = nullptr; }
     common_params_sampling sparams;
@@ -404,6 +420,8 @@ void set_sampler(float temp, float top_p, int seed) {
     // after a duplicated prompt turn.
     sparams.penalty_last_n = 64;
     sparams.penalty_repeat = 1.1f;
+    sparams.penalty_freq    = frequency_penalty;
+    sparams.penalty_present = presence_penalty;
     if (seed >= 0) sparams.seed = (uint32_t) seed;
     g_sampler = common_sampler_init(g_model, sparams);
 }
@@ -432,6 +450,12 @@ int submit(std::vector<std::pair<std::string, std::string>> msgs, int max_tokens
                               }),
                msgs.end());
     if (msgs.empty()) { LOGe("No usable messages"); return 2; }
+
+    // The rendered prompt is read with control tokens on, because the template needs them. In the
+    // text of a message (a web page, a document, an SMS) they would end the turn and start another
+    // one, so there they are broken up. The same text always gives the same result, which keeps
+    // the cached prefix valid.
+    for (auto & m : msgs) g_control_text.disarm(m.second);
 
     const int max_tokens = max_tokens_req > 0 ? max_tokens_req : 512;
     const int n_ctx      = (int) llama_n_ctx(g_context);

@@ -78,8 +78,9 @@ Java_ai_alal_llama_LlamaJni_createContext(
 extern "C"
 JNIEXPORT void JNICALL
 Java_ai_alal_llama_LlamaJni_setSamplerParams(
-    JNIEnv *, jobject, jfloat jTemp, jfloat jTopP, jint jSeed) {
-    alal::set_sampler((float) jTemp, (float) jTopP, (int) jSeed);
+    JNIEnv *, jobject, jfloat jTemp, jfloat jTopP, jint jSeed,
+    jfloat jFrequencyPenalty, jfloat jPresencePenalty) {
+    alal::set_sampler((float) jTemp, (float) jTopP, (int) jSeed, (float) jFrequencyPenalty, (float) jPresencePenalty);
 }
 
 extern "C"

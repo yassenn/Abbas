@@ -44,14 +44,17 @@ class KnowledgeRepository private constructor(
      * Add a document from a URI (content:// or file://) to the chat identified by
      * [sessionId]. Returns the ingested document (id, title, chunk count).
      */
-    suspend fun addDocument(uri: Uri, sessionId: String?): IngestedDocument = withContext(Dispatchers.Default) {
+    suspend fun addDocument(uri: Uri, sessionId: String?): IngestedDocument = addDocument(uri) { sessionId }
+
+    /** Same, but [session] is only asked for the chat once the file turned out to be readable. */
+    suspend fun addDocument(uri: Uri, session: () -> String?): IngestedDocument = withContext(Dispatchers.Default) {
         val displayName = getDisplayName(uri)
         val mimeType = context.contentResolver.getType(uri)
         val rawText = DocumentTextExtractor.extract(context, uri, displayName, mimeType)
         if (rawText.isBlank()) {
             throw DocumentExtractionException("No readable text found in \"$displayName\".")
         }
-        val docId = dao.insertDocument(DocumentEntity(title = displayName, contentUri = uri.toString(), sessionId = sessionId))
+        val docId = dao.insertDocument(DocumentEntity(title = displayName, contentUri = uri.toString(), sessionId = session()))
         val chunks = TextChunker.chunk(rawText)
         dao.insertChunks(chunks.mapIndexed { i, text -> ChunkEntity(docId = docId, ordinal = i, text = text) })
         IngestedDocument(docId, displayName, chunks.size)
@@ -72,13 +75,13 @@ class KnowledgeRepository private constructor(
     suspend fun deleteAllDocuments() = withContext(Dispatchers.Default) { dao.deleteAllDocuments() }
 
     /** Copy an existing document (and its chunks) into [sessionId]. Null if it no longer exists. */
-    suspend fun attachExistingDocument(sourceDocId: Long, sessionId: String): IngestedDocument? =
+    suspend fun attachExistingDocument(sourceDocId: Long, session: () -> String): IngestedDocument? =
         withContext(Dispatchers.Default) {
             val source = dao.getDocument(sourceDocId) ?: return@withContext null
             val sourceChunks = dao.getChunksForDocOnce(sourceDocId)
             if (sourceChunks.isEmpty()) return@withContext null
             val newDocId = dao.insertDocument(
-                DocumentEntity(title = source.title, contentUri = source.contentUri, sessionId = sessionId)
+                DocumentEntity(title = source.title, contentUri = source.contentUri, sessionId = session())
             )
             dao.insertChunks(sourceChunks.map { ChunkEntity(docId = newDocId, ordinal = it.ordinal, text = it.text) })
             IngestedDocument(newDocId, source.title, sourceChunks.size)

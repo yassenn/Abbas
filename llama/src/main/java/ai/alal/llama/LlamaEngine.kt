@@ -69,33 +69,6 @@ class LlamaEngine(private val context: Context) {
         private const val DEFAULT_CONTEXT_SIZE = 4096
         private const val DEFAULT_THREADS = 4
         private const val DEFAULT_BATCH = 512
-
-        /**
-         * Length of the longest prefix of [buf] that ends on a complete UTF-8
-         * character boundary. An incomplete trailing sequence (multi-byte
-         * character not yet fully received) or an invalid lead byte stops the
-         * scan so those bytes are carried over to the next call.
-         */
-        private fun longestValidUtf8Prefix(buf: ByteArray): Int {
-            var i = 0
-            while (i < buf.size) {
-                val b = buf[i].toInt() and 0xFF
-                val len = when {
-                    b < 0x80 -> 1
-                    b in 0xC2..0xDF -> 2
-                    b in 0xE0..0xEF -> 3
-                    b in 0xF0..0xF4 -> 4
-                    else -> return i   // invalid lead byte
-                }
-                if (i + len > buf.size) return i // incomplete tail
-                for (j in 1 until len) {
-                    val c = buf[i + j].toInt() and 0xFF
-                    if (c < 0x80 || c > 0xBF) return i
-                }
-                i += len
-            }
-            return i
-        }
     }
 
     private var initialized = false
@@ -172,9 +145,15 @@ class LlamaEngine(private val context: Context) {
     /**
      * Set sampling parameters for generation.
      */
-    fun setSamplerParams(temperature: Float, topP: Float, seed: Int?) {
+    fun setSamplerParams(
+        temperature: Float,
+        topP: Float,
+        seed: Int?,
+        frequencyPenalty: Float = 0f,
+        presencePenalty: Float = 0f
+    ) {
         check(contextCreated) { "No context created" }
-        LlamaJni.setSamplerParams(temperature, topP, seed ?: -1)
+        LlamaJni.setSamplerParams(temperature, topP, seed ?: -1, frequencyPenalty, presencePenalty)
     }
 
     /**
@@ -212,34 +191,15 @@ class LlamaEngine(private val context: Context) {
             )
         }
 
-        // Generate tokens. Native returns raw UTF-8 bytes; buffer them so a
-        // multi-byte character split across two tokens is emitted as one unit
-        // instead of two invalid fragments (which decoded to mojibake).
-        val pending = java.io.ByteArrayOutputStream()
+        // Native returns raw UTF-8 bytes: a character split across two tokens is emitted as one.
+        val text = Utf8Stream()
         while (true) {
             val tokenBytes = LlamaJni.nextToken() ?: break
-            if (tokenBytes.isEmpty()) continue
-            // Common case: nothing carried over and the piece is whole characters.
-            if (pending.size() == 0 && longestValidUtf8Prefix(tokenBytes) == tokenBytes.size) {
-                emit(String(tokenBytes, Charsets.UTF_8))
-                continue
-            }
-            pending.write(tokenBytes, 0, tokenBytes.size)
-
-            val buffered = pending.toByteArray()
-            val validLen = longestValidUtf8Prefix(buffered)
-            if (validLen > 0) {
-                emit(String(buffered, 0, validLen, Charsets.UTF_8))
-                pending.reset()
-                if (validLen < buffered.size) {
-                    pending.write(buffered, validLen, buffered.size - validLen)
-                }
-            }
+            val piece = text.push(tokenBytes)
+            if (piece.isNotEmpty()) emit(piece)
         }
-        // Flush any trailing bytes that never formed a complete character.
-        if (pending.size() > 0) {
-            emit(String(pending.toByteArray(), Charsets.UTF_8))
-        }
+        val rest = text.flush()
+        if (rest.isNotEmpty()) emit(rest)
         Log.d(TAG, "Generation complete")
     }
 

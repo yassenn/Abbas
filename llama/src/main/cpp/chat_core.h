@@ -46,7 +46,7 @@ bool gpu_available();
 // n_threads_batch <= 0 uses n_threads.
 int create_context(int n_ctx, int n_threads, int n_threads_batch, int n_batch);
 
-void set_sampler(float temp, float top_p, int seed);
+void set_sampler(float temp, float top_p, int seed, float frequency_penalty = 0.0f, float presence_penalty = 0.0f);
 
 // Forget the conversation and empty the KV cache.
 void reset_chat();

@@ -128,6 +128,21 @@ class ContextPolicyTest {
         assertFalse(m.inventoryShown)
     }
 
+    @Test fun aReplacedAnswerGivesItsItemsBack() {
+        val m = ContextPolicy.SessionMemory()
+        m.begin("a")
+        m.markProvided(listOf(1L), withInventory = true)
+        m.begin("a")
+        m.markProvided(listOf(1L, 2L), withInventory = false)
+        m.undoLast()
+        assertTrue("given to the answer that was replaced", m.isNew(2L))
+        assertFalse("given to an earlier answer", m.isNew(1L))
+        assertTrue(m.inventoryShown)
+        m.begin("a") // a question that was given nothing
+        m.undoLast()
+        assertFalse(m.isNew(1L))
+    }
+
     @Test fun onlyAWholeWordOfAContactNameCounts() {
         assertTrue(ContextPolicy.namesContact("Ana", "Ana Lopez"))
         assertTrue(ContextPolicy.namesContact("lopez", "Ana Lopez"))

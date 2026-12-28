@@ -58,6 +58,21 @@ class ActionStatesTest {
         assertEquals(1, runs.get())
     }
 
+    @Test fun theCardThatJustChangedIsNotTheFirstToGo() {
+        var states: Map<String, String> = mapOf("old" to "failed: no signal")
+        repeat(499) { states = ActionStates.with(states, "m#$it", ActionStates.DONE) }
+        states = ActionStates.with(states, "old", ActionStates.DONE)
+        states = ActionStates.with(states, "one more", ActionStates.DONE)
+        assertEquals("a sent message must not be offered again", ActionStates.DONE, states["old"])
+        assertFalse(states.containsKey("m#0"))
+    }
+
+    @Test fun savingKeepsTheOrderAndTheText() {
+        val states = (1..50).associate { "m$it#0" to "failed: a=b\nline $it" }
+        assertEquals(states.entries.toList(), ActionStates.decode(ActionStates.encode(states))!!.entries.toList())
+        assertNull(ActionStates.decode("not json"))
+    }
+
     @Test fun aRunInProgressIsNotSaved() {
         val saved = ActionStates.persisted(mapOf(key to ActionStates.RUNNING, "m#1" to ActionStates.DONE))
         assertEquals(setOf("m#1=done"), saved)

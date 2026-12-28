@@ -15,6 +15,9 @@ import ai.alal.app.data.SecurityUtils
  */
 class PersonalSettings(private val context: Context) {
 
+    /** While held, cursors move only once the items they stand for are stored. */
+    internal val afterSave = HeldWrites()
+
     private val prefs: SharedPreferences by lazy { SecurityUtils.getEncryptedPrefs(context) }
 
     var smsEnabled: Boolean
@@ -40,7 +43,7 @@ class PersonalSettings(private val context: Context) {
 
     var lastAllFilesTimestamp: Long
         get() = prefs.getLong(KEY_ALL_FILES_CURSOR, 0L)
-        set(v) = prefs.edit().putLong(KEY_ALL_FILES_CURSOR, v).apply()
+        set(v) = afterSave.whenSaved { prefs.edit().putLong(KEY_ALL_FILES_CURSOR, v).apply() }
 
     fun allFilesGranted(): Boolean =
         if (android.os.Build.VERSION.SDK_INT >= 30) android.os.Environment.isExternalStorageManager()
@@ -144,12 +147,12 @@ class PersonalSettings(private val context: Context) {
 
     var lastUsageTimestamp: Long
         get() = prefs.getLong(KEY_USAGE_CURSOR, 0L)
-        set(v) = prefs.edit().putLong(KEY_USAGE_CURSOR, v).apply()
+        set(v) = afterSave.whenSaved { prefs.edit().putLong(KEY_USAGE_CURSOR, v).apply() }
 
     /** Last fully collected health day, as epoch day. */
     var lastHealthDay: Long
         get() = prefs.getLong(KEY_HEALTH_CURSOR, 0L)
-        set(v) = prefs.edit().putLong(KEY_HEALTH_CURSOR, v).apply()
+        set(v) = afterSave.whenSaved { prefs.edit().putLong(KEY_HEALTH_CURSOR, v).apply() }
 
     /** Background (scheduled) summaries on; when off, summaries only run on demand. */
     var backgroundEnabled: Boolean
@@ -163,15 +166,15 @@ class PersonalSettings(private val context: Context) {
 
     var lastSmsTimestamp: Long
         get() = prefs.getLong(KEY_SMS_CURSOR, 0L)
-        set(v) = prefs.edit().putLong(KEY_SMS_CURSOR, v).apply()
+        set(v) = afterSave.whenSaved { prefs.edit().putLong(KEY_SMS_CURSOR, v).apply() }
 
     var lastCallTimestamp: Long
         get() = prefs.getLong(KEY_CALL_CURSOR, 0L)
-        set(v) = prefs.edit().putLong(KEY_CALL_CURSOR, v).apply()
+        set(v) = afterSave.whenSaved { prefs.edit().putLong(KEY_CALL_CURSOR, v).apply() }
 
     var lastFileTimestamp: Long
         get() = prefs.getLong(KEY_FILE_CURSOR, 0L)
-        set(v) = prefs.edit().putLong(KEY_FILE_CURSOR, v).apply()
+        set(v) = afterSave.whenSaved { prefs.edit().putLong(KEY_FILE_CURSOR, v).apply() }
 
     var lastRunAt: Long
         get() = prefs.getLong(KEY_LAST_RUN, 0L)

@@ -19,6 +19,12 @@ class EmailAccounts(context: Context) {
         save(all().filterNot { it.id == account.id } + account)
     }
 
+    /** Saves changes to an account, unless the user removed it in the meantime. */
+    @Synchronized
+    fun update(account: EmailAccount) {
+        if (all().any { it.id == account.id }) upsert(account)
+    }
+
     @Synchronized
     fun remove(id: String) = save(all().filterNot { it.id == id })
 

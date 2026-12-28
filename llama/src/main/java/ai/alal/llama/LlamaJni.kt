@@ -26,8 +26,8 @@ object LlamaJni {
      */
     external fun createContext(nCtx: Int, nThreads: Int, nThreadsBatch: Int, nBatch: Int): Int
 
-    /** Set sampling parameters (temperature, top_p, seed). */
-    external fun setSamplerParams(temp: Float, topP: Float, seed: Int)
+    /** Set sampling parameters. The penalties are 0 when off. */
+    external fun setSamplerParams(temp: Float, topP: Float, seed: Int, frequencyPenalty: Float, presencePenalty: Float)
 
     /**
      * Counts and timings of the last [submitMessages], never prompt content:

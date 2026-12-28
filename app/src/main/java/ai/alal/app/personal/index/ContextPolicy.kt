@@ -192,10 +192,12 @@ object ContextPolicy {
     class SessionMemory {
         private var sessionId: String? = null
         private val seen = HashSet<Long>()
+        private var lastIds: List<Long> = emptyList()
+        private var lastShowedInventory = false
         var inventoryShown: Boolean = false
             private set
 
-        /** Resets everything when [id] differs from the session seen last. */
+        /** Starts a question. Resets everything when [id] differs from the session seen last. */
         @Synchronized
         fun begin(id: String?) {
             if (id != sessionId) {
@@ -203,6 +205,8 @@ object ContextPolicy {
                 seen.clear()
                 inventoryShown = false
             }
+            lastIds = emptyList()
+            lastShowedInventory = false
         }
 
         @Synchronized
@@ -210,8 +214,18 @@ object ContextPolicy {
 
         @Synchronized
         fun markProvided(ids: Collection<Long>, withInventory: Boolean) {
-            seen.addAll(ids)
+            lastIds = ids.filter { seen.add(it) }
+            lastShowedInventory = withInventory && !inventoryShown
             if (withInventory) inventoryShown = true
+        }
+
+        /** Forgets what the last question was given: its answer is being replaced. */
+        @Synchronized
+        fun undoLast() {
+            seen.removeAll(lastIds.toSet())
+            if (lastShowedInventory) inventoryShown = false
+            lastIds = emptyList()
+            lastShowedInventory = false
         }
     }
 }

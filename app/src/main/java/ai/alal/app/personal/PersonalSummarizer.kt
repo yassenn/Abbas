@@ -16,6 +16,7 @@ import ai.alal.app.inference.GenerationTicket
 import ai.alal.app.inference.LlamaEngineManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -48,26 +49,39 @@ object PersonalSummarizer {
         val settings = PersonalSettings(context)
         // Getting a fresh fix can take ~30 s, so chat skips it and uses stored points.
         if (recordLocation && settings.locationEnabled) LocationTracker.recordNow(context)
-        // Each collector fails soft so one broken source never blocks the others.
-        suspend fun safe(name: String, block: suspend () -> List<IngestedItemEntity>): List<IngestedItemEntity> =
-            try { block() } catch (e: Exception) {
+        val dao = AppDatabase.getInstance(context).personalDao()
+        // Each source fails soft so one broken source never blocks the others, and is stored on its
+        // own: its "read up to here" mark only moves once its items are in the database.
+        suspend fun store(name: String, block: suspend () -> List<IngestedItemEntity>): Int {
+            settings.afterSave.hold()
+            return try {
+                val items = block()
+                val added = if (items.isEmpty()) 0 else dao.insertItems(items).count { it != -1L }
+                settings.afterSave.commit()
+                added
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 if (BuildConfig.DEBUG) android.util.Log.w("Personal", "$name collector failed", e)
-                emptyList()
+                0
+            } finally {
+                settings.afterSave.discard()
             }
-        val items = safe("sms") { PhoneCollectors.collectSms(context, settings) } +
-            safe("calls") { PhoneCollectors.collectCalls(context, settings) } +
-            safe("files") { PhoneCollectors.collectFiles(context, settings) } +
-            // Walking all of storage is slow; chat (recordLocation = false) skips it.
-            (if (recordLocation) safe("all files") { PhoneCollectors.collectAllFiles(context, settings) } else emptyList()) +
-            safe("usage") { UsageCollector.collect(context, settings) } +
-            safe("calendar") { CalendarCollector.collect(context, settings) } +
-            safe("health") { HealthCollector.collect(context, settings) } +
-            safe("location") { PlaceAnalyzer.collect(context, settings) } +
-            // Network round-trips to mail servers; chat (recordLocation = false) skips them.
-            (if (recordLocation) safe("email") { EmailCollector.collect(context, settings) } else emptyList())
-        if (items.isEmpty()) 0
-        else AppDatabase.getInstance(context).personalDao().insertItems(items).count { it != -1L }
-            .also { ai.alal.app.personal.index.PersonalIndexWorker.enqueue(context.applicationContext) }
+        }
+        var added = 0
+        added += store("sms") { PhoneCollectors.collectSms(context, settings) }
+        added += store("calls") { PhoneCollectors.collectCalls(context, settings) }
+        added += store("files") { PhoneCollectors.collectFiles(context, settings) }
+        // Walking all of storage is slow; chat (recordLocation = false) skips it.
+        if (recordLocation) added += store("all files") { PhoneCollectors.collectAllFiles(context, settings) }
+        added += store("usage") { UsageCollector.collect(context, settings) }
+        added += store("calendar") { CalendarCollector.collect(context, settings) }
+        added += store("health") { HealthCollector.collect(context, settings) }
+        added += store("location") { PlaceAnalyzer.collect(context, settings) }
+        // Network round-trips to mail servers; chat (recordLocation = false) skips them.
+        if (recordLocation) added += store("email") { EmailCollector.collect(context, settings) }
+        if (added > 0) ai.alal.app.personal.index.PersonalIndexWorker.enqueue(context.applicationContext)
+        added
     }
 
     suspend fun run(
@@ -147,7 +161,8 @@ object PersonalSummarizer {
         try {
             return block(engine)
         } finally {
-            if (loadedHere) {
+            // Also when the run was cancelled: chat must get its own model back.
+            if (loadedHere) withContext(NonCancellable) {
                 if (previous != null && previous.id != target.id && engine.uiAttached) {
                     // Put the chat model back so the next chat message uses it.
                     onProgress("Restoring ${previous.name}…")

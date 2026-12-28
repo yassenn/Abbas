@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import ai.alal.app.BuildConfig
+import ai.alal.app.core.takeWhole
 import ai.alal.app.inference.PromptLayout
 import ai.alal.app.inference.GenerationTicket
 import ai.alal.app.inference.LlamaEngineManager
@@ -315,7 +316,7 @@ class ChatViewModel(
      * [initialTitle]) when the user is in a new chat. Used by attachment actions so a
      * document always has a chat to belong to.
      */
-    private fun ensureSession(initialTitle: String = "New chat"): String {
+    private fun ensureSession(initialTitle: String = NEW_CHAT_TITLE): String {
         _currentSessionId.value?.let { return it }
         val newId = UUID.randomUUID().toString()
         _currentSessionId.value = newId
@@ -339,9 +340,9 @@ class ChatViewModel(
     fun attachExistingDocuments(docIds: List<Long>) {
         if (docIds.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
-            val sessionId = ensureSession()
+            val openChat = _currentSessionId.value
             docIds.forEach { docId ->
-                knowledgeRepository.attachExistingDocument(docId, sessionId)
+                knowledgeRepository.attachExistingDocument(docId) { openChat ?: ensureSession() }
             }
         }
     }
@@ -745,7 +746,13 @@ class ChatViewModel(
                     downloadJobs.remove(update.modelId)
                     refreshDownloadedModels()
                 } else {
-                    val model = ds?.model ?: return@collect
+                    // The screen may have been closed and reopened since the download started:
+                    // then the card is rebuilt, but only for a download that still runs (old
+                    // events are replayed to a new subscriber).
+                    val model = ds?.model
+                        ?: (availableModels + retiredModels + _customModels.value).firstOrNull { it.id == update.modelId }
+                            ?.takeIf { DownloadService.currentStates[update.modelId]?.done == false }
+                        ?: return@collect
                     _downloadStates.update {
                         it + (update.modelId to ModelDownloadState(model, update.progress, update.status))
                     }
@@ -776,10 +783,10 @@ class ChatViewModel(
     fun importLegacyModels() {
         val pending = _legacyImport.value.models.filter { it.model.id !in downloadJobs }
         pending.forEach { legacy ->
-            // Earlier custom models need their config here so the Hub shows a card for them.
-            if (legacy.model.isCustom && _customModels.value.none { it.id == legacy.model.id }) {
-                addCustomModel(legacy.model)
-            }
+            // Models this version does not know (custom ones, or dropped from the catalogue) need
+            // their config here, or the Hub shows no card and their files look unused.
+            val known = (availableModels + retiredModels + _customModels.value).any { it.id == legacy.model.id }
+            if (!known) addCustomModel(legacy.model.copy(isCustom = true))
             startImport(legacy.model, legacy.sizeBytes, "Importing from previous version") { onProgress ->
                 modelImporter.importLegacy(legacy, onProgress)
             }
@@ -873,6 +880,7 @@ class ChatViewModel(
         // Never let a reply that is still generating be saved into a chat being deleted.
         if (generatingSessionId == sessionId) {
             stopReply()
+            cloudJob?.cancel()
             _generatingMessage.value = null
             generatingSessionId = null
         }
@@ -901,6 +909,7 @@ class ChatViewModel(
         if (lastMessage.isUser || _generatingMessage.value != null) return
 
         val lastUserMessage = currentMessages[currentMessages.size - 2]
+        if (!lastUserMessage.isUser) return
 
         synchronized(llmHistory) {
             if (llmHistory.isNotEmpty() && llmHistory.last().role == "assistant") {
@@ -917,9 +926,9 @@ class ChatViewModel(
             messageDao.deleteMessage(lastMessage.id)
         }
 
-        val cloud = activeCloud()
-        // A cloud regenerate carries no retrieved context: phone data never leaves the phone.
-        generateInternal(lastUserMessage.text, sessionId, context = if (cloud != null) "" else lastUserMessage.context ?: "", cloud = cloud)
+        // The answer being replaced is gone from the chat, so what was looked up for it may be used again.
+        contextMemory.undoLast()
+        answer(lastUserMessage.text, sessionId)
     }
 
     fun sendMessage(typed: String) {
@@ -927,10 +936,10 @@ class ChatViewModel(
         // "/name words" from an enabled plugin becomes that command's prompt.
         val text = ai.alal.app.plugins.PluginStore.expandCommand(typed)
 
-        val sessionId = ensureSession(if (text.length > 30) text.take(27) + "..." else text)
+        val title = if (text.length > 30) text.takeWhole(27) + "..." else text
+        val sessionId = ensureSession(title)
 
         val userMessageId = UUID.randomUUID().toString()
-        val botMessageId = UUID.randomUUID().toString()
 
         // --- SHOW USER MESSAGE IMMEDIATELY (before any async work) ---
         val userMessage = ChatMessage(
@@ -940,6 +949,29 @@ class ChatViewModel(
             context = null
         )
         _dbMessages.value = _dbMessages.value + userMessage
+
+        // Save user message to DB in background (no .join() — don't block feedback)
+        viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
+            messageDao.insertMessage(MessageEntity(
+                id = userMessageId,
+                sessionId = sessionId,
+                text = text,
+                isUser = true
+            ))
+            // A chat that was opened by attaching a file has no name of its own yet.
+            messageDao.nameSession(sessionId, title, NEW_CHAT_TITLE)
+            messageDao.touchSession(sessionId, text, System.currentTimeMillis())
+        }
+
+        answer(text, sessionId)
+    }
+
+    /**
+     * Answers [text], the last question of the chat: looks up what belongs to it (web, documents,
+     * phone data), then generates. Used for a new message and for Regenerate.
+     */
+    private fun answer(text: String, sessionId: String) {
+        val botMessageId = UUID.randomUUID().toString()
 
         // Decided once per message, so a reply never changes route half-way.
         val cloud = activeCloud()
@@ -955,17 +987,6 @@ class ChatViewModel(
             isGenerating = true,
             cloudModel = cloud?.label
         )
-
-        // Save user message to DB in background (no .join() — don't block feedback)
-        viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
-            messageDao.insertMessage(MessageEntity(
-                id = userMessageId,
-                sessionId = sessionId,
-                text = text,
-                isUser = true
-            ))
-            messageDao.updateSession(sessionId, (if (text.length > 30) text.take(27) + "..." else text), text, System.currentTimeMillis())
-        }
 
         // RAG + inference on background thread — never touches Main
         viewModelScope.launch(Dispatchers.Default + exceptionHandler) {
@@ -1116,10 +1137,10 @@ class ChatViewModel(
     fun ingestDocument(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
             // Attaching a file starts (or joins) a chat so the document has an owner and
-            // is only ever retrieved inside that chat.
-            val sessionId = ensureSession()
-            if (BuildConfig.DEBUG) android.util.Log.d("RAG", "Starting ingestion for $uri into session $sessionId")
-            val result = knowledgeRepository.addDocument(uri, sessionId)
+            // is only ever retrieved inside that chat. The chat is started once the file could
+            // be read, so an unreadable one leaves no empty chat behind.
+            val openChat = _currentSessionId.value
+            val result = knowledgeRepository.addDocument(uri) { openChat ?: ensureSession() }
             if (BuildConfig.DEBUG) android.util.Log.d("RAG", "Ingested document id=${result.docId}")
         }
     }
@@ -1366,14 +1387,14 @@ class ChatViewModel(
     val actionStates: StateFlow<Map<String, String>> = _actionStates.asStateFlow()
 
     private fun loadActionStates(): Map<String, String> =
-        prefs.getStringSet("action_states", emptySet()).orEmpty()
-            .mapNotNull { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }
-            .toMap()
+        prefs.getString("action_states_ordered", null)?.let { ActionStates.decode(it) }
+            // Saved by an older version, without an order.
+            ?: ActionStates.parse(prefs.getStringSet("action_states", emptySet()).orEmpty())
 
     /** Sets the card's state, or clears it when [state] is null. */
     private fun setActionState(key: String, state: String?) {
         val updated = _actionStates.updateAndGet { ActionStates.with(it, key, state) }
-        prefs.edit().putStringSet("action_states", ActionStates.persisted(updated)).apply()
+        prefs.edit().putString("action_states_ordered", ActionStates.encode(updated)).remove("action_states").apply()
     }
 
     fun confirmAction(key: String, action: PhoneAction) {
@@ -1501,7 +1522,6 @@ class ChatViewModel(
         replyTicket: GenerationTicket? = null
     ) {
         val effectiveId = botMessageId ?: UUID.randomUUID().toString()
-        // Regenerate comes here without a ticket: it gets its own.
         val ticket = replyTicket ?: GenerationTicket().also { this.replyTicket = it }
         // Stopped while the reply was being prepared: it never starts.
         if (ticket.stopped) return
@@ -1705,6 +1725,7 @@ class ChatViewModel(
                 // Final update to ensure all tokens are rendered and the trace/answer
                 // split reflects the complete output.
                 val finalSplit = splitThinking(fullContent, cloud != null)
+                    .finished(stopped = tokenCount >= effective.maxTokens) // cut off while still reasoning
                 updateGenerating(effectiveId) { it.copy(text = finalSplit.text.trimStart(), thought = finalSplit.thought) }
 
                 val endTimeMs = System.currentTimeMillis()
@@ -1765,7 +1786,7 @@ class ChatViewModel(
                             tokensPerSecond = updated.tokensPerSecond?.toDouble(),
                             cloudModel = updated.cloudModel
                         ))
-                        messageDao.updateSession(sessionId, updated.text.take(30), updated.text.take(100), System.currentTimeMillis())
+                        messageDao.touchSession(sessionId, updated.text.takeWhole(100), System.currentTimeMillis())
                     }
 
                     if (cloud == null) synchronized(sentUserTurns) {
@@ -1863,6 +1884,7 @@ class ChatViewModel(
     fun clearAllChats() {
         // Drop (do not save) a reply still streaming: its chat is being deleted.
         stopReply()
+        cloudJob?.cancel()
         _generatingMessage.value = null
         generatingSessionId = null
         viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
@@ -1882,6 +1904,9 @@ class ChatViewModel(
         llmEngineManager.releaseIfIdle()
     }
 }
+
+/** Name of a chat that has no question yet. */
+private const val NEW_CHAT_TITLE = "New chat"
 
 class ChatViewModelFactory(
     private val context: android.content.Context

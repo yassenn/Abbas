@@ -131,7 +131,7 @@ class LlamaEngineManager(private val context: Context) {
 
     fun isModelDownloaded(model: ModelConfig): Boolean {
         val ggufFile = File(context.getExternalFilesDir(null), "model/${model.id}/${model.ggufFile}")
-        return ggufFile.exists() && ggufFile.length() > 100 * 1024 * 1024 // at least 100MB
+        return isGgufFile(ggufFile)
     }
 
     fun isModelInAssets(model: ModelConfig): Boolean {
@@ -158,7 +158,7 @@ class LlamaEngineManager(private val context: Context) {
 
             val ggufFile = File(outDir, model.ggufFile)
 
-            if (!ggufFile.exists() || ggufFile.length() < 100 * 1024 * 1024) {
+            if (!isGgufFile(ggufFile)) {
                 if (isModelInAssets(model)) {
                     copyModelFromAssets(model.id, model.ggufFile, outDir) { progress ->
                         onProgress(progress, "Extracting model from assets...")
@@ -246,7 +246,7 @@ class LlamaEngineManager(private val context: Context) {
         if (!ggufFile.exists()) {
             throw CorruptedModelException("Model file ${ggufFile.name} is missing.")
         }
-        if (ggufFile.length() < 10 * 1024 * 1024) { // less than 10MB is suspicious
+        if (ggufFile.length() < MIN_GGUF_BYTES) {
             throw CorruptedModelException("Model file ${ggufFile.name} appears truncated (${ggufFile.length()} bytes).")
         }
         // GGUF files start with magic bytes "GGUF" (0x47 0x47 0x55 0x46)
@@ -336,7 +336,7 @@ class LlamaEngineManager(private val context: Context) {
             // separate action performed from the AI Hub tab, so initialization never
             // touches the network. The only exception is extracting a model that
             // ships inside the APK assets (local I/O, not a download).
-            if (!ggufFile.exists() || ggufFile.length() < 100 * 1024 * 1024) {
+            if (!isGgufFile(ggufFile)) {
                 if (isModelInAssets(model)) {
                     copyModelFromAssets(model.id, model.ggufFile, outDir) { progress ->
                         onProgress(progress, "Extracting model from assets...")
@@ -473,9 +473,12 @@ class LlamaEngineManager(private val context: Context) {
 
         for (file in files) {
             assetManager.open("$assetPath/$file").use { input ->
-                FileOutputStream(File(outDir, file)).use { output ->
+                // Under another name until it is complete, so half a file never passes for a model.
+                val part = File(outDir, "$file.part")
+                FileOutputStream(part).use { output ->
                     input.copyTo(output)
                 }
+                if (!part.renameTo(File(outDir, file))) throw IOException("Could not save the model file")
             }
             copiedFiles++
             onProgress(copiedFiles.toFloat() / totalFiles)
@@ -537,7 +540,9 @@ class LlamaEngineManager(private val context: Context) {
         engine.setSamplerParams(
             temperature = settings.temperature,
             topP = settings.topP,
-            seed = settings.seed
+            seed = settings.seed,
+            frequencyPenalty = settings.frequencyPenalty,
+            presencePenalty = settings.presencePenalty
         )
 
         if (BuildConfig.DEBUG) android.util.Log.d("Llama", "Generating: ${messages.size} messages, temp=${settings.temperature}")

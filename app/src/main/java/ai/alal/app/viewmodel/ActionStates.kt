@@ -1,5 +1,7 @@
 package ai.alal.app.viewmodel
 
+import com.google.gson.Gson
+
 /**
  * States of the confirm cards under a reply, keyed by card. Pure (no Android), so the rule
  * "one confirmation runs once" can be unit tested.
@@ -23,7 +25,8 @@ internal object ActionStates {
 
     /** [states] with [key] set to [state], or without it when [state] is null. Only the newest cards are kept. */
     fun with(states: Map<String, String>, key: String, state: String?): Map<String, String> {
-        val changed = if (state == null) states - key else states + (key to state)
+        // Taken out first, so a card that changes counts as the newest one.
+        val changed = if (state == null) states - key else (states - key) + (key to state)
         return changed.entries.toList().takeLast(KEEP).associate { it.key to it.value }
     }
 
@@ -33,4 +36,13 @@ internal object ActionStates {
      */
     fun persisted(states: Map<String, String>): Set<String> =
         states.filterValues { it != RUNNING }.map { "${it.key}=${it.value}" }.toSet()
+
+    /** [persisted] states as text, oldest card first: a plain string set forgets the order. */
+    fun encode(states: Map<String, String>): String = Gson().toJson(persisted(states))
+
+    fun decode(saved: String): Map<String, String>? =
+        runCatching { Gson().fromJson(saved, Array<String>::class.java)?.toList() }.getOrNull()?.let { parse(it) }
+
+    fun parse(entries: Collection<String>): Map<String, String> =
+        entries.mapNotNull { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
 }

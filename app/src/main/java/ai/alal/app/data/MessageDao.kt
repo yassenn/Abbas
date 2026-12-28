@@ -32,6 +32,11 @@ interface MessageDao {
     @Query("DELETE FROM chat_sessions WHERE id = :sessionId")
     suspend fun deleteSession(sessionId: String)
 
-    @Query("UPDATE chat_sessions SET title = :title, lastMessage = :lastMessage, timestamp = :timestamp WHERE id = :sessionId")
-    suspend fun updateSession(sessionId: String, title: String, lastMessage: String, timestamp: Long)
+    /** The newest message of a chat. Its title stays as it is. */
+    @Query("UPDATE chat_sessions SET lastMessage = :lastMessage, timestamp = :timestamp WHERE id = :sessionId")
+    suspend fun touchSession(sessionId: String, lastMessage: String, timestamp: Long)
+
+    /** Names a chat that still has the [placeholder] title. */
+    @Query("UPDATE chat_sessions SET title = :title WHERE id = :sessionId AND title = :placeholder")
+    suspend fun nameSession(sessionId: String, title: String, placeholder: String)
 }
