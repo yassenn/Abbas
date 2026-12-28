@@ -182,14 +182,18 @@ class LlamaEngine(private val context: Context) {
      *
      * @param messages List of role/content pairs representing the conversation.
      * @param maxTokens Maximum number of tokens to generate.
+     * @param keepStop True when the caller already called [clearStop] and a Stop pressed
+     *        since then must end this generation before it starts.
      * @return Flow of generated token strings.
      */
     fun chat(
         messages: List<Pair<String, String>>,
         maxTokens: Int = 512,
-        enableThinking: Boolean = true
+        enableThinking: Boolean = true,
+        keepStop: Boolean = false
     ): Flow<String> = flow {
         check(contextCreated) { "No context created" }
+        if (!keepStop) LlamaJni.resetStop()
 
         val jsonStr = messagesJson(messages)
 
@@ -246,6 +250,7 @@ class LlamaEngine(private val context: Context) {
      */
     fun prefill(messages: List<Pair<String, String>>, enableThinking: Boolean): Boolean {
         if (!contextCreated) return false
+        LlamaJni.resetStop()
         return LlamaJni.submitMessages(messagesJson(messages), 1, enableThinking) == 0
     }
 
@@ -265,6 +270,11 @@ class LlamaEngine(private val context: Context) {
      */
     fun stopGeneration() {
         LlamaJni.stopGeneration()
+    }
+
+    /** Forget an earlier [stopGeneration], before deciding whether the next [chat] may start. */
+    fun clearStop() {
+        LlamaJni.resetStop()
     }
 
     /**

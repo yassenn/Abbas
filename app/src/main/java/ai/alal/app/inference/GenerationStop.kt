@@ -24,6 +24,11 @@ internal class StopGate(private val nativeStop: () -> Unit, private val nativeCl
      */
     @Synchronized
     fun begin(ticket: GenerationTicket): Boolean {
+        // A flag left by the generation before this one must not end this one. Cleared here, in
+        // the same step that makes this ticket the running one, so a Stop for it is never lost:
+        // it either arrived before (seen below) or arrives after (sets the native flag).
+        nativeClear()
+        if (ticket.stopped) return false
         running = ticket
         return true
     }

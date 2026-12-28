@@ -156,6 +156,12 @@ Java_ai_alal_llama_LlamaJni_stopGeneration(JNIEnv *, jobject) {
 }
 
 extern "C"
+JNIEXPORT void JNICALL
+Java_ai_alal_llama_LlamaJni_resetStop(JNIEnv *, jobject) {
+    alal::reset_stop();
+}
+
+extern "C"
 JNIEXPORT jstring JNICALL
 Java_ai_alal_llama_LlamaJni_getThinkingTags(JNIEnv *env, jobject) {
     // {"thinking":bool,"start":"...","ends":["..."]} — used by Kotlin to route the

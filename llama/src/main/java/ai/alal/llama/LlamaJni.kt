@@ -56,8 +56,11 @@ object LlamaJni {
      */
     external fun nextToken(): ByteArray?
 
-    /** Request generation to stop at the next token boundary. */
+    /** Request generation to stop at the next token boundary. Stays set until [resetStop]. */
     external fun stopGeneration()
+
+    /** Forget an earlier stop. [submitMessages] does not: call this before it. */
+    external fun resetStop()
 
     /**
      * Reasoning delimiters declared by the loaded model's chat template, as JSON:

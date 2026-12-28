@@ -423,8 +423,8 @@ int submit(std::vector<std::pair<std::string, std::string>> msgs, int max_tokens
 
     g_generating      = false;
     g_stop_pos        = 0;
-    // A Stop only ends the generation it was pressed for.
-    g_stop_generation = false;
+    // The stop flag is NOT cleared here: the caller clears it with reset_stop() before it
+    // decides to start, so a Stop that lands between that decision and this call still counts.
 
     msgs.erase(std::remove_if(msgs.begin(), msgs.end(),
                               [](const std::pair<std::string, std::string> & m) {
@@ -610,6 +610,8 @@ void stop() {
     g_stop_generation = true;
     g_generating      = false;
 }
+
+void reset_stop() { g_stop_generation = false; }
 
 const SubmitStats & last_stats() { return g_stats; }
 

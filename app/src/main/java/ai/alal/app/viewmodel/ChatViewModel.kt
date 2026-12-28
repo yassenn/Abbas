@@ -1477,6 +1477,15 @@ class ChatViewModel(
         val effectiveId = botMessageId ?: UUID.randomUUID().toString()
         // Regenerate comes here without a ticket: it gets its own.
         val ticket = replyTicket ?: GenerationTicket().also { this.replyTicket = it }
+        // Stopped while the reply was being prepared: it never starts.
+        if (ticket.stopped) return
+        // True once this turn was stopped or superseded. Whoever ended it saved what was shown;
+        // a placeholder of this turn that is still up is taken down so it cannot block the next message.
+        fun ended(): Boolean {
+            if (!ticket.stopped && _generatingMessage.value?.id == effectiveId) return false
+            _generatingMessage.update { m -> if (m?.id == effectiveId) null else m }
+            return true
+        }
         generatingSessionId = sessionId
         // Only set generating message if not already showing (e.g. from regenerate which doesn't pre-set it)
         if (_generatingMessage.value?.id != effectiveId) {
@@ -1584,6 +1593,9 @@ class ChatViewModel(
                     if (toolsActive && shown.isBlank() && raw.contains("<tool_call")) ChatToolLoop.STATUS else shown
 
                 while (true) {
+                    // Stop pressed while the turn was being prepared (tools, memory, project
+                    // text) or between tool rounds: do not generate an answer nobody will see.
+                    if (ended()) return@launch
                     fullContent = ""
                     streamed.setLength(0)
                     lastUiUpdateTime = 0L
@@ -1627,7 +1639,7 @@ class ChatViewModel(
                     fullContent = streamed.toString()
                     // Stopped or superseded while streaming: this turn is over; whoever
                     // ended it already saved what was shown.
-                    if (_generatingMessage.value?.id != effectiveId) return@launch
+                    if (ended()) return@launch
                     if (!toolsActive) break
 
                     val decision = policy.decide(fullContent)

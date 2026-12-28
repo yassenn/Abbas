@@ -512,9 +512,12 @@ class LlamaEngineManager(private val context: Context) {
         systemPrompt: String = "",
         ticket: GenerationTicket = GenerationTicket()
     ): Flow<String> = flow {
+      // Stopped while it was being prepared: do not even wait for the engine.
+      if (ticket.stopped) return@flow
       inferenceLock.withLock {
         val engine = llamaEngine
             ?: throw IllegalStateException("Engine not initialized. Please select a model first.")
+        // Stopped while it waited for the engine: it never starts.
         if (!stopGate.begin(ticket)) return@withLock
         try {
 
@@ -540,7 +543,7 @@ class LlamaEngineManager(private val context: Context) {
         if (BuildConfig.DEBUG) android.util.Log.d("Llama", "Generating: ${messages.size} messages, temp=${settings.temperature}")
 
         // Generate tokens
-        engine.chat(messages, maxTokens = settings.maxTokens, enableThinking = settings.enableThinking).collect { token ->
+        engine.chat(messages, maxTokens = settings.maxTokens, enableThinking = settings.enableThinking, keepStop = true).collect { token ->
             emit(token)
         }
 
@@ -551,7 +554,7 @@ class LlamaEngineManager(private val context: Context) {
       }
     }.flowOn(inferenceDispatcher)
 
-    private val stopGate = StopGate(nativeStop = { llamaEngine?.stopGeneration() }, nativeClear = {})
+    private val stopGate = StopGate(nativeStop = { llamaEngine?.stopGeneration() }, nativeClear = { llamaEngine?.clearStop() })
 
     /**
      * Stops the generation that was started with [ticket], and only that one: chat, background

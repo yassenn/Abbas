@@ -28,6 +28,33 @@ class StopGateTest {
         assertTrue(chat.stopped)
     }
 
+    @Test fun aReplyStoppedBeforeItStartsNeverStarts() {
+        val chat = GenerationTicket()
+        gate.stop(chat) // Stop while the reply was being prepared or waited for the engine
+        assertFalse(gate.begin(chat))
+        assertEquals("nothing is running, so nothing is stopped natively", 0, stops)
+    }
+
+    @Test fun aStoppedReplyDoesNotBlockTheNextMessage() {
+        val first = GenerationTicket()
+        gate.stop(first)
+        assertFalse(gate.begin(first))
+        gate.end(first)
+        val next = GenerationTicket()
+        assertTrue(gate.begin(next))
+        assertFalse(next.stopped)
+    }
+
+    @Test fun everyStartClearsAStopLeftByTheOneBefore() {
+        val first = GenerationTicket()
+        assertTrue(gate.begin(first))
+        gate.stop(first)
+        gate.end(first)
+        val before = clears
+        assertTrue(gate.begin(GenerationTicket()))
+        assertEquals(before + 1, clears)
+    }
+
     @Test fun stopAfterTheEndTouchesNothing() {
         val chat = GenerationTicket()
         assertTrue(gate.begin(chat))

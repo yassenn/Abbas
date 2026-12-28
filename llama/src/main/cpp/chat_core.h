@@ -4,8 +4,8 @@
 // and the host latency benchmark (tools/llm-latency-bench) both drive this file, so the
 // benchmark measures the code that ships.
 //
-// Not thread safe: one thread drives load/submit/next_token. Only stop() may be called
-// from another thread.
+// Not thread safe: one thread drives load/submit/next_token. Only stop() and reset_stop()
+// may be called from another thread.
 
 #include <string>
 #include <utility>
@@ -58,6 +58,7 @@ void set_prefix_reuse(bool enabled);
 // Render [msgs] (role, content) with the model's own chat template and evaluate it, reusing
 // the longest token prefix still in the KV cache from the previous turn. Calling it and
 // never calling next_token() only warms the cache (used to pre-read the system prompt).
+// A stop() that is still set ends it at once: call reset_stop() first (see below).
 // 0 = ok (also when stopped during evaluation), 1 = no context, 2 = no messages,
 // 3 = does not fit the context, 4 = template rejected the conversation, 5 = decode failed.
 int submit(std::vector<std::pair<std::string, std::string>> msgs, int max_tokens, bool enable_thinking);
@@ -67,6 +68,10 @@ int submit(std::vector<std::pair<std::string, std::string>> msgs, int max_tokens
 bool next_token(std::string & piece);
 
 void stop();
+
+// Forgets an earlier stop(). Call it before each submit(): a stop() stays set until then, so
+// one that arrives just before submit() is not lost.
+void reset_stop();
 
 const SubmitStats & last_stats();
 ThinkingInfo        thinking_info();
