@@ -5,13 +5,16 @@ import ai.alal.app.BuildConfig
 import ai.alal.app.data.EmailAccount
 import ai.alal.app.data.IngestedItemEntity
 import ai.alal.app.data.PersonalSource
+import ai.alal.app.net.NetworkPrivacy
 import com.sun.mail.imap.IMAPFolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Date
 import java.util.Properties
+import javax.mail.AuthenticationFailedException
 import javax.mail.Folder
 import javax.mail.Message
+import javax.mail.MessagingException
 import javax.mail.Multipart
 import javax.mail.Part
 import javax.mail.Session
@@ -19,6 +22,8 @@ import javax.mail.UIDFolder
 import javax.mail.internet.InternetAddress
 import javax.mail.search.ComparisonTerm
 import javax.mail.search.ReceivedDateTerm
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLSocketFactory
 
 /**
  * Reads new INBOX mail over IMAP (read-only: nothing is marked read, moved or
@@ -66,22 +71,46 @@ object EmailCollector {
             account.secret to account
         }
 
-    private fun open(account: EmailAccount, password: String): javax.mail.Store {
-        val props = Properties().apply {
-            put("mail.store.protocol", "imaps")
-            put("mail.imaps.host", account.host)
-            put("mail.imaps.port", account.port.toString())
-            put("mail.imaps.ssl.enable", "true")
-            put("mail.imaps.ssl.checkserveridentity", "true")
-            put("mail.imaps.connectiontimeout", "15000")
-            put("mail.imaps.timeout", "30000")
-            if (account.auth == EmailAccount.AUTH_OAUTH_MICROSOFT) {
-                put("mail.imaps.auth.mechanisms", "XOAUTH2")
+    internal fun open(
+        account: EmailAccount,
+        password: String,
+        route: NetworkPrivacy.Route = NetworkPrivacy.route,
+        tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+    ): javax.mail.Store {
+        val props = Properties()
+        // With Tor or a proxy on, the connection (and its TLS) is made by NetworkPrivacy so the
+        // phone never looks the mail server's name up; the library then speaks plain "imap"
+        // inside that TLS connection.
+        val target = NetworkPrivacy.applyToMail(props, account.host, account.port, route, tls)
+        val p = target.protocol
+        props.apply {
+            put("mail.store.protocol", p)
+            put("mail.$p.host", target.host)
+            put("mail.$p.port", account.port.toString())
+            if (!target.proxied) {
+                put("mail.$p.ssl.enable", "true")
+                put("mail.$p.ssl.checkserveridentity", "true")
             }
-            ai.alal.app.net.NetworkPrivacy.applyToMail(this)
+            put("mail.$p.connectiontimeout", "15000")
+            put("mail.$p.timeout", "30000")
+            if (account.auth == EmailAccount.AUTH_OAUTH_MICROSOFT) {
+                put("mail.$p.auth.mechanisms", "XOAUTH2")
+            }
         }
-        val store = Session.getInstance(props).getStore("imaps")
-        store.connect(account.host, account.port, account.email, password)
+        val store = Session.getInstance(props).getStore(p)
+        try {
+            store.connect(target.host, account.port, account.email, password)
+        } catch (e: AuthenticationFailedException) {
+            throw e
+        } catch (e: MessagingException) {
+            if (!target.proxied) throw e
+            // The library's own message would name the placeholder address, not the server.
+            val certificate = generateSequence<Throwable>(e) { it.cause }.take(8).any { it is SSLException }
+            throw MessagingException(
+                if (certificate) "The mail server's security certificate could not be checked, so nothing was sent."
+                else "Could not reach the mail server through the proxy."
+            )
+        }
         return store
     }
 
