@@ -227,15 +227,18 @@ abstract class AppDatabase : RoomDatabase() {
          * Looks at the on-disk database before Room opens it with [passphrase].
          *
          * A file that can never be opened with our key (a legacy plaintext database, or one
-         * encrypted under a different or lost key), or whose schema Room cannot migrate (newer
-         * than this app, or older than the first migration), is *moved aside*, never deleted:
-         * Room then creates a fresh encrypted database and the user is told once. A file that
-         * merely could not be opened right now (busy, storage full or not ready) is left alone.
-         * The encryption and the key are not touched here.
+         * encrypted under a different or lost key), or whose schema is older than the first
+         * migration, is *moved aside*, never deleted: Room then creates a fresh encrypted
+         * database and the user is told once. A file written by a newer version of the app is
+         * not touched at all: this version works in a file of its own until the app is updated.
+         * A file that merely could not be opened right now (busy, storage full or not ready)
+         * is left alone. The encryption and the key are not touched here.
+         *
+         * @return the name of the database file Room must open
          */
-        private fun checkDatabaseFile(context: Context, passphrase: ByteArray) {
+        private fun checkDatabaseFile(context: Context, passphrase: ByteArray): String {
             val dbFile = context.getDatabasePath(DB_NAME)
-            if (!dbFile.exists()) return
+            if (!dbFile.exists()) return DB_NAME
 
             val verdict = try {
                 val db = SQLiteDatabase.openDatabase(
@@ -254,9 +257,15 @@ abstract class AppDatabase : RoomDatabase() {
             } catch (e: Exception) {
                 DbFileCheck.afterOpenError(e, DbFileCheck.isPlaintext(dbFile))
             }
-            if (verdict == DbFileCheck.Verdict.SET_ASIDE && quarantineDatabase(dbFile)) {
-                context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SET_ASIDE, true).apply()
+            val notices = context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE)
+            if (verdict == DbFileCheck.Verdict.LEAVE_FOR_NEWER) {
+                notices.edit().putString(KEY_NOTICE, NOTICE_NEWER).apply()
+                return DbFileCheck.downgradeName(DB_NAME)
             }
+            if (verdict == DbFileCheck.Verdict.SET_ASIDE && quarantineDatabase(dbFile)) {
+                notices.edit().putString(KEY_NOTICE, NOTICE_SET_ASIDE).apply()
+            }
+            return DB_NAME
         }
 
         /** Move an unreadable DB and its sidecar journals aside for recovery. True when the DB itself moved. */
@@ -267,24 +276,35 @@ abstract class AppDatabase : RoomDatabase() {
                 val source = File(dir, from)
                 val target = File(dir, to)
                 // Never onto an existing file: renaming would replace (destroy) it.
-                if (!source.exists() || target.exists()) continue
-                if (source.renameTo(target) && from == dbFile.name) moved = true
+                val renamed = source.exists() && !target.exists() && source.renameTo(target)
+                if (from == dbFile.name) {
+                    // The database itself did not move: its journals stay with it.
+                    if (!renamed) return false
+                    moved = true
+                }
             }
             return moved
         }
 
         private const val NOTICE_PREFS = "alal_notices"
-        private const val KEY_SET_ASIDE = "db_set_aside"
+        private const val KEY_NOTICE = "db_notice"
+        private const val NOTICE_SET_ASIDE = "set_aside"
+        private const val NOTICE_NEWER = "newer"
 
-        /** Says once, in plain words, that saved data was set aside; null when there is nothing to say. */
+        /** Says, in plain words, what happened to the saved data; null when there is nothing to say. */
         fun pendingNotice(context: Context): String? =
-            if (context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SET_ASIDE, false)) {
-                "Alal could not open its saved chats and data, so it started with an empty store. " +
-                    "The old data was kept on this phone and was not deleted."
-            } else null
+            when (context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE).getString(KEY_NOTICE, null)) {
+                NOTICE_SET_ASIDE ->
+                    "Alal could not open its saved chats and data, so it started with an empty store. " +
+                        "The old data was kept on this phone and was not deleted."
+                NOTICE_NEWER ->
+                    "Your chats and data were saved by a newer version of Alal. They are untouched and " +
+                        "will be back when you update; until then this version starts empty."
+                else -> null
+            }
 
         fun noticeShown(context: Context) {
-            context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE).edit().remove(KEY_SET_ASIDE).apply()
+            context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE).edit().remove(KEY_NOTICE).apply()
         }
 
         fun getInstance(context: Context): AppDatabase = INSTANCE.get {
@@ -294,15 +314,15 @@ abstract class AppDatabase : RoomDatabase() {
             System.loadLibrary("sqlcipher")
 
             val passphrase = SecurityUtils.getDatabasePassphrase(context)
-            checkDatabaseFile(context, passphrase)
+            val name = checkDatabaseFile(context, passphrase)
 
             val factory = SupportOpenHelperFactory(passphrase)
-            // No destructive fallback: a schema Room cannot migrate was set aside above, and
+            // No destructive fallback: a schema Room cannot migrate was dealt with above, and
             // anything unforeseen fails loudly instead of silently wiping the user's data.
             Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
-                DB_NAME
+                name
             )
                 .openHelperFactory(factory)
                 .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)

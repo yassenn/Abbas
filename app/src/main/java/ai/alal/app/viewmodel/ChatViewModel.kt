@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
@@ -945,6 +946,9 @@ class ChatViewModel(
         val cloud = activeCloud()
 
         // --- SHOW "THINKING" PLACEHOLDER IMMEDIATELY (so user knows something is happening) ---
+        // A reply still generating is replaced by this one and would be thrown away when it
+        // ends: stop it now, so Stop always means the reply on screen.
+        stopReply()
         val ticket = GenerationTicket()
         replyTicket = ticket
         generatingSessionId = sessionId
@@ -1125,17 +1129,19 @@ class ChatViewModel(
     }
 
     fun stopGeneration() {
+        // The chat the reply was asked in, which may no longer be the one on screen.
+        val sessionId = generatingSessionId ?: _currentSessionId.value
+        // Taken before the reply is told to stop: once stopped, the reply's own coroutine
+        // clears the bubble, and what the user was reading must be saved, not lost.
+        val currentGenMsg = if (sessionId == null) null else _generatingMessage.getAndUpdate { null }
         stopReply()
         cloudJob?.cancel()
-        // The chat the reply was asked in, which may no longer be the one on screen.
-        val sessionId = generatingSessionId ?: _currentSessionId.value ?: return
-        val currentGenMsg = _generatingMessage.value
+        if (sessionId == null) return
         if (currentGenMsg != null) {
             val updated = currentGenMsg.copy(
                 isGenerating = false,
                 text = currentGenMsg.text + " [Interrupted]"
             )
-            _generatingMessage.value = null
             generatingSessionId = null
             viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
                 messageDao.insertMessage(MessageEntity(

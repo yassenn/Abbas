@@ -22,6 +22,8 @@ import javax.mail.UIDFolder
 import javax.mail.internet.InternetAddress
 import javax.mail.search.ComparisonTerm
 import javax.mail.search.ReceivedDateTerm
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocketFactory
 
@@ -75,13 +77,14 @@ object EmailCollector {
         account: EmailAccount,
         password: String,
         route: NetworkPrivacy.Route = NetworkPrivacy.route,
-        tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+        tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
+        names: HostnameVerifier = HttpsURLConnection.getDefaultHostnameVerifier()
     ): javax.mail.Store {
         val props = Properties()
         // With Tor or a proxy on, the connection (and its TLS) is made by NetworkPrivacy so the
         // phone never looks the mail server's name up; the library then speaks plain "imap"
         // inside that TLS connection.
-        val target = NetworkPrivacy.applyToMail(props, account.host, account.port, route, tls)
+        val target = NetworkPrivacy.applyToMail(props, account.host, account.port, route, tls, names)
         val p = target.protocol
         props.apply {
             put("mail.store.protocol", p)

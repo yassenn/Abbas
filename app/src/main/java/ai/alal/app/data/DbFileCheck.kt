@@ -14,7 +14,11 @@ internal object DbFileCheck {
     /** The oldest version a chain of migrations leads from. */
     const val OLDEST_MIGRATABLE = 2
 
-    enum class Verdict { KEEP, SET_ASIDE }
+    /**
+     * KEEP: open it. SET_ASIDE: rename it (never delete) and start fresh. LEAVE_FOR_NEWER: do
+     * not touch it at all and work in another file, so the newer app finds its data again.
+     */
+    enum class Verdict { KEEP, SET_ASIDE, LEAVE_FOR_NEWER }
 
     private val PLAINTEXT_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
@@ -43,13 +47,15 @@ internal object DbFileCheck {
     }
 
     /**
-     * The file opened and holds schema [found]. Room cannot bring a newer one (an older app
-     * installed over newer data) or one older than the first migration up to [current]. It is
-     * set aside instead of being wiped.
+     * The file opened and holds schema [found]. Room cannot open a newer one (an older app
+     * installed over newer data): it is left exactly as it is for the newer app to come back
+     * to. One older than the first migration cannot be brought up to [current]: it is set
+     * aside. Neither is ever wiped.
      */
     fun forVersion(found: Int, current: Int = VERSION, oldestMigratable: Int = OLDEST_MIGRATABLE): Verdict = when {
         found <= 0 -> Verdict.KEEP // a new, empty file: Room creates the tables
-        found > current || found < oldestMigratable -> Verdict.SET_ASIDE
+        found > current -> Verdict.LEAVE_FOR_NEWER
+        found < oldestMigratable -> Verdict.SET_ASIDE
         else -> Verdict.KEEP
     }
 
@@ -57,6 +63,9 @@ internal object DbFileCheck {
      * Where the database [name] and its journals go when set aside: old name to new name.
      * Every name carries [stamp], so a file set aside earlier is never overwritten.
      */
+    /** The file this version works in while a newer version's database [name] is left untouched. */
+    fun downgradeName(name: String, current: Int = VERSION): String = "${name}_v$current"
+
     fun asideNames(name: String, stamp: Long): List<Pair<String, String>> =
         listOf("", "-wal", "-shm", "-journal").map { "$name$it" to "$name.unreadable-$stamp$it" }
 }

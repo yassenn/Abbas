@@ -56,8 +56,12 @@ class DbFileCheckTest {
 
     @Test fun anEmptyFileIsKept() = assertEquals(Verdict.KEEP, DbFileCheck.forVersion(0))
 
-    @Test fun aNewerDatabaseIsSetAsideNotWiped() {
-        assertEquals(Verdict.SET_ASIDE, DbFileCheck.forVersion(DbFileCheck.VERSION + 1))
+    @Test fun aNewerDatabaseIsLeftUntouchedForTheNewerApp() {
+        assertEquals(Verdict.LEAVE_FOR_NEWER, DbFileCheck.forVersion(DbFileCheck.VERSION + 1))
+        // This version works in a file of its own, which is not the newer one or a set-aside one.
+        val own = DbFileCheck.downgradeName("db")
+        assertFalse(own == "db")
+        assertFalse(DbFileCheck.asideNames("db", 1L).any { it.first == own || it.second == own })
     }
 
     @Test fun aVersionWithNoMigrationIsSetAsideNotWiped() {
