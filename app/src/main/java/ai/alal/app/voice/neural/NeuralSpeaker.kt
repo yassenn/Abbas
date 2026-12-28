@@ -101,7 +101,7 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                             val pcm = engine.synthesize(chunk.text, speakerId, speed) ?: run {
                                 engine.load(pack, packDir)
                                 engine.synthesize(chunk.text, speakerId, speed)
-                            } ?: continue
+                            } ?: if (isActive) throw IllegalStateException("the voice could not say a sentence") else break
                             if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "synth ${chunk.text.length} chars in ${android.os.SystemClock.elapsedRealtime() - ts} ms -> ${pcm.size * 1000L / rate} ms of audio, since begin ${android.os.SystemClock.elapsedRealtime() - t0} ms")
                             if (pcm.isEmpty()) continue
                             audio.send(PcmShaping.shape(pcm, rate, (if (ownSpeed) chunk.pauseAfterMs / speed.coerceIn(0.5f, 2f) else chunk.pauseAfterMs.toFloat()).toInt()))

@@ -128,6 +128,11 @@ class ContextPolicyTest {
         assertFalse(m.inventoryShown)
     }
 
+    @Test fun namesInOtherScriptsAreSeen() {
+        assertEquals(listOf("What", "Zoé", "Élodie"), ContextPolicy.capitalisedWords("What did Zoé and Élodie say to iPhone?"))
+        assertTrue("محمد" in ContextPolicy.arabicWords("شنو قال محمد البارح"))
+    }
+
     @Test fun aReplacedAnswerGivesItsItemsBack() {
         val m = ContextPolicy.SessionMemory()
         m.begin("a")

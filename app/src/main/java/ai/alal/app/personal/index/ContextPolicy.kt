@@ -167,6 +167,15 @@ object ContextPolicy {
     fun aboutPhone(message: String, knownContactName: Boolean, now: Long = System.currentTimeMillis()): Boolean =
         decide(message, Mode.SMART, knownContactName, null, now).inject
 
+    private val capitalised = Regex("(?<![\\p{L}\\p{N}])\\p{Lu}[\\p{L}\\p{M}]+")
+    private val arabicWord = Regex("[\\u0621-\\u064A]{3,}")
+
+    /** Words written like a name in a script that has capitals: "Zoé", "Sara". */
+    fun capitalisedWords(question: String): List<String> = capitalised.findAll(question).map { it.value }.distinct().toList()
+
+    /** Arabic has no capitals, so any word may be a name: these are only candidates to look up in the contacts. */
+    fun arabicWords(question: String): List<String> = arabicWord.findAll(question).map { it.value }.distinct().take(8).toList()
+
     /**
      * True when [word] from a question is one whole word of [contactName]. "Say" is not the
      * contact "Sayed" and "Art" is not "Martha": only a whole word counts as naming someone.

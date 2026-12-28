@@ -175,7 +175,9 @@ object ChatImporter {
             val m = messages.getJSONObject(i)
             val content = fixMeta(m.optString("content")).trim()
             if (content.isEmpty()) continue
-            out += ChatLine(platform, thread, fixMeta(m.optString("sender_name")), m.optLong("timestamp_ms"), content)
+            val time = m.optLong("timestamp_ms")
+            if (time <= 0) continue // without a time it would land in 1970
+            out += ChatLine(platform, thread, fixMeta(m.optString("sender_name")), time, content)
         }
     }
 

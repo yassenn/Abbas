@@ -165,7 +165,8 @@ object McpArgs {
             return try {
                 OffsetDateTime.parse(s).toInstant().toEpochMilli()
             } catch (e: DateTimeException) {
-                LocalDateTime.parse(s).atZone(zone).toInstant().toEpochMilli()
+                // The tools print "2026-03-01 09:30", so that is accepted next to the ISO form with a T.
+                LocalDateTime.parse(s.replace(' ', 'T')).atZone(zone).toInstant().toEpochMilli()
             }
         } catch (e: DateTimeException) {
             throw McpArgException("'$key' is not a valid ISO date or epoch milliseconds")

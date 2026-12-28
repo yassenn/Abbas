@@ -72,7 +72,9 @@ object ChatContextBuilder {
             val name = m.groupValues[1].ifEmpty { m.groupValues[2] }
             val idx = months.indexOf(name)
             if (idx >= 0) {
-                val year = if (idx + 1 > today.monthValue) today.year - 1 else today.year
+                // "Last December", asked in December, is the one that is over.
+                val past = Regex("\\blast\\s+$name\\b").containsMatchIn(lower)
+                val year = if (idx + 1 > today.monthValue || (past && idx + 1 == today.monthValue)) today.year - 1 else today.year
                 val first = LocalDate.of(year, idx + 1, 1)
                 return TimeRange(start(first), start(first.plusMonths(1)))
             }

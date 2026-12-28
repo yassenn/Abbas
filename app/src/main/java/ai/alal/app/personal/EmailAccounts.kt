@@ -29,7 +29,13 @@ class EmailAccounts(context: Context) {
     fun remove(id: String) = save(all().filterNot { it.id == id })
 
     private fun save(list: List<EmailAccount>) {
-        prefs.edit().putString(KEY, gson.toJson(list)).apply()
+        val edit = prefs.edit()
+        // A list that cannot be read counts as empty above: keep it instead of overwriting it.
+        val old = prefs.getString(KEY, null)
+        if (old != null && runCatching { gson.fromJson(old, Array<EmailAccount>::class.java) }.isFailure) {
+            edit.putString("$KEY.unreadable", old)
+        }
+        edit.putString(KEY, gson.toJson(list)).apply()
     }
 
     companion object {

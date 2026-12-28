@@ -409,9 +409,7 @@ class AgentRuntime(
         return (if (i >= 0) t.substring(0, i) else t).trim()
     }
 
-    private fun defuse(text: String): String =
-        text.replace("<tool_result>", "[tool_result]").replace("</tool_result>", "[/tool_result]")
-            .replace("<tool_call>", "[tool_call]").replace("</tool_call>", "[/tool_call]")
+    private fun defuse(text: String): String = ToolText.defuse(text)
 
     private fun wrap(result: String): String =
         "<tool_result>\n${defuse(result)}\n</tool_result>\n" +

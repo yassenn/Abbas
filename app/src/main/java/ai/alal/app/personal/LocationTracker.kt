@@ -41,6 +41,8 @@ class LocationWorker(context: Context, params: WorkerParameters) : CoroutineWork
 object LocationTracker {
 
     private const val WORK_NAME = "alal_location_points"
+    /** An older position says where the phone was, not where it is. */
+    private const val STALE_MS = 60L * 60 * 1000
     private const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
 
     fun schedule(context: Context, enabled: Boolean) {
@@ -78,7 +80,8 @@ object LocationTracker {
             .minByOrNull { it.accuracy }
         if (recent != null) return recent
         if (Build.VERSION.SDK_INT < 30) {
-            return providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
+            return providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+                .maxByOrNull { it.time }?.takeIf { System.currentTimeMillis() - it.time < STALE_MS }
         }
         val provider = providers.firstOrNull { it == LocationManager.NETWORK_PROVIDER } ?: providers.firstOrNull() ?: return null
         return withTimeoutOrNull(30_000) {

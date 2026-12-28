@@ -151,4 +151,11 @@ class ChatContextBuilderTest {
         assertEquals("abc", ChatContextBuilder.sanitize("abc\uD83D\uDE00def", 4))
         assertEquals("abc\uD83D\uDE00", ChatContextBuilder.sanitize("abc\uD83D\uDE00def", 5))
     }
+
+    @Test fun lastMonthNameMeansTheOneThatIsOver() {
+        val december = ms(2026, 12, 20)
+        assertEquals(ms(2025, 12, 1), ChatContextBuilder.parseTimeRange("what happened last december", december, utc)!!.since)
+        assertEquals(ms(2026, 12, 1), ChatContextBuilder.parseTimeRange("calls in december", december, utc)!!.since)
+        assertEquals(ms(2026, 11, 1), ChatContextBuilder.parseTimeRange("last november", december, utc)!!.since)
+    }
 }
