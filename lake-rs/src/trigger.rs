@@ -211,28 +211,58 @@ pub fn evaluate(cases: &[Case], router: &dyn Router, ctx: &RouteCtx) -> Report {
 
 // Email first: "رسائل البريد" (mail messages) is email, not SMS.
 const SOURCE_HINTS: &[(Source, &[&str])] = &[
-    (Source::Email, &["email*", "mail", "mails", "courriel*", "ايميل*", "بريد"]),
-    (Source::Sms, &["sms", "text", "texted", "texts", "message*", "msg", "texto*", "رسال*", "رسايل", "ميساج*"]),
-    (Source::Call, &["call", "calls", "called", "appel", "appels", "appele", "مكالم*", "اتصل*", "عيط*", "3iyet", "3ayet", "3iyt"]),
-    (Source::Notification, &["notification*", "notif*", "اشعار*", "نوتيفيكاسيون*"]),
-    (Source::Calendar, &["meeting*", "appointment*", "calendar", "rendez vous", "reunion*", "agenda", "موعد", "مواعيد", "اجتماع*", "rdv"]),
-    (Source::File, &["document*", "file", "files", "fichier*", "ملف*", "وثيق*", "وثايق"]),
-    (Source::Usage, &["apps", "app", "screen time", "application*", "تطبيق*", "temps d ecran"]),
-    (Source::Health, &["steps", "pas marches", "خطوات", "sleep", "sommeil"]),
+    (Source::Email, &["email*", "e mail*", "mail", "mails", "courriel*", "inbox", "boite mail", "boite de reception", "courrier",
+        "gmail", "outlook", "ايميل*", "بريد", "وارد", "imayl", "imail"]),
+    (Source::Sms, &["sms", "text", "texted", "texts", "texting", "message*", "msg", "msgs", "texto*", "wrote", "written",
+        "ecrit", "رسال*", "رسايل", "ميساج*", "مساج*", "راسل*", "msj", "mssg"]),
+    (Source::Call, &["call", "calls", "called", "calling", "phoned", "rang", "missed", "appel", "appels", "appele", "appelee",
+        "telephone", "manque", "manques", "مكالم*", "اتصل*", "اتصال*", "عيط*", "3iyet", "3ayet", "3iyt", "3eyet", "3ayto", "3iyto"]),
+    (Source::Notification, &["notification*", "notif*", "alert", "alerts", "alerte*", "اشعار*", "تنبيه*", "نوتيفيكاسيون*"]),
+    (Source::Calendar, &["meeting*", "appointment*", "calendar", "calendrier", "schedule", "scheduled", "planning", "event", "events",
+        "evenement*", "emploi du temps", "rendez vous", "reunion*", "agenda", "موعد", "مواعيد", "اجتماع*", "حدث", "احداث", "جدول",
+        "برنامج", "تقويم", "rdv"]),
+    (Source::File, &["document*", "file", "files", "pdf", "pdfs", "docs", "folder*", "dossier*", "download*", "telechargement*",
+        "fichier*", "ملف*", "وثيق*", "وثايق", "مستند*", "تحميلات", "مجلد*"]),
+    (Source::Usage, &["apps", "app", "screen time", "usage", "application*", "temps d ecran", "utilisation", "تطبيق*", "استعمال*",
+        "استخدام*", "whatsapp", "youtube", "instagram", "tiktok", "facebook", "واتساب", "يوتيوب", "انستغرام", "فيسبوك"]),
+    (Source::Health, &["steps", "step count", "walked", "sleep", "slept", "heart rate", "calories", "nombre de pas", "pas marches",
+        "dormi", "sommeil", "خطوات", "خطوه", "نوم", "نمت", "نبض", "نعست", "n3est", "n3ast"]),
+    (Source::Location, &["location*", "gps", "localisation*", "position gps", "موقع*", "مواقع"]),
+    (Source::Screen, &["screen", "ecran", "شاشه"]),
 ];
-const TODO_HINTS: &[&str] = &["to do", "todo*", "tasks", "task", "taches", "tache", "a faire", "مهام*", "مهمه", "خاصني ندير", "khassni ndir"];
-const PLACE_HINTS: &[&str] = &["where was i", "places", "visit*", "ou etais je", "endroits", "اين كنت", "فين كنت", "فين مشيت", "اماكن", "fin kont", "fin mchit"];
-const SOURCES_HINTS: &[&str] = &["data have you collected", "donnees as tu collectees", "what data", "quelles donnees", "بيانات", "معلومات لي جمعتي"];
-const RECENT_HINTS: &[&str] = &["latest", "last", "recent", "dernier*", "اخر", "akhir", "lekher"];
-const LIST_HINTS: &[&str] = &["list", "liste", "table", "tableau", "قايمه", "all"];
+const TODO_HINTS: &[&str] = &["to do", "to dos", "todo*", "tasks", "task", "taches", "tache", "a faire", "reminder*", "rappel*",
+    "chores", "pending", "مهام*", "مهمه", "تذكير*", "خاصني ندير", "khassni ndir", "خاصني", "khassni", "khasni"];
+/// Asking where one was: enough on its own.
+const PLACE_HINTS: &[&str] = &["where was i", "where have i been", "where did i go", "where i was", "ou etais je", "ou j etais",
+    "ou suis je alle", "j etais ou", "اين كنت", "اين ذهبت", "فين كنت", "فين مشيت", "fin kont", "fin mchit", "fin knt"];
+/// Place words that need a personal or time cue beside them.
+const PLACE_WORDS: &[&str] = &["places", "place", "visit*", "went", "been to", "trip*", "endroits", "endroit", "lieux", "alle",
+    "passe par", "اماكن", "مكان", "زرت*", "ذهبت", "مشيت", "blayes", "blasa", "بلايص", "بلاصه"];
+const SOURCES_HINTS: &[&str] = &["data have you collected", "donnees as tu collectees", "what data", "which data", "quelles donnees",
+    "know about me", "sais tu sur moi", "sais sur moi", "which sources", "quelles sources", "how much data", "collected", "collecte*",
+    "تعرف عني", "كتعرف عليا", "kat3ref 3lia", "kat3raf 3liya", "بيانات", "مصادر", "معلومات لي جمعتي", "جمعت*"];
+const RECENT_HINTS: &[&str] = &["latest", "last", "recent", "newest", "most recent", "dernier*", "recents", "recentes", "اخر", "احدث",
+    "akhir", "lekher", "lakher", "lekhra"];
+const LIST_HINTS: &[&str] = &["list", "liste", "lister", "table", "tableau", "قايمه", "all", "tous", "toutes", "كل", "جميع", "ga3", "كاع"];
 /// A request to produce or explain text is not a question about the phone's data.
-const GENERATE_HINTS: &[&str] = &["translate", "traduis", "ترجم", "explain", "explique", "اشرح", "شرح", "write", "ecris",
-    "اكتب", "كتب", "poem*", "recipe", "recette", "وصفه", "fix the grammar", "corrige", "joke", "نكته", "kifach ndir", "كيفاش ندير"];
-const PERSONAL_CUES: &[&str] = &["my", "me", "i", "mon", "ma", "mes", "m", "je", "j", "moi", "لي", "ليا", "ديالي", "عندي", "بي",
-    "lia", "liya", "dyali", "3ndi", "وصلتني", "جاوني", "لدي"];
+const GENERATE_HINTS: &[&str] = &["translate", "traduis", "traduire", "ترجم", "explain", "explique", "اشرح", "شرح", "write", "ecris",
+    "redige", "اكتب", "كتب", "poem*", "recipe", "recette", "وصفه", "fix the grammar", "corrige", "joke", "blague", "نكته", "kifach ndir",
+    "كيفاش ندير", "define", "definition", "meaning of", "que signifie", "que veut dire", "ما معني", "how to", "how do you", "comment faire",
+    "calculate", "calcule", "احسب", "7seb", "python", "javascript", "story", "histoire", "قصه", "essay", "raconte", "حكي", "who invented", "qui a invente"];
+/// Openers of a knowledge question. They lose against a clear question about one's own data.
+const KNOWLEDGE_HINTS: &[&str] = &["what is the", "what are the", "what is a", "quelle est la", "quel est le", "c est quoi",
+    "ما هي عاصمه", "ما هو", "شنو هي عاصمه", "شنو هو", "chno howa", "chno hiya"];
+const PERSONAL_CUES: &[&str] = &["my", "me", "i", "mine", "we", "our", "us", "mon", "ma", "mes", "m", "je", "j", "moi", "nos", "notre",
+    "لي", "ليا", "ديالي", "عندي", "بي", "لدي", "مني", "عليا", "وصلتني", "وصلني", "جاني", "جاوني", "جاتني", "كنت", "قضيت", "زرت",
+    "استعملت", "استخدمت", "lia", "liya", "dyali", "dyawli", "3ndi", "jani", "jawni", "jatni", "kont", "knt", "dewezt"];
+/// Words that turn a name into a question about that person's messages or calls.
+const PERSON_CUES: &[&str] = &["from", "new", "news", "anything", "heard", "reply", "replied", "answer*", "say", "said", "sent", "send",
+    "de la part", "nouveau", "nouvelles", "neuf", "repondu", "reponse", "dit", "envoye", "من عند", "جديد", "اخبار", "رد", "جاوب*", "قال",
+    "ارسل*", "صيفط*", "mn 3nd", "men 3and", "jdid", "khbar", "jawb", "jaweb", "sift", "sifat", "gal", "galt"];
 /// "Find", "show", "summarise": asking to look something up in a named source.
-const LOOKUP_CUES: &[&str] = &["find", "search", "show", "summarize", "summarise", "trouve", "cherche", "montre", "resume",
-    "ابحث", "ارني", "اعرض", "لخص", "وريني", "قلب", "werrini", "9elleb", "list", "liste"];
+const LOOKUP_CUES: &[&str] = &["find", "search", "show", "summarize", "summarise", "check", "look up", "lookup", "any", "trouve", "cherche",
+    "montre", "resume", "affiche", "verifie", "regarde", "ابحث", "ارني", "اعرض", "لخص", "وريني", "قلب", "شوف", "واش كاين", "هل يوجد",
+    "هل توجد", "werrini", "9elleb", "chouf", "list", "liste", "how many", "combien", "كم", "شحال", "ch7al"];
 const FILLER: &[&str] = &["find", "search", "show", "tell", "told", "send", "sent", "say", "said", "get", "give", "how", "much",
     "who", "which", "where", "when", "still", "one", "trouve", "cherche", "montre", "dit", "envoye", "resume", "combien", "quel",
     "quels", "quelle", "quelles", "est", "qu", "ابحث", "قال", "ارسل", "ارسلت", "اعرض", "ارني", "لخص", "كم", "وقت", "قلب",
@@ -256,9 +286,6 @@ impl Router for RuleRouter {
     fn route(&self, question: &str, ctx: &RouteCtx) -> Prediction {
         let ws: Vec<String> = words(question).into_iter().map(|w| strip_article(&w).to_string()).collect();
         let none = Prediction::default();
-        if hit(&ws, GENERATE_HINTS) {
-            return none;
-        }
         let time = parse_range(question, ctx.now_ms, ctx.utc_offset_ms);
         let persons = ctx.people.mentions(question);
         let source = SOURCE_HINTS.iter().find(|(_, hints)| hit(&ws, hints)).map(|(s, _)| *s);
@@ -272,16 +299,28 @@ impl Router for RuleRouter {
             p
         };
         let tool = |name: &str| Prediction { tool: Some(name.to_string()), ..Prediction::default() };
+        let first_person = personal || ws.iter().any(|w| {
+            // Arabic "my ...": a source noun carrying the possessive ي ("رسائلي", "مكالماتي").
+            w.ends_with('ي') && w.chars().count() > 4 && SOURCE_HINTS.iter().any(|(_, hints)| hit(std::slice::from_ref(w), hints))
+        });
+        let personal = first_person;
+        // "What is the capital..." asks for knowledge; "what is the last message I got" does not.
+        let about_own_data = personal && (source.is_some() || hit(&ws, TODO_HINTS) || hit(&ws, PLACE_HINTS));
+        if hit(&ws, GENERATE_HINTS) || (hit(&ws, KNOWLEDGE_HINTS) && !about_own_data) {
+            return none;
+        }
         if hit(&ws, SOURCES_HINTS) {
             return tool("personal_sources");
         }
         if hit(&ws, TODO_HINTS) {
             return tool("todos_list");
         }
-        if hit(&ws, PLACE_HINTS) {
-            return with_time(tool("location_history"));
+        if hit(&ws, PLACE_HINTS) || (hit(&ws, PLACE_WORDS) && (personal || time.is_some()) && source.map_or(true, |s| s == Source::Location)) {
+            let mut p = tool("location_history");
+            p.source = source;
+            return with_time(p);
         }
-        let about_person = !persons.is_empty() && (personal || time.is_some());
+        let about_person = !persons.is_empty() && (personal || time.is_some() || hit(&ws, PERSON_CUES) || hit(&ws, LOOKUP_CUES));
         let lookup = hit(&ws, LOOKUP_CUES);
         if !(source.is_some() && (personal || lookup || time.is_some() || !persons.is_empty())) && !about_person {
             return none;
@@ -290,7 +329,7 @@ impl Router for RuleRouter {
         let name_words: Vec<String> = persons.iter().flat_map(|p| ctx.people.person(*p).names.iter())
             .flat_map(|n| crate::entity::name_words(n)).collect();
         let routing: Vec<Vec<String>> = SOURCE_HINTS.iter().flat_map(|(_, h)| h.iter())
-            .chain(RECENT_HINTS).chain(LIST_HINTS).map(|h| lex(h)).collect();
+            .chain(RECENT_HINTS).chain(LIST_HINTS).chain(PERSON_CUES).chain(LOOKUP_CUES).map(|h| lex(h)).collect();
         let content: Vec<String> = tokens(question).into_iter().filter(|t| {
             !is_time_word(t) && !FILLER.contains(&t.as_str()) && !PERSONAL_CUES.contains(&t.as_str())
                 && !name_words.iter().any(|n| n == t || crate::normalize::skeleton(n) == crate::normalize::skeleton(t) && t.chars().count() > 2)

@@ -1,0 +1,12 @@
+[package]
+name = "alal-speech"
+version = "0.1.0"
+edition = "2021"
+description = "Text preparation for reading Moroccan Darija aloud: numbers, times, money, loan words, arabizi, chunking. No I/O, no dependencies."
+publish = false
+
+[lib]
+name = "alal_speech"
+crate-type = ["rlib"]
+
+[dependencies]

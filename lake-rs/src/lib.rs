@@ -24,4 +24,5 @@ pub mod store;
 pub mod search;
 pub mod timeparse;
 pub mod trigger;
+pub mod toolgrammar;
 pub mod schema;

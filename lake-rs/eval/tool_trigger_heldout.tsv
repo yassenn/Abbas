@@ -1,0 +1,88 @@
+# Tool-trigger evaluation set (heldout), written blind. Tab-separated. '-' means none. tool: alternatives joined by '|', or 'none'.
+# Contacts assumed: Youssef Alami, Karim Bennani, Fatima Zahra, Said Idrissi, Sara. Reference time: Monday 2026-12-28.
+id	split	lang	tool	source	time	person	terms	question
+hen01	heldout	en	personal_search	SMS	day_before_yesterday	karim	-	Karim texted me the day before yesterday, didn't he? What did he want?
+hen02	heldout	en	personal_search|personal_recent	-	-	karim	-	Anything new from Karim?
+hen03	heldout	en	personal_table|personal_search	CALL	last_n_days:3	-	-	Pull up every phone call from the past 3 days
+hen04	heldout	en	personal_recent|personal_table	CALL	-	-	-	Who rang me last?
+hen05	heldout	en	personal_search	EMAIL	last_month	-	warranty	Was there an email last month regarding the warranty on my fridge?
+hen06	heldout	en	todos_list	-	-	-	-	Which tasks are still open on my list?
+hen07	heldout	en	personal_table|location_history	LOCATION	last_week	-	-	Show me the GPS location records from last week
+hen08	heldout	en	personal_sources	-	-	-	-	How much stuff have you gathered about me, broken down by type?
+hen09	heldout	en	personal_table|personal_search	HEALTH	yesterday	-	-	How many steps did I walk yesterday?
+hen10	heldout	en	personal_search	SCREEN	today	-	promo	I saw a promo code on my screen earlier today, can you dig it up?
+hen11	heldout	en	personal_search	FILE	-	-	lease	Find the PDF of my lease among my files
+hen12	heldout	en	personal_table|personal_search	USAGE	this_week	-	-	wich apps ate most of my time this week?
+hen13	heldout	en	personal_search	NOTIFICATION	this_month	-	transfer	Any notifications from my bank this month about a transfer?
+hen14	heldout	en	personal_search	EMAIL	-	sara	flight	Check whether Sara emailed me the flight details, then draft a reply thanking her
+hen15	heldout	en	none	-	-	-	-	Who said "I think, therefore I am"?
+hen16	heldout	en	none	-	-	-	-	Write a text message I could send to a landlord about a broken heater.
+hen17	heldout	en	none	-	-	-	-	What's the difference between a function call and a system call in C?
+hen18	heldout	en	none	-	-	-	-	If today is Monday, what day of the week was the day before yesterday?
+hen19	heldout	en	none	-	-	-	-	Translate "call me tomorrow" into German.
+hen20	heldout	en	none	-	-	-	-	Tell me a joke about calendars.
+hfr01	heldout	fr	personal_search	SMS	today	fatima	-	Fatima m'a envoyé un texto aujourd'hui ?
+hfr02	heldout	fr	personal_table|personal_search	CALL	yesterday	-	-	Montre-moi mes appels d'hier
+hfr03	heldout	fr	personal_recent	NOTIFICATION	-	-	-	C'est quoi mes dernières notifs ?
+hfr04	heldout	fr	location_history	-	day_before_yesterday	-	-	J'étais où avant-hier soir ?
+hfr05	heldout	fr	todos_list	-	-	-	-	Qu'est-ce qu'il me reste à faire dans ma liste de tâches ?
+hfr06	heldout	fr	personal_sources	-	-	-	-	Quelles données as-tu enregistrées sur moi, et combien par catégorie ?
+hfr07	heldout	fr	personal_search	EMAIL	this_week	said	devis	Est-ce que Said m'a envoyé le devis par mail cette semaine ?
+hfr08	heldout	fr	personal_table|personal_search	CALENDAR	tomorrow	-	-	J'ai quoi dans mon agenda demain ?
+hfr09	heldout	fr	personal_search	FILE	-	-	contrat	Retrouve mon contrat de travail dans mes fichiers stp
+hfr10	heldout	fr	personal_table|personal_search	HEALTH	last_n_days:7	-	-	Mon sommeil sur les 7 derniers jours, ça donne quoi ?
+hfr11	heldout	fr	personal_search|personal_recent	-	-	youssef	-	Des nouvelles de Youssef ?
+hfr12	heldout	fr	personal_search	SCREEN	last_week	-	appartement	J'ai vu une annonce d'appartement à l'écran la semaine dernière, tu peux la retrouver ?
+hfr13	heldout	fr	personal_table|personal_search	USAGE	last_month	-	-	Combien de temps j'ai passé sur chaque appli le mois dernier ?
+hfr14	heldout	fr	personal_search	SMS	-	-	facture	Regarde si Maroc Telecom m'a écrit par SMS pour la facture, puis dis-moi le montant
+hfr15	heldout	fr	none	-	-	-	-	Rédige un message d'anniversaire pour une grand-mère de 80 ans.
+hfr16	heldout	fr	none	-	-	-	-	Comment dit-on « je t'appelle demain » en anglais ?
+hfr17	heldout	fr	none	-	-	-	-	C'est quoi un appel de fonction récursif ?
+hfr18	heldout	fr	none	-	-	-	-	Qui était Fatima al-Fihriya ?
+hfr19	heldout	fr	none	-	-	-	-	Combien font 15 % de 240 ?
+hfr20	heldout	fr	none	-	-	-	-	Salut, ça va ? Raconte-moi une blague.
+har01	heldout	ar	personal_search	SMS	yesterday	youssef	-	هل راسلني يوسف العلمي أمس برسالة نصية؟
+har02	heldout	ar	personal_table|personal_search	CALL	this_month	-	-	اعرض لي جميع مكالماتي خلال هذا الشهر
+har03	heldout	ar	personal_recent	NOTIFICATION	-	-	-	أرني أحدث الإشعارات
+har04	heldout	ar	location_history|personal_table	LOCATION	today	-	-	اعرض سجل المواقع الجغرافية المسجلة اليوم
+har05	heldout	ar	todos_list	-	-	-	-	ما المهام المتبقية في قائمتي؟
+har06	heldout	ar	personal_sources	-	-	-	-	ما أنواع البيانات التي جمعتها عني وكم عدد كل نوع؟
+har07	heldout	ar	personal_search	EMAIL	-	karim	عقد	ابحث عن البريد الإلكتروني الذي بعثه كريم بناني بخصوص عقد الإيجار
+har08	heldout	ar	personal_search|personal_recent	-	-	sara	-	هل من جديد من سارة؟
+har09	heldout	ar	personal_table|personal_search	CALENDAR	this_week	-	-	ما المواعيد المدونة في تقويمي هذا الأسبوع؟
+har10	heldout	ar	personal_table|personal_search	HEALTH	last_week	-	-	كيف كانت بياناتي الصحية الأسبوع الماضي؟
+har11	heldout	ar	personal_search	NOTIFICATION	last_n_days:2	-	طرد	هل وصلني إشعار بخصوص طرد خلال اليومين الماضيين؟
+har12	heldout	ar	personal_search	FILE	-	-	جواز	أين صورة جواز سفري بين ملفاتي؟
+har13	heldout	ar	personal_search|personal_table	CALL	last_week	said	-	هل اتصل بي Said Idrissi الأسبوع الماضي؟
+har14	heldout	ar	personal_search	-	-	fatima	طبيب	ابحث عما كتبته لي فاطمة الزهراء عن طبيب الأسنان ثم ذكرني بالتاريخ
+har15	heldout	ar	none	-	-	-	-	اكتب لي رسالة تهنئة بمناسبة عيد الفطر.
+har16	heldout	ar	none	-	-	-	-	ما معنى كلمة كريم في اللغة العربية؟
+har17	heldout	ar	none	-	-	-	-	لخص لي قصة النبي يوسف عليه السلام.
+har18	heldout	ar	none	-	-	-	-	ما عاصمة اليابان؟
+har19	heldout	ar	none	-	-	-	-	كيف أقول «اتصل بي غدا» بالإنجليزية؟
+har20	heldout	ar	none	-	-	-	-	ما الفرق بين الإشعار والإنذار في القانون؟
+hda01	heldout	darija	personal_search	SMS	last_week	karim	-	واش كريم صيفط ليا شي ميساج السيمانة لي فاتت؟
+hda02	heldout	darija	personal_recent|personal_table	CALL	-	-	-	شكون آخر واحد عيط ليا؟
+hda03	heldout	darija	location_history	-	yesterday	-	-	فين كنت البارح فالعشية؟
+hda04	heldout	darija	todos_list	-	-	-	-	شنو باقي خاصني ندير من الليستة ديال المهام؟
+hda05	heldout	darija	personal_sources	-	-	-	-	شنو هي الداتا لي جمعتي عليا وشحال من كل نوع؟
+hda06	heldout	darija	personal_search	EMAIL	this_month	-	فاكتورة	واش جاني شي إيميل هاد الشهر على فاكتورة الضو؟
+hda07	heldout	darija	personal_table|personal_search	CALENDAR	tomorrow	-	-	شنو عندي غدا فالأجندة؟
+hda08	heldout	darija	personal_search	-	day_before_yesterday	fatima	-	شنو كتبات ليا Fatima Zahra ولبارح؟
+hda09	heldout	darija	personal_search	NOTIFICATION	today	-	كوليس	واش جاتني شي نوتيفيكاسيون اليوم على شي كوليس؟
+hda10	heldout	darija	none	-	-	-	-	كتب ليا ميساج نصيفطو لمول الدار على الكرا
+hda11	heldout	darija	none	-	-	-	-	شنو معنى كلمة سعيد بالفرنسية؟
+hda12	heldout	darija	none	-	-	-	-	شحال هي 17 مضروبة ف 23؟
+hda13	heldout	darija	none	-	-	-	-	شنو هو الفرق بين SMS و MMS؟
+hda14	heldout	darija	personal_search	SMS	-	youssef	flous	wach youssef sift lia chi msg 3la lflous?
+hda15	heldout	darija	personal_table|personal_search	CALL	today	-	-	werrini les appels dyal lyoum
+hda16	heldout	darija	personal_recent	NOTIFICATION	-	-	-	chno homa akhir les notifs li wslouni?
+hda17	heldout	darija	location_history	-	last_n_days:5	-	-	fin mchit f had 5 iyam li fato?
+hda18	heldout	darija	personal_table|personal_search	USAGE	yesterday	-	-	ina applications khdemt bihom lbare7 w ch7al dyal lwe9t?
+hda19	heldout	darija	personal_search|personal_recent	-	-	said	-	kayn chi jdid mn 3end Said?
+hda20	heldout	darija	personal_search	FILE	-	-	cv	9elleb lia 3la cv dyali f les fichiers
+hda21	heldout	darija	personal_table|personal_search	HEALTH	this_week	-	-	ch7al mn khetwa mchit had simana?
+hda22	heldout	darija	personal_search	-	-	sara	adresse	chouf wach sara siftat lia l'adresse dyal l3ers w goul lia ch7al b3ida
+hda23	heldout	darija	none	-	-	-	-	salam, labas 3lik? ach katdir
+hda24	heldout	darija	none	-	-	-	-	kifach ngoul "n3eyet lik ghedda" b l'anglais?
+hda25	heldout	darija	none	-	-	-	-	3tini recette dyal lharira 3afak

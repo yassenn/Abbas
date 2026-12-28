@@ -1,0 +1,33 @@
+# Tool-trigger evaluation set (final), written blind. Tab-separated. '-' means none. tool: alternatives joined by '|', or 'none'.
+# Contacts assumed: Youssef Alami, Karim Bennani, Fatima Zahra, Said Idrissi, Sara. Reference time: Monday 2026-12-28.
+id	split	lang	tool	source	time	person	terms	question
+fen01	final	en	personal_search	EMAIL	yesterday	said	-	Did Said Idrissi email me yesterday?
+fen02	final	en	personal_table|personal_search	NOTIFICATION	today	-	-	Give me a rundown of today's notifications
+fen03	final	en	location_history	-	this_month	-	-	Where have I been this month?
+fen04	final	en	todos_list	-	-	-	-	Read me my pending to-dos
+fen05	final	en	personal_search	SMS	-	-	parcel	Search my texts for anything mentioning a parcel
+fen06	final	en	none	-	-	-	-	In "he said he'd message me", is "message" a verb or a noun?
+fen07	final	en	none	-	-	-	-	Write a Python function that sorts a list of call durations.
+ffr01	final	fr	personal_search|personal_table	CALL	last_n_days:10	karim	-	Karim m'a téléphoné ces 10 derniers jours ?
+ffr02	final	fr	personal_recent	SMS	-	-	-	Affiche mes tout derniers SMS
+ffr03	final	fr	personal_sources	-	-	-	-	Tu disposes de quelles sources de données sur mon téléphone, avec combien d'éléments chacune ?
+ffr04	final	fr	personal_search	FILE	last_month	-	relevé	Y a-t-il un relevé bancaire parmi les fichiers du mois dernier ?
+ffr05	final	fr	personal_table|personal_search	HEALTH	day_before_yesterday	-	-	Combien de pas j'ai faits avant-hier ?
+ffr06	final	fr	none	-	-	-	-	Traduis en arabe : « j'ai reçu ton message hier ».
+ffr07	final	fr	none	-	-	-	-	Sara, c'est un prénom d'origine hébraïque ou arabe ?
+far01	final	ar	personal_search	SMS	this_week	fatima	-	ماذا أرسلت لي فاطمة الزهراء من رسائل نصية هذا الأسبوع؟
+far02	final	ar	personal_table|personal_search	CALENDAR	tomorrow	-	-	ما هي اجتماعاتي غدا حسب التقويم؟
+far03	final	ar	personal_recent|personal_table	CALL	-	-	-	من آخر شخص اتصل بي؟
+far04	final	ar	location_history	-	last_week	-	-	ما الأماكن التي كنت فيها الأسبوع الماضي؟
+far05	final	ar	personal_search	SCREEN	-	-	تذكرة	رأيت على الشاشة رقم تذكرة قطار، هل يمكنك إيجاده؟
+far06	final	ar	none	-	-	-	-	اكتب قصيدة قصيرة عن البحر.
+far07	final	ar	none	-	-	-	-	إذا كان اليوم هو الثلاثاء، فأي يوم كان أمس؟
+fda01	final	darija	personal_search|personal_recent	-	-	youssef	-	يوسف ما صيفط ليا والو؟
+fda02	final	darija	personal_table|personal_search	USAGE	last_month	-	-	شحال استعملت كل تطبيق الشهر لي فات؟
+fda03	final	darija	todos_list	-	-	-	-	شنو باقي ليا فالتودو ليست؟
+fda04	final	darija	none	-	-	-	-	عاود ليا شي نكتة مضحكة
+fda05	final	darija	none	-	-	-	-	كيفاش نكتب ميساج ديال التعزية بالعربية الفصحى؟
+fda06	final	darija	personal_search	NOTIFICATION	yesterday	-	livraison	wach jatni chi notification lbare7 3la livraison?
+fda07	final	darija	personal_sources	-	-	-	-	ach mn ma3loumat mjmou3in 3endek 3lia f had tele?
+fda08	final	darija	personal_search	EMAIL	-	sara	stage	sara siftat lia email 3la stage, 9elleb 3lih
+fda09	final	darija	none	-	-	-	-	chkoun rbe7 coupe du monde 2018?
