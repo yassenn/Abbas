@@ -186,13 +186,26 @@ object SummaryChunker {
         return out
     }
 
+    /** Like chunked(), but an emoji or other two-unit character is not cut in half. */
+    private fun chunkedWhole(line: String, budget: Int): List<String> {
+        val out = ArrayList<String>()
+        var from = 0
+        while (from < line.length) {
+            var to = minOf(from + budget, line.length)
+            if (to < line.length && to - from > 1 && line[to - 1].isHighSurrogate() && line[to].isLowSurrogate()) to--
+            out += line.substring(from, to)
+            from = to
+        }
+        return out
+    }
+
     private fun split(text: String, budget: Int): List<String> {
         if (text.length <= budget) return listOf(text)
         val out = mutableListOf<String>()
         val current = StringBuilder()
         for (line in text.lines()) {
             // A single line longer than the budget is hard-cut.
-            for (part in line.chunked(budget)) {
+            for (part in chunkedWhole(line, budget)) {
                 if (current.isNotEmpty() && current.length + 1 + part.length > budget) {
                     out += current.toString(); current.clear()
                 }

@@ -41,7 +41,9 @@ set(SD_SRC ${CMAKE_CURRENT_LIST_DIR}/../../../../stable-diffusion.cpp-vendor)
 add_subdirectory(${SD_SRC} build-sd EXCLUDE_FROM_ALL)
 
 add_library(${CMAKE_PROJECT_NAME} SHARED sd_jni.cpp)
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${SD_SRC}/include)
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${SD_SRC}/include
+    # Only for jni_text.h and text_codec.h, which are header-only.
+    ${CMAKE_CURRENT_LIST_DIR}/../../../../llama/src/main/cpp)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE stable-diffusion android log)
 # Only the JNI entry points leave this library.
 target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "-Wl,--exclude-libs,ALL")

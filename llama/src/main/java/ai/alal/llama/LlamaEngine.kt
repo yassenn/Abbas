@@ -106,10 +106,10 @@ class LlamaEngine(private val context: Context) {
         unload() // clean up any previous model
 
         val file = java.io.File(modelPath)
-        require(file.exists()) { "Model file not found: $modelPath" }
-        require(file.canRead()) { "Cannot read model file: $modelPath" }
+        require(file.exists()) { "Model file not found" }
+        require(file.canRead()) { "Cannot read model file" }
 
-        Log.i(TAG, "Loading model: $modelPath")
+        Log.i(TAG, "Loading model")
         val result = LlamaJni.loadModel(modelPath, useGpu)
         if (result != 0) {
             throw RuntimeException("Failed to load model (error code $result)")

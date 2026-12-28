@@ -200,6 +200,18 @@ class PersonalParsersTest {
     }
 
     @Test
+    fun aLongTimeWithoutPositionsEndsAVisit() {
+        val minute = 60_000L
+        fun at(t: Long) = ai.alal.app.data.LocationPointEntity(latitude = 33.57, longitude = -7.59, accuracy = 10f, time = t)
+        val evening = listOf(0L, 15 * minute, 30 * minute)
+        val nextDay = evening.map { it + 24 * 60 * minute }
+        assertEquals(listOf(0L to 30 * minute, 1440 * minute to 1470 * minute),
+            PlaceAnalyzer.visits((evening + nextDay).map(::at)).map { it.start to it.end })
+        // A phone that sleeps for an hour or two is still at the same visit.
+        assertEquals(1, PlaceAnalyzer.visits((evening + 150 * minute).map(::at)).size)
+    }
+
+    @Test
     fun aVisitKeepsItsKeyWhenThePlaceIsRenamed() {
         assertEquals(123L, PlaceAnalyzer.startOfKey(PlaceAnalyzer.visitKey(123L)))
         assertEquals(123L, PlaceAnalyzer.startOfKey("loc:Place 2:123"))

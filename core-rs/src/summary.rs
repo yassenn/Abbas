@@ -112,6 +112,21 @@ fn utf16(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
+/// Like `chunks`, but an emoji or other two-unit character is not cut in half.
+fn chunks_whole(line: &[u16], budget: usize) -> Vec<&[u16]> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while from < line.len() {
+        let mut to = (from + budget).min(line.len());
+        if to < line.len() && to - from > 1 && (0xD800..0xDC00).contains(&line[to - 1]) && (0xDC00..0xE000).contains(&line[to]) {
+            to -= 1;
+        }
+        out.push(&line[from..to]);
+        from = to;
+    }
+    out
+}
+
 /// Splits one oversize section on line breaks; a single line longer than the budget is hard-cut.
 fn split_section(text: &str, budget: usize, out: &mut Vec<Vec<u16>>) {
     let units = utf16(text);
@@ -122,7 +137,7 @@ fn split_section(text: &str, budget: usize, out: &mut Vec<Vec<u16>>) {
     let mut current: Vec<u16> = Vec::new();
     for line in kt_lines(text) {
         let line = utf16(line);
-        for part in line.chunks(budget) {
+        for part in chunks_whole(&line, budget) {
             if !current.is_empty() && current.len() + 1 + part.len() > budget {
                 out.push(std::mem::take(&mut current));
             }
@@ -210,6 +225,7 @@ mod tests {
     fn chunks_sections() {
         assert_eq!(chunk_sections(&["aaa", "bbb", "cc"], 8), vec!["aaa\n\nbbb", "cc"]);
         assert_eq!(chunk_sections(&["l1\nl2\n\nl3l3l3l3"], 5), vec!["l1\nl2", "l3l3l", "3l3"]);
+        assert_eq!(chunk_sections(&["ab\u{1F600}cd"], 3), vec!["ab", "\u{1F600}c", "d"]);
         assert!(chunk_sections::<&str>(&[], 5).is_empty());
     }
 }

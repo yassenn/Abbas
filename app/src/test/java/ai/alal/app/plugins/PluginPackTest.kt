@@ -81,6 +81,7 @@ class PluginPackTest {
         badZip(mapOf("../plugin.md" to "x".toByteArray()), "outside the bundle")
         badZip(mapOf("plugin.md" to ByteArray(PluginParser.MAX_FILE_CHARS * 4 + 10) { 'a'.code.toByte() }), "too long")
         badZip((1..PluginParser.MAX_ENTRIES + 1).associate { "f$it.txt" to ByteArray(1) }, "too many files")
+        badZip(mapOf("big.bin" to ByteArray(PluginParser.MAX_SKIPPED_BYTES.toInt() + 1)), "too big")
         badZip(mapOf("notes.txt" to "x".toByteArray()), "not a plugin")
     }
 

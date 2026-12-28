@@ -5,24 +5,19 @@
 
 #include "asr_core.h"
 #include "chat_core.h"
+#include "jni_text.h"
 #include "logging.h"
 
 extern "C"
 JNIEXPORT void JNICALL
 Java_ai_alal_llama_AsrJni_init(JNIEnv *env, jobject, jstring jNativeLibDir) {
-    const char *path = env->GetStringUTFChars(jNativeLibDir, nullptr);
-    alal::backend_init(path);
-    env->ReleaseStringUTFChars(jNativeLibDir, path);
+    alal::backend_init(alal::from_jstring(env, jNativeLibDir).c_str());
 }
 
 extern "C"
 JNIEXPORT jint JNICALL
 Java_ai_alal_llama_AsrJni_load(JNIEnv *env, jobject, jstring jModel, jstring jMmproj, jint jThreads) {
-    const char *model = env->GetStringUTFChars(jModel, nullptr);
-    const char *mmproj = env->GetStringUTFChars(jMmproj, nullptr);
-    const int rc = alal_asr::load(model, mmproj, (int) jThreads);
-    env->ReleaseStringUTFChars(jModel, model);
-    env->ReleaseStringUTFChars(jMmproj, mmproj);
+    const int rc = alal_asr::load(alal::from_jstring(env, jModel).c_str(), alal::from_jstring(env, jMmproj).c_str(), (int) jThreads);
     LOGi("Speech recognition load: %d", rc);
     return rc;
 }
@@ -37,10 +32,12 @@ Java_ai_alal_llama_AsrJni_sampleRate(JNIEnv *, jobject) {
 extern "C"
 JNIEXPORT jbyteArray JNICALL
 Java_ai_alal_llama_AsrJni_transcribe(JNIEnv *env, jobject, jfloatArray jPcm, jint jCount, jint jMaxTokens) {
+    if (jPcm == nullptr) return nullptr;
     const jsize len = env->GetArrayLength(jPcm);
     const jsize n = jCount < len ? jCount : len;
     if (n <= 0) return nullptr;
     jfloat *pcm = env->GetFloatArrayElements(jPcm, nullptr);
+    if (pcm == nullptr) return nullptr;
     std::string out;
     const int rc = alal_asr::transcribe(pcm, (size_t) n, (int) jMaxTokens, out);
     env->ReleaseFloatArrayElements(jPcm, pcm, JNI_ABORT);
@@ -48,11 +45,7 @@ Java_ai_alal_llama_AsrJni_transcribe(JNIEnv *env, jobject, jfloatArray jPcm, jin
         LOGi("Speech recognition ended with code %d", rc);
         return nullptr;
     }
-    jbyteArray bytes = env->NewByteArray((jsize) out.size());
-    if (bytes != nullptr && !out.empty()) {
-        env->SetByteArrayRegion(bytes, 0, (jsize) out.size(), reinterpret_cast<const jbyte *>(out.data()));
-    }
-    return bytes;
+    return alal::to_jbytes(env, out);
 }
 
 extern "C"

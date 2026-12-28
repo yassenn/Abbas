@@ -56,6 +56,45 @@ interface PersonalDao {
         insertItems(items)
     }
 
+    /** Drops a stored item whose text is not [body] any more. */
+    @Query("DELETE FROM ingested_items WHERE sourceKey = :sourceKey AND body != :body")
+    suspend fun deleteChanged(sourceKey: String, body: String)
+
+    /** Drops the stored items of [source] whose key starts with [prefix], except [sourceKey]. */
+    @Query(
+        "DELETE FROM ingested_items WHERE source = :source AND sourceKey != :sourceKey " +
+            "AND substr(sourceKey, 1, length(:prefix)) = :prefix"
+    )
+    suspend fun deleteOtherVersions(source: String, prefix: String, sourceKey: String)
+
+    /** Drops the items of [source] between two times that are not in [keys]. */
+    @Query(
+        "DELETE FROM ingested_items WHERE source = :source AND timestamp > :after AND timestamp < :before " +
+            "AND sourceKey NOT IN (:keys)"
+    )
+    suspend fun deleteMissing(source: String, after: Long, before: Long, keys: List<String>)
+
+    /**
+     * Stores what a collector read. An event that was changed or a file that was edited takes the
+     * place of what was stored for it, and a coming event that is no longer in the calendar (moved
+     * or cancelled) goes. Returns how many items are new.
+     */
+    @Transaction
+    suspend fun insertCurrent(items: List<IngestedItemEntity>, now: Long = System.currentTimeMillis()): Int {
+        val events = items.filter { it.source == PersonalSource.CALENDAR.name }
+        // Only up to the last event that was read: the calendar gives a limited number.
+        if (events.isNotEmpty()) {
+            deleteMissing(PersonalSource.CALENDAR.name, now, events.maxOf { it.timestamp }, events.map { it.sourceKey })
+        }
+        for (item in items) when (item.source) {
+            PersonalSource.CALENDAR.name -> deleteChanged(item.sourceKey, item.body)
+            // The key ends in the time the file was changed.
+            PersonalSource.FILE.name ->
+                deleteOtherVersions(item.source, item.sourceKey.substringBeforeLast(':') + ":", item.sourceKey)
+        }
+        return insertItems(items).count { it != -1L }
+    }
+
     /**
      * Summarised items older than [cutoff] have served their purpose. Chats the user imported
      * are kept: they are old by nature and were added to be searched.

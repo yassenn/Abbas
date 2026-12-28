@@ -1,6 +1,7 @@
 package ai.alal.app.core
 
 import ai.alal.app.BuildConfig
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Switch between the Rust core and the original Kotlin implementations.
@@ -21,9 +22,8 @@ object RustCore {
         private set
 
     /** Number of native failures that forced a fallback (0 in a healthy process). */
-    @Volatile
-    var failures: Int = 0
-        private set
+    val failures: Int get() = failureCount.get()
+    private val failureCount = AtomicInteger()
 
     fun setEnabled(on: Boolean) {
         enabled = on && available
@@ -40,7 +40,7 @@ object RustCore {
 
     @PublishedApi
     internal fun failed() {
-        failures++
+        failureCount.incrementAndGet()
         enabled = false
     }
 
@@ -55,6 +55,9 @@ object RustCore {
         } catch (_: LinkageError) {
             failed(); null
         } catch (_: RuntimeException) {
+            failed(); null
+        } catch (_: OutOfMemoryError) {
+            // Building the result did not fit; the Kotlin version works in smaller steps.
             failed(); null
         }
     }

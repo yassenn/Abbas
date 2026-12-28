@@ -242,6 +242,10 @@ class SummaryManagerTest {
         assertEquals(3, store.parents(id).size)
     }
 
+    @Test fun chunkerNeverCutsAnEmojiInHalf() {
+        assertEquals(listOf("ab", "\uD83D\uDE00c", "d"), SummaryChunker.chunkKotlin(listOf("ab\uD83D\uDE00cd"), 3))
+    }
+
     @Test fun chunkerPacksAndSplits() {
         assertEquals(listOf("a\n\nb"), SummaryChunker.chunk(listOf("a", "b"), 10))
         assertEquals(listOf("aaaa", "bbbb"), SummaryChunker.chunk(listOf("aaaa", "bbbb"), 6))

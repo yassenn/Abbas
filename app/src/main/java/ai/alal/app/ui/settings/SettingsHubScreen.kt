@@ -825,7 +825,7 @@ private fun StoragePage(vm: PersonalViewModel, onBack: () -> Unit, onClearChats:
             SettingsActionRow("Clear all chats", "Deletes every chat session. Downloaded models are kept.", "Clear", destructive = true, onClick = onClearChats)
         }
         SettingsSection("Collected data") {
-            SettingsActionRow("Erase collected data", "Deletes phone data, summaries and to-dos. Chats are kept.", "Erase", destructive = true, onClick = { erase = true })
+            SettingsActionRow("Erase collected data", "Deletes phone data, summaries and to-dos. Chats, mail accounts and settings are kept.", "Erase", destructive = true, onClick = { erase = true })
         }
         SettingsSection("Voice packs") {
             SettingsInfoRow(

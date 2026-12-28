@@ -8,11 +8,16 @@
 
 #include "chat_core.h"
 #include "common.h"
+#include "jni_text.h"
 #include "json.h"
 #include "llama.h"
 #include "logging.h"
 
 static void aichat_android_log_callback(ggml_log_level level, const char *text, void *) {
+#ifdef NDEBUG
+    // A release build says only what went wrong, not what is in the model file.
+    if (level != GGML_LOG_LEVEL_WARN && level != GGML_LOG_LEVEL_ERROR) return;
+#endif
     int android_log_level;
     switch (level) {
         case GGML_LOG_LEVEL_DEBUG: android_log_level = ANDROID_LOG_DEBUG; break;
@@ -24,36 +29,20 @@ static void aichat_android_log_callback(ggml_log_level level, const char *text, 
     __android_log_print(android_log_level, "llama", "%s", text);
 }
 
-static std::string json_escape(const std::string &s) {
-    std::string out;
-    out.reserve(s.size() + 8);
-    for (char c : s) {
-        if (c == '"' || c == '\\') out.push_back('\\');
-        out.push_back(c);
-    }
-    return out;
-}
-
 extern "C"
 JNIEXPORT void JNICALL
 Java_ai_alal_llama_LlamaJni_init(JNIEnv *env, jobject, jstring jNativeLibDir) {
     llama_log_set(aichat_android_log_callback, nullptr);
 
-    const char *path = env->GetStringUTFChars(jNativeLibDir, nullptr);
-    LOGi("Loading CPU backends from %s", path);
-    alal::backend_init(path);
-    env->ReleaseStringUTFChars(jNativeLibDir, path);
+    alal::backend_init(alal::from_jstring(env, jNativeLibDir).c_str());
     LOGi("Backends initialized");
 }
 
 extern "C"
 JNIEXPORT jint JNICALL
 Java_ai_alal_llama_LlamaJni_loadModel(JNIEnv *env, jobject, jstring jModelPath, jboolean jUseGpu) {
-    const char *model_path = env->GetStringUTFChars(jModelPath, nullptr);
-    LOGi("Loading model from: %s", model_path);
-    const int rc = alal::load_model(model_path, jUseGpu == JNI_TRUE);
-    env->ReleaseStringUTFChars(jModelPath, model_path);
-    return rc;
+    // The path is not logged: it can hold the name of a file the user picked.
+    return alal::load_model(alal::from_jstring(env, jModelPath).c_str(), jUseGpu == JNI_TRUE);
 }
 
 extern "C"
@@ -65,7 +54,7 @@ Java_ai_alal_llama_LlamaJni_gpuAvailable(JNIEnv *, jobject) {
 extern "C"
 JNIEXPORT jstring JNICALL
 Java_ai_alal_llama_LlamaJni_gpuInUse(JNIEnv *env, jobject) {
-    return env->NewStringUTF(alal::gpu_in_use().c_str());
+    return alal::to_jstring(env, alal::gpu_in_use());
 }
 
 extern "C"
@@ -99,9 +88,7 @@ Java_ai_alal_llama_LlamaJni_submitMessages(
     jboolean jEnableThinking) {
 
     // Parse messages JSON: {"messages":[{"role":..,"content":..},...]} OR a bare array.
-    const char *json_str = env->GetStringUTFChars(jMessagesJson, nullptr);
-    std::string json(json_str);
-    env->ReleaseStringUTFChars(jMessagesJson, json_str);
+    const std::string json = alal::from_jstring(env, jMessagesJson);
 
     // Parsed with the vendored JSON parser: message text routinely contains braces and
     // brackets (markdown links, citations, code), which a hand-rolled scanner mis-reads.
@@ -122,8 +109,9 @@ Java_ai_alal_llama_LlamaJni_submitMessages(
             const common_json & m = arr->at(i);
             msgs.emplace_back(m.value("role", ""), m.value("content", ""));
         }
-    } catch (const std::exception & e) {
-        LOGe("Failed to parse messages JSON: %s", e.what());
+    } catch (const std::exception &) {
+        // The parser's own message quotes the text it failed on, which is the user's.
+        LOGe("Failed to parse messages JSON");
         return 2;
     }
 
@@ -141,12 +129,7 @@ Java_ai_alal_llama_LlamaJni_nextToken(JNIEnv *env, jobject) {
     // piece on the Kotlin side produced mojibake. Kotlin reassembles the byte
     // stream and emits only complete characters. An empty (zero-length) array
     // means "token produced no output"; nullptr means generation is finished.
-    jbyteArray out = env->NewByteArray((jsize) piece.size());
-    if (out != nullptr && !piece.empty()) {
-        env->SetByteArrayRegion(out, 0, (jsize) piece.size(),
-                                reinterpret_cast<const jbyte *>(piece.data()));
-    }
-    return out;
+    return alal::to_jbytes(env, piece);
 }
 
 extern "C"
@@ -170,13 +153,13 @@ Java_ai_alal_llama_LlamaJni_getThinkingTags(JNIEnv *env, jobject) {
     const alal::ThinkingInfo info = alal::thinking_info();
     std::string json = "{\"thinking\":";
     json += info.supported ? "true" : "false";
-    json += ",\"start\":\"" + json_escape(info.start) + "\",\"ends\":[";
+    json += ",\"start\":\"" + alal::json_escape(info.start) + "\",\"ends\":[";
     for (size_t i = 0; i < info.ends.size(); i++) {
         if (i > 0) json += ",";
-        json += "\"" + json_escape(info.ends[i]) + "\"";
+        json += "\"" + alal::json_escape(info.ends[i]) + "\"";
     }
     json += "]}";
-    return env->NewStringUTF(json.c_str());
+    return alal::to_jstring(env, json);
 }
 
 extern "C"
@@ -210,5 +193,5 @@ Java_ai_alal_llama_LlamaJni_shutdown(JNIEnv *, jobject) {
 extern "C"
 JNIEXPORT jstring JNICALL
 Java_ai_alal_llama_LlamaJni_systemInfo(JNIEnv *env, jobject) {
-    return env->NewStringUTF(llama_print_system_info());
+    return alal::to_jstring(env, llama_print_system_info());
 }

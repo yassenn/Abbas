@@ -14,6 +14,7 @@ import androidx.work.WorkerParameters
 import ai.alal.app.data.AppDatabase
 import ai.alal.app.data.IngestedItemEntity
 import ai.alal.app.data.LocationPointEntity
+import ai.alal.app.data.PersonalDao
 import ai.alal.app.data.PersonalSource
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -67,8 +68,10 @@ object LocationTracker {
         val fix = currentLocation(context) ?: return
         val dao = AppDatabase.getInstance(context).personalDao()
         dao.insertPoint(LocationPointEntity(latitude = fix.latitude, longitude = fix.longitude, accuracy = fix.accuracy, time = fix.time))
-        dao.prunePoints(System.currentTimeMillis() - RETENTION_MS)
+        prune(dao)
     }
+
+    suspend fun prune(dao: PersonalDao) = dao.prunePoints(System.currentTimeMillis() - RETENTION_MS)
 
     @SuppressLint("MissingPermission") // checked in recordNow
     private suspend fun currentLocation(context: Context): Location? {
@@ -101,6 +104,8 @@ object PlaceAnalyzer {
 
     private const val CELL_DEGREES = 1.0 / 700 // ≈160 m north–south
     private const val MIN_VISIT_MS = 10L * 60 * 1000
+    /** With no position for this long (phone off, source off) nobody knows where the phone was. */
+    private const val MAX_GAP_MS = 6L * 60 * 60 * 1000
 
     private data class Cell(val x: Long, val y: Long)
 
@@ -133,16 +138,16 @@ object PlaceAnalyzer {
         }
     }
 
-    private data class Visit(val place: String, val start: Long, val end: Long)
+    internal data class Visit(val place: String, val start: Long, val end: Long)
 
-    private fun visits(points: List<LocationPointEntity>): List<Visit> {
+    internal fun visits(points: List<LocationPointEntity>): List<Visit> {
         if (points.isEmpty()) return emptyList()
         val names = names(points)
         val out = mutableListOf<Visit>()
         var cell = cellOf(points.first()); var start = points.first().time; var last = start
         for (p in points.drop(1)) {
             val c = cellOf(p)
-            if (c != cell) {
+            if (c != cell || p.time - last > MAX_GAP_MS) {
                 if (last - start >= MIN_VISIT_MS) out += Visit(names[cell] ?: "Somewhere", start, last)
                 cell = c; start = p.time
             }

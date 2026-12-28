@@ -56,7 +56,7 @@ object PersonalSummarizer {
             settings.afterSave.hold()
             return try {
                 val items = block()
-                val added = if (items.isEmpty()) 0 else dao.insertItems(items).count { it != -1L }
+                val added = if (items.isEmpty()) 0 else dao.insertCurrent(items)
                 settings.afterSave.commit()
                 added
             } catch (e: CancellationException) {
@@ -110,6 +110,8 @@ object PersonalSummarizer {
         onProgress("Collecting messages, calls and files…")
         collect(context)
         dao.pruneSummarized(System.currentTimeMillis() - RETENTION_MS)
+        // Also when the Location source is off: old positions must not stay for ever.
+        LocationTracker.prune(dao)
 
         val now0 = System.currentTimeMillis()
         val candidates = when (options.scope) {

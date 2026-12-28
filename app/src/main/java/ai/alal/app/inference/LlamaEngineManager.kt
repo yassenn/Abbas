@@ -434,7 +434,7 @@ class LlamaEngineManager(private val context: Context) {
                         "start='${thinkingTags.start}' ends=${thinkingTags.ends}"
                 )
             } catch (t: Throwable) {
-                android.util.Log.e("Llama", "Native load failed", t)
+                android.util.Log.e("Llama", "Native load failed: ${t.javaClass.simpleName}", t.takeIf { BuildConfig.DEBUG })
                 // Free whatever the failed load left behind (a mapped multi-GB model);
                 // dropping the reference alone would leak it until the process dies.
                 try { llamaEngine?.shutdown() } catch (_: Throwable) {}
@@ -454,7 +454,7 @@ class LlamaEngineManager(private val context: Context) {
         } catch (e: CorruptedModelException) {
             kotlin.Result.failure(e)
         } catch (e: Exception) {
-            android.util.Log.e("Llama", "Error initializing engine", e)
+            android.util.Log.e("Llama", "Error initializing engine: ${e.javaClass.simpleName}", e.takeIf { BuildConfig.DEBUG })
             kotlin.Result.failure(Exception("Engine Error (${e.javaClass.name}): ${e.localizedMessage ?: "Unknown initialization failure"}"))
         }
     }

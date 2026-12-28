@@ -50,6 +50,8 @@ object PluginParser {
     const val MANIFEST = "plugin.md"
     const val MAX_ZIP_BYTES = 2_000_000L
     const val MAX_ENTRIES = 80
+    /** Unpacked size of the files that are skipped: going past one still means unpacking it. */
+    const val MAX_SKIPPED_BYTES = 20_000_000L
     const val MAX_FILE_CHARS = SkillParser.MAX_FILE_CHARS
     const val MAX_TOTAL_CHARS = 400_000
     const val MAX_SKILLS = 12
@@ -114,6 +116,8 @@ object PluginParser {
         val ignored = ArrayList<String>()
         var entries = 0
         var total = 0
+        var skipped = 0L
+        val buf = ByteArray(8192)
         ZipInputStream(input).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -121,9 +125,17 @@ object PluginParser {
                 if (++entries > MAX_ENTRIES) throw PluginFormatException("The plugin has too many files (max $MAX_ENTRIES).")
                 val path = entry.name.replace('\\', '/').trimStart('/')
                 if (path.split('/').any { it == ".." }) throw PluginFormatException("The plugin has a file path that points outside the bundle.")
-                if (!path.endsWith(".md")) { ignored += path.take(120); continue }
+                if (!path.endsWith(".md")) {
+                    ignored += path.take(120)
+                    while (true) {
+                        val n = zip.read(buf)
+                        if (n < 0) break
+                        skipped += n
+                        if (skipped > MAX_SKIPPED_BYTES) throw PluginFormatException("The plugin is too big.")
+                    }
+                    continue
+                }
                 val bytes = java.io.ByteArrayOutputStream()
-                val buf = ByteArray(8192)
                 while (true) {
                     val n = zip.read(buf)
                     if (n < 0) break

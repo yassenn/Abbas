@@ -5,30 +5,15 @@
 #include <vector>
 
 #include "chat_core.h"
+#include "jni_text.h"
 #include "logging.h"
 #include "tts_core.h"
 #include "tts_phonemes.h"
 
-static std::string utf8(JNIEnv *env, jbyteArray bytes) {
-    if (bytes == nullptr) return "";
-    const jsize n = env->GetArrayLength(bytes);
-    std::string out((size_t) n, '\0');
-    if (n > 0) env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(&out[0]));
-    return out;
-}
-
-static jbyteArray bytes_of(JNIEnv *env, const std::string &s) {
-    jbyteArray out = env->NewByteArray((jsize) s.size());
-    if (out != nullptr && !s.empty()) env->SetByteArrayRegion(out, 0, (jsize) s.size(), reinterpret_cast<const jbyte *>(s.data()));
-    return out;
-}
-
 extern "C"
 JNIEXPORT void JNICALL
 Java_ai_alal_llama_TtsJni_init(JNIEnv *env, jobject, jstring jNativeLibDir) {
-    const char *path = env->GetStringUTFChars(jNativeLibDir, nullptr);
-    alal::backend_init(path);
-    env->ReleaseStringUTFChars(jNativeLibDir, path);
+    alal::backend_init(alal::from_jstring(env, jNativeLibDir).c_str());
 }
 
 // True when this build has the phoneme engine (espeak-ng) in it.
@@ -45,13 +30,9 @@ Java_ai_alal_llama_TtsJni_available(JNIEnv *, jobject) {
 extern "C"
 JNIEXPORT jint JNICALL
 Java_ai_alal_llama_TtsJni_load(JNIEnv *env, jobject, jstring jModel, jstring jEspeakData, jint jThreads) {
-    const char *model = env->GetStringUTFChars(jModel, nullptr);
-    const char *data = env->GetStringUTFChars(jEspeakData, nullptr);
-    int rc = alal_tts::phonemes_init(data);
+    int rc = alal_tts::phonemes_init(alal::from_jstring(env, jEspeakData).c_str());
     if (rc != 0) rc += 10;
-    else rc = alal_tts::load(model, (int) jThreads);
-    env->ReleaseStringUTFChars(jModel, model);
-    env->ReleaseStringUTFChars(jEspeakData, data);
+    else rc = alal_tts::load(alal::from_jstring(env, jModel).c_str(), (int) jThreads);
     LOGi("NeuTTS load: %d", rc);
     return rc;
 }
@@ -59,17 +40,14 @@ Java_ai_alal_llama_TtsJni_load(JNIEnv *env, jobject, jstring jModel, jstring jEs
 extern "C"
 JNIEXPORT jint JNICALL
 Java_ai_alal_llama_TtsJni_loadPhonemes(JNIEnv *env, jobject, jstring jEspeakData) {
-    const char *data = env->GetStringUTFChars(jEspeakData, nullptr);
-    const int rc = alal_tts::phonemes_init(data);
-    env->ReleaseStringUTFChars(jEspeakData, data);
-    return rc;
+    return alal_tts::phonemes_init(alal::from_jstring(env, jEspeakData).c_str());
 }
 
 // UTF-8 text in, UTF-8 phonemes out.
 extern "C"
 JNIEXPORT jbyteArray JNICALL
 Java_ai_alal_llama_TtsJni_phonemize(JNIEnv *env, jobject, jbyteArray jText) {
-    return bytes_of(env, alal_tts::phonemize(utf8(env, jText)));
+    return alal::to_jbytes(env, alal_tts::phonemize(alal::from_jbytes(env, jText)));
 }
 
 // The codec tokens for one sentence in the given voice, or null when it failed or was stopped.
@@ -85,7 +63,7 @@ Java_ai_alal_llama_TtsJni_speak(JNIEnv *env, jobject, jbyteArray jRefPhonemes, j
     }
     std::vector<int> codes;
     const int rc = alal_tts::generate(
-            alal_tts::build_prompt(utf8(env, jRefPhonemes), ref, utf8(env, jPhonemes)),
+            alal_tts::build_prompt(alal::from_jbytes(env, jRefPhonemes), ref, alal::from_jbytes(env, jPhonemes)),
             (int) jMaxCodes, (unsigned) jSeed, codes);
     if (rc != 0) {
         LOGi("NeuTTS ended with code %d", rc);

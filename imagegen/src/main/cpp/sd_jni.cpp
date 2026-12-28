@@ -6,6 +6,7 @@
 #include <mutex>
 #include <string>
 
+#include "jni_text.h"
 #include "stable-diffusion.h"
 
 namespace {
@@ -36,22 +37,13 @@ void on_progress(const sd_generation_progress_t* p, void* data) {
         if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
         attached = true;
     }
-    jstring stage = env->NewStringUTF(p->stage != nullptr ? p->stage : "");
+    jstring stage = alal::to_jstring(env, p->stage != nullptr ? p->stage : "");
     if (stage != nullptr) {
         env->CallVoidMethod(progress->listener, progress->method, stage, static_cast<jlong>(p->completed), static_cast<jlong>(p->total));
         env->DeleteLocalRef(stage);
     }
     if (env->ExceptionCheck()) env->ExceptionClear();
     if (attached) g_vm->DetachCurrentThread();
-}
-
-std::string to_string(JNIEnv* env, jstring s) {
-    if (s == nullptr) return std::string();
-    const char* chars = env->GetStringUTFChars(s, nullptr);
-    if (chars == nullptr) return std::string();
-    std::string out(chars);
-    env->ReleaseStringUTFChars(s, chars);
-    return out;
 }
 
 }  // namespace
@@ -65,7 +57,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
 }
 
 JNIEXPORT jlong JNICALL Java_ai_alal_imagegen_SdJni_nativeCreate(JNIEnv* env, jobject, jstring model_path, jint threads, jboolean keep_loaded) {
-    const std::string path = to_string(env, model_path);
+    const std::string path = alal::from_jstring(env, model_path);
     sd_ctx_opt_t* opt = sd_ctx_opt_create();
     sd_ctx_t* ctx = nullptr;
     // run_once: each part of the model is released after its last use, which keeps peak memory down.
@@ -86,8 +78,8 @@ JNIEXPORT jbyteArray JNICALL Java_ai_alal_imagegen_SdJni_nativeGenerate(
     jlong seed, jintArray out_size, jobject listener) {
     auto* ctx = reinterpret_cast<sd_ctx_t*>(handle);
     if (ctx == nullptr) return nullptr;
-    const std::string prompt_text = to_string(env, prompt);
-    const std::string negative_text = to_string(env, negative);
+    const std::string prompt_text = alal::from_jstring(env, prompt);
+    const std::string negative_text = alal::from_jstring(env, negative);
 
     Progress progress;
     if (listener != nullptr) {
@@ -158,7 +150,7 @@ JNIEXPORT void JNICALL Java_ai_alal_imagegen_SdJni_nativeFree(JNIEnv*, jobject, 
 
 JNIEXPORT jstring JNICALL Java_ai_alal_imagegen_SdJni_nativeLastError(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> lock(g_error_mutex);
-    return env->NewStringUTF(g_error.c_str());
+    return alal::to_jstring(env, g_error);
 }
 
 }  // extern "C"
