@@ -1,0 +1,245 @@
+{
+  "schema": 1,
+  "project": "alal",
+  "label": "2.0.15-baseline",
+  "started_at": "2026-12-28T13:08:11+00:00",
+  "scenarios_run": [
+    "package",
+    "cold_start",
+    "warm_start",
+    "memory_idle",
+    "launch_frames"
+  ],
+  "scenarios_failed": [],
+  "warnings": [],
+  "app": {
+    "id": "ai.alal.app",
+    "version_name": "2.0.15",
+    "version_code": 275
+  },
+  "device": {
+    "model": "SM-S931B",
+    "android": "17",
+    "soc": "SM8750"
+  },
+  "state_before": {
+    "battery_temp_c": 31.5,
+    "battery_level_pct": 38,
+    "thermal_status": 0,
+    "screen_awake": true
+  },
+  "state_after": {
+    "battery_temp_c": 36.8,
+    "battery_level_pct": 38,
+    "thermal_status": 1,
+    "screen_awake": true
+  },
+  "metrics": {
+    "apk_size_bytes": {
+      "n": 1,
+      "median": 62087001.0,
+      "min": 62087001.0,
+      "max": 62087001.0,
+      "p90": 62087001.0,
+      "runs": [
+        62087001.0
+      ],
+      "unit": "bytes",
+      "better": "lower"
+    },
+    "cold_start_ms": {
+      "n": 7,
+      "median": 357.0,
+      "min": 353.0,
+      "max": 382.0,
+      "p90": 369.0,
+      "runs": [
+        382.0,
+        353.0,
+        358.0,
+        353.0,
+        357.0,
+        369.0,
+        356.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "cold_start_wait_ms": {
+      "n": 7,
+      "median": 358.0,
+      "min": 354.0,
+      "max": 384.0,
+      "p90": 370.0,
+      "runs": [
+        384.0,
+        354.0,
+        359.0,
+        354.0,
+        358.0,
+        370.0,
+        358.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "warm_start_ms": {
+      "n": 7,
+      "median": 25.0,
+      "min": 21.0,
+      "max": 32.0,
+      "p90": 26.0,
+      "runs": [
+        23.0,
+        32.0,
+        25.0,
+        26.0,
+        23.0,
+        26.0,
+        21.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "mem_idle_total_pss_kb": {
+      "n": 3,
+      "median": 4253368.0,
+      "min": 4051127.0,
+      "max": 4264370.0,
+      "p90": 4264370.0,
+      "runs": [
+        4051127.0,
+        4253368.0,
+        4264370.0
+      ],
+      "unit": "kB",
+      "better": "lower"
+    },
+    "mem_idle_native_heap_kb": {
+      "n": 3,
+      "median": 1623580.0,
+      "min": 1532260.0,
+      "max": 1631912.0,
+      "p90": 1631912.0,
+      "runs": [
+        1631912.0,
+        1532260.0,
+        1623580.0
+      ],
+      "unit": "kB",
+      "better": "lower"
+    },
+    "mem_idle_java_heap_kb": {
+      "n": 3,
+      "median": 15552.0,
+      "min": 10772.0,
+      "max": 18536.0,
+      "p90": 18536.0,
+      "runs": [
+        18536.0,
+        10772.0,
+        15552.0
+      ],
+      "unit": "kB",
+      "better": "lower"
+    },
+    "mem_idle_graphics_kb": {
+      "n": 3,
+      "median": 64728.0,
+      "min": 64704.0,
+      "max": 65288.0,
+      "p90": 65288.0,
+      "runs": [
+        64728.0,
+        65288.0,
+        64704.0
+      ],
+      "unit": "kB",
+      "better": "lower"
+    },
+    "mem_idle_code_kb": {
+      "n": 3,
+      "median": 92908.0,
+      "min": 35196.0,
+      "max": 96644.0,
+      "p90": 96644.0,
+      "runs": [
+        92908.0,
+        35196.0,
+        96644.0
+      ],
+      "unit": "kB",
+      "better": "lower"
+    },
+    "launch_frames_janky_pct": {
+      "n": 3,
+      "median": 2.05,
+      "min": 1.93,
+      "max": 2.1,
+      "p90": 2.1,
+      "runs": [
+        2.1,
+        2.05,
+        1.93
+      ],
+      "unit": "%",
+      "better": "lower"
+    },
+    "launch_frame_p50_ms": {
+      "n": 3,
+      "median": 5.0,
+      "min": 5.0,
+      "max": 5.0,
+      "p90": 5.0,
+      "runs": [
+        5.0,
+        5.0,
+        5.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "launch_frame_p90_ms": {
+      "n": 3,
+      "median": 5.0,
+      "min": 5.0,
+      "max": 5.0,
+      "p90": 5.0,
+      "runs": [
+        5.0,
+        5.0,
+        5.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "launch_frame_p95_ms": {
+      "n": 3,
+      "median": 5.0,
+      "min": 5.0,
+      "max": 5.0,
+      "p90": 5.0,
+      "runs": [
+        5.0,
+        5.0,
+        5.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "launch_frame_p99_ms": {
+      "n": 3,
+      "median": 101.0,
+      "min": 101.0,
+      "max": 117.0,
+      "p90": 117.0,
+      "runs": [
+        101.0,
+        117.0,
+        101.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    }
+  }
+}
