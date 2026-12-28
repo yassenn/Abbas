@@ -6,6 +6,7 @@ import android.content.Context
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import ai.alal.app.BuildConfig
+import ai.alal.app.data.AppDatabase
 import ai.alal.app.data.IngestedItemEntity
 import ai.alal.app.data.PersonalSource
 import java.text.SimpleDateFormat
@@ -14,10 +15,53 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-/** Upcoming calendar events (next 7 days); each event instance is collected once. */
+/**
+ * What to store after reading the calendar again. An event that was changed gets a row of its own,
+ * and the row of one that was changed, moved or cancelled says so. No row is ever deleted. Pure.
+ */
+internal object CalendarChanges {
+    const val COMING = "Upcoming: "
+    const val GONE = "No longer in the calendar: "
+
+    /** [insert] are new rows, [reword] the new text of stored ones by id. */
+    data class Plan(val insert: List<IngestedItemEntity>, val reword: Map<Long, String>)
+
+    private fun event(body: String) = body.removePrefix(COMING).removePrefix(GONE)
+
+    /**
+     * [read] is what the calendar holds now, [stored] the calendar rows around that time. Only
+     * rows between [now] and [until] can be called gone: outside it the calendar was not read.
+     */
+    fun plan(read: List<IngestedItemEntity>, stored: List<IngestedItemEntity>, now: Long, until: Long): Plan {
+        val byKey = stored.associateBy { it.sourceKey }
+        val insert = mutableListOf<IngestedItemEntity>()
+        val reword = LinkedHashMap<Long, String>()
+        val current = HashSet<String>()
+        for (item in read) {
+            val first = byKey[item.sourceKey]
+            // The first version keeps the plain key, which older versions of the app also used.
+            val key = if (first == null || event(first.body) == event(item.body)) item.sourceKey
+            else "${item.sourceKey}:${Integer.toHexString(event(item.body).hashCode())}"
+            if (!current.add(key)) continue
+            val row = byKey[key]
+            if (row == null) insert += item.copy(sourceKey = key)
+            else if (row.body != item.body) reword[row.id] = item.body // it is back in the calendar
+        }
+        for (row in stored) {
+            if (row.timestamp > now && row.timestamp < until && row.sourceKey !in current && row.body.startsWith(COMING)) {
+                reword[row.id] = GONE + event(row.body)
+            }
+        }
+        return Plan(insert, reword)
+    }
+}
+
+/** Upcoming calendar events (next 7 days); each version of an event is stored once. */
 object CalendarCollector {
 
-    private const val WINDOW_MS = 7L * 24 * 60 * 60 * 1000
+    private const val DAY_MS = 24L * 60 * 60 * 1000
+    private const val WINDOW_MS = 7 * DAY_MS
+    private const val MAX_EVENTS = 100
 
     /**
      * The event's time as text, and the moment it starts on this phone. The calendar stores an
@@ -36,7 +80,7 @@ object CalendarCollector {
         return "${format("EEE d MMM", begin, utc)} (all day)" to local.timeInMillis
     }
 
-    fun collect(context: Context, settings: PersonalSettings): List<IngestedItemEntity> {
+    suspend fun collect(context: Context, settings: PersonalSettings): List<IngestedItemEntity> {
         if (!settings.calendarEnabled || !settings.hasPermission(Manifest.permission.READ_CALENDAR)) return emptyList()
         val now = System.currentTimeMillis()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
@@ -44,6 +88,7 @@ object CalendarCollector {
             ContentUris.appendId(it, now + WINDOW_MS)
         }.build()
         val out = mutableListOf<IngestedItemEntity>()
+        var complete = false
         try {
             context.contentResolver.query(
                 uri,
@@ -57,7 +102,7 @@ object CalendarCollector {
                 ),
                 null, null, "${CalendarContract.Instances.BEGIN} ASC"
             )?.use { c ->
-                while (c.moveToNext() && out.size < 100) {
+                while (c.moveToNext() && out.size < MAX_EVENTS) {
                     val id = c.getLong(0)
                     val title = c.getString(1)?.takeIf { it.isNotBlank() } ?: "(no title)"
                     val begin = c.getLong(2)
@@ -69,15 +114,30 @@ object CalendarCollector {
                         source = PersonalSource.CALENDAR.name,
                         sourceKey = "cal:$id:$begin",
                         title = title,
-                        body = "Upcoming: $title, $whenText" + (place?.let { " at $it" } ?: ""),
+                        body = CalendarChanges.COMING + "$title, $whenText" + (place?.let { " at $it" } ?: ""),
                         timestamp = at
                     )
                 }
+                complete = true
             }
         } catch (e: Exception) {
             if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Calendar read failed", e)
         }
-        return out
+        // A calendar that could not be read says nothing about which events are gone.
+        if (!complete) return emptyList()
+        val until = if (out.size < MAX_EVENTS) now + WINDOW_MS else out.maxOf { it.timestamp }
+        val db = AppDatabase.getInstance(context)
+        val stored = db.personalDao().queryItems(
+            "%", PersonalSource.CALENDAR.name, now - 2 * DAY_MS, now + WINDOW_MS + 2 * DAY_MS, 2_000
+        )
+        val plan = CalendarChanges.plan(out, stored, now, until)
+        for ((id, body) in plan.reword) db.personalDao().rewordItem(id, body)
+        // Their search text is made again from the new words.
+        if (plan.reword.isNotEmpty()) {
+            db.personalIndexDao().deleteFor(plan.reword.keys.toList())
+            ai.alal.app.personal.index.PersonalIndexWorker.enqueue(context.applicationContext)
+        }
+        return plan.insert
     }
 }
 

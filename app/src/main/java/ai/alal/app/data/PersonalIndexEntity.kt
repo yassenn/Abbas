@@ -41,6 +41,10 @@ interface PersonalIndexDao {
     @Query("DELETE FROM personal_index WHERE itemId NOT IN (SELECT id FROM ingested_items)")
     suspend fun deleteOrphans()
 
+    /** Drops the search text of [itemIds] only; the items stay and are indexed again. */
+    @Query("DELETE FROM personal_index WHERE itemId IN (:itemIds)")
+    suspend fun deleteFor(itemIds: List<Long>)
+
     @Query("DELETE FROM personal_index")
     suspend fun deleteAll()
 

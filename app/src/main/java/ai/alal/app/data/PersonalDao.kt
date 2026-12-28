@@ -13,6 +13,18 @@ data class SourceStat(val source: String, val count: Int, val oldest: Long, val 
 
 data class RangeStat(val count: Int, val oldest: Long?, val newest: Long?)
 
+/**
+ * What to store when [item] is read again and [stored] is the text under its key: nothing when it
+ * is all there, the longer text under the same key when it goes on where the stored one ends, and
+ * otherwise (messages were removed or changed since) a row of its own next to the stored one.
+ */
+internal fun extending(stored: String?, item: IngestedItemEntity): IngestedItemEntity? = when {
+    stored == null -> item
+    stored.startsWith(item.body) -> null
+    item.body.startsWith(stored) -> item
+    else -> item.copy(sourceKey = "${item.sourceKey}:${Integer.toHexString(item.body.hashCode())}")
+}
+
 @Dao
 interface PersonalDao {
 
@@ -45,15 +57,26 @@ interface PersonalDao {
     @Query("SELECT source, COUNT(*) AS count FROM ingested_items GROUP BY source")
     fun countsBySource(): Flow<List<SourceCount>>
 
-    /** Drops a stored item whose text has grown since, so the longer one can take its place. */
-    @Query("DELETE FROM ingested_items WHERE sourceKey = :sourceKey AND length(body) < :length")
-    suspend fun deleteShorter(sourceKey: String, length: Int)
+    @Query("SELECT * FROM ingested_items WHERE sourceKey = :sourceKey")
+    suspend fun itemByKey(sourceKey: String): IngestedItemEntity?
 
-    /** Stores [items]; one that is stored already is replaced when it has more text now. */
+    @Query("UPDATE ingested_items SET body = :body WHERE id = :id")
+    suspend fun rewordItem(id: Long, body: String)
+
+    /** Drops a stored item that is about to be stored again with all of its text and more. */
+    @Query("DELETE FROM ingested_items WHERE id = :id")
+    suspend fun deleteForLonger(id: Long)
+
+    /** Stores [items] without losing a word of what is stored: see [extending]. */
     @Transaction
     suspend fun insertOrExtend(items: List<IngestedItemEntity>) {
-        for (item in items) deleteShorter(item.sourceKey, item.body.codePointCount(0, item.body.length))
-        insertItems(items)
+        for (item in items) {
+            val stored = itemByKey(item.sourceKey)
+            val change = extending(stored?.body, item)
+            if (change == null) continue
+            if (stored != null && change.sourceKey == stored.sourceKey) deleteForLonger(stored.id)
+            insertItems(listOf(change))
+        }
     }
 
     @Query("DELETE FROM ingested_items")

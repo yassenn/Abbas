@@ -46,6 +46,18 @@ class ChatImporterTest {
     }
 
     @Test
+    fun importingAgainNeverDropsStoredText() {
+        val item = ai.alal.app.data.IngestedItemEntity(source = "IMPORT", sourceKey = "k", body = "a\nb", timestamp = 1)
+        assertEquals(item, ai.alal.app.data.extending(null, item))
+        assertEquals("same text", null, ai.alal.app.data.extending("a\nb", item))
+        assertEquals("more is stored", null, ai.alal.app.data.extending("a\nb\nc", item))
+        assertEquals("goes on", item, ai.alal.app.data.extending("a", item))
+        val other = ai.alal.app.data.extending("a\nx", item)!!
+        assertEquals("a\nb", other.body)
+        assertEquals("kept next to the stored one", true, other.sourceKey != "k")
+    }
+
+    @Test
     fun oneTimeCodesAreNotImported() {
         val code = ChatImporter.ChatLine("WhatsApp", "Bank", "Bank", 1_700_000_000_000, "Your verification code is 482913")
         assertEquals(0, ChatImporter.toItems(listOf(code)).size)
