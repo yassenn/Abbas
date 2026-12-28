@@ -40,7 +40,6 @@ object PersonalSummarizer {
 
     private val runLock = Mutex()
     private const val MAX_ITEMS_PER_RUN = 300
-    private const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
 
     val isRunning: Boolean get() = runLock.isLocked
 
@@ -56,7 +55,7 @@ object PersonalSummarizer {
             settings.afterSave.hold()
             return try {
                 val items = block()
-                val added = if (items.isEmpty()) 0 else dao.insertCurrent(items, System.currentTimeMillis())
+                val added = if (items.isEmpty()) 0 else dao.insertItems(items).count { it != -1L }
                 settings.afterSave.commit()
                 added
             } catch (e: CancellationException) {
@@ -109,9 +108,7 @@ object PersonalSummarizer {
 
         onProgress("Collecting messages, calls and files…")
         collect(context)
-        dao.pruneSummarized(System.currentTimeMillis() - RETENTION_MS)
-        // Also when the Location source is off: old positions must not stay for ever.
-        LocationTracker.prune(dao)
+        // Nothing that was collected is ever deleted here: only the user erases it, in Settings.
 
         val now0 = System.currentTimeMillis()
         val candidates = when (options.scope) {

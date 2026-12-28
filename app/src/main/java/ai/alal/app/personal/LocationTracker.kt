@@ -14,7 +14,6 @@ import androidx.work.WorkerParameters
 import ai.alal.app.data.AppDatabase
 import ai.alal.app.data.IngestedItemEntity
 import ai.alal.app.data.LocationPointEntity
-import ai.alal.app.data.PersonalDao
 import ai.alal.app.data.PersonalSource
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -44,7 +43,6 @@ object LocationTracker {
     private const val WORK_NAME = "alal_location_points"
     /** An older position says where the phone was, not where it is. */
     private const val STALE_MS = 60L * 60 * 1000
-    private const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
 
     fun schedule(context: Context, enabled: Boolean) {
         val wm = WorkManager.getInstance(context)
@@ -68,10 +66,7 @@ object LocationTracker {
         val fix = currentLocation(context) ?: return
         val dao = AppDatabase.getInstance(context).personalDao()
         dao.insertPoint(LocationPointEntity(latitude = fix.latitude, longitude = fix.longitude, accuracy = fix.accuracy, time = fix.time))
-        prune(dao)
     }
-
-    suspend fun prune(dao: PersonalDao) = dao.prunePoints(System.currentTimeMillis() - RETENTION_MS)
 
     @SuppressLint("MissingPermission") // checked in recordNow
     private suspend fun currentLocation(context: Context): Location? {
