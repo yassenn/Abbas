@@ -942,6 +942,13 @@ class ChatViewModel(
         // "/name words" from an enabled plugin becomes that command's prompt.
         val text = ai.alal.app.plugins.PluginStore.expandCommand(typed)
 
+        // A reply still generating (on the phone or in the cloud) is replaced by the new one:
+        // stop it now and save what it had written, so Stop always means the reply on screen.
+        val replacing = _generatingMessage.value != null
+        if (replacing) stopGeneration()
+        // Messages are listed by time: the reply just stopped belongs above this question.
+        val askedAt = System.currentTimeMillis() + if (replacing) 1 else 0
+
         val title = if (text.length > 30) text.takeWhole(27) + "..." else text
         val sessionId = ensureSession(title)
 
@@ -962,7 +969,8 @@ class ChatViewModel(
                 id = userMessageId,
                 sessionId = sessionId,
                 text = text,
-                isUser = true
+                isUser = true,
+                timestamp = askedAt
             ))
             // A chat that was opened by attaching a file has no name of its own yet.
             messageDao.nameSession(sessionId, title, NEW_CHAT_TITLE)
@@ -983,9 +991,6 @@ class ChatViewModel(
         val cloud = activeCloud()
 
         // --- SHOW "THINKING" PLACEHOLDER IMMEDIATELY (so user knows something is happening) ---
-        // A reply still generating (on the phone or in the cloud) is replaced by this one:
-        // stop it now and save what it had written, so Stop always means the reply on screen.
-        if (_generatingMessage.value != null) stopGeneration()
         val ticket = GenerationTicket()
         replyTicket = ticket
         generatingSessionId = sessionId
@@ -1169,12 +1174,14 @@ class ChatViewModel(
                 text = currentGenMsg.text + INTERRUPTED_MARK
             )
             generatingSessionId = null
+            val stoppedAt = System.currentTimeMillis()
             viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
                 messageDao.insertMessage(MessageEntity(
                     id = updated.id,
                     sessionId = sessionId,
                     text = updated.text,
                     isUser = updated.isUser,
+                    timestamp = stoppedAt,
                     thought = updated.thought,
                     thoughtTimeMs = updated.thoughtTimeMs,
                     generationTimeMs = updated.generationTimeMs,
