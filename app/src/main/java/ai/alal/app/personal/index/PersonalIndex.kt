@@ -90,12 +90,20 @@ object PersonalIndex {
                 rowCache.rows(source?.name, from, to)
             })
             ?: load(source?.name, from, to)
-        PersonalRanker.rank(
-            query,
-            rows,
-            k,
-            System.currentTimeMillis()
-        ).map { PersonalHit(it.candidate.itemId, it.candidate.source, it.candidate.timestamp, it.candidate.text, it.score, it.bm25) }
+        val now = System.currentTimeMillis()
+        var ranked = PersonalRanker.rank(query, rows, k, now)
+        // Only the newest rows were looked at. When they do not hold enough matches, the older ones
+        // that contain a word of the question are ranked with them.
+        val words = if (ranked.size < k && rows.size >= MAX_CANDIDATES) PersonalRanker.olderWords(query) else null
+        if (words != null) {
+            val held = rows.mapTo(HashSet()) { it.itemId }
+            val older = dao.matching(
+                source?.name, from, minOf(to, rows.last().timestamp), words[0], words[1], words[2], words[3], MAX_CANDIDATES
+            ).filter { it.itemId !in held }
+                .map { PersonalRanker.Candidate(it.itemId, it.source, it.timestamp, it.text) }
+            if (older.isNotEmpty()) ranked = PersonalRanker.rank(query, rows + older, k, now)
+        }
+        ranked.map { PersonalHit(it.candidate.itemId, it.candidate.source, it.candidate.timestamp, it.candidate.text, it.score, it.bm25) }
     }
 }
 

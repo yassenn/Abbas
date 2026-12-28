@@ -1,5 +1,6 @@
 package ai.alal.app.personal.index
 
+import ai.alal.app.core.takeWhole
 import ai.alal.app.core.NativeCore
 import ai.alal.app.core.RustCore
 import ai.alal.app.data.PersonalSource
@@ -52,12 +53,26 @@ object PersonalIndexText {
             app?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
         }.joinToString(" | ")
         val cleaned = body.replace(Regex("\\s+"), " ").trim()
-        val clipped = if (cleaned.length > MAX_BODY_CHARS) cleaned.take(MAX_BODY_CHARS).trimEnd() + "…" else cleaned
+        val clipped = if (cleaned.length > MAX_BODY_CHARS) cleaned.takeWhole(MAX_BODY_CHARS).trimEnd() + "…" else cleaned
         return if (clipped.isEmpty()) head else "$head\n$clipped"
     }
 }
 
 object PersonalRanker {
+    const val OLDER_WORDS = 4
+
+    /**
+     * Exactly [OLDER_WORDS] words to look for in rows too old to be held in memory, or null when
+     * [query] has none. The most specific (longest) ones; a short list is padded by repeating.
+     * "party" is looked up as "part": the index holds "parties" as written, not its stem.
+     */
+    fun olderWords(query: String): List<String>? {
+        val words = Bm25.terms(query).distinct().sortedByDescending { it.length }.take(OLDER_WORDS)
+            .map { if (it.length > 3 && it.endsWith("y")) it.dropLast(1) else it }
+        if (words.isEmpty()) return null
+        return List(OLDER_WORDS) { words[it.coerceAtMost(words.size - 1)] }
+    }
+
     data class Candidate(val itemId: Long, val source: String, val timestamp: Long, val text: String)
     /** [score] is normalised and recency-boosted (ordering); [bm25] is the raw keyword score (gating). */
     data class Ranked(val candidate: Candidate, val score: Double, val bm25: Double = 0.0)

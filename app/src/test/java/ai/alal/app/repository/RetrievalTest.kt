@@ -30,4 +30,13 @@ class RetrievalTest {
         assertTrue(Bm25.rank("capital of Alalistan", docs, 3).none { it.key == 2 })
         assertTrue(Bm25.rank("the of and", docs, 3).isEmpty())
     }
+
+    @Test
+    fun openingChunksAreGivenWhenNoWordMatches() {
+        // document id to position in the document
+        val chunks = listOf(1L to 0, 1L to 1, 1L to 2, 2L to 0, 2L to 1)
+        assertEquals(listOf(2L to 0, 1L to 0, 2L to 1), leadingChunks(chunks, 3, { it.first }, { it.second }))
+        assertEquals(chunks.size, leadingChunks(chunks, 10, { it.first }, { it.second }).size)
+        assertTrue(leadingChunks(chunks, 0, { it.first }, { it.second }).isEmpty())
+    }
 }

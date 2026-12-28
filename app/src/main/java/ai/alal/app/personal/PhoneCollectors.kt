@@ -1,5 +1,6 @@
 package ai.alal.app.personal
 
+import ai.alal.app.core.takeWhole
 import android.Manifest
 import android.content.Context
 import android.database.Cursor
@@ -52,7 +53,7 @@ object PhoneCollectors {
                     source = PersonalSource.SMS.name,
                     sourceKey = "sms:$id",
                     sender = names.lookup(address),
-                    body = body.take(MAX_BODY_CHARS),
+                    body = body.takeWhole(MAX_BODY_CHARS),
                     timestamp = date
                 )
                 // One-time codes are never stored, even encrypted.
@@ -106,18 +107,32 @@ object PhoneCollectors {
         return out
     }
 
+    private class ChangedFile(val uri: Uri, val name: String, val mime: String, val modified: Long)
+
+    /**
+     * The [max] oldest of [items]. The next run continues after the date of the last one, so files
+     * of one same date are not split over two runs: they all wait, unless nothing else is left.
+     */
+    internal fun <T> oldestFirst(items: List<T>, max: Int, time: (T) -> Long): List<T> {
+        // The date is read once per item: a file can change while the list is being sorted.
+        val sorted = items.map { it to time(it) }.sortedBy { it.second }
+        if (sorted.size <= max) return sorted.map { it.first }
+        val next = sorted[max].second
+        val whole = sorted.take(max).filter { it.second != next }
+        return whole.ifEmpty { sorted.takeWhile { it.second == next } }.map { it.first }
+    }
+
     /** New or changed PDF / DOCX / text documents in the watched folders (two levels deep). */
     fun collectFiles(context: Context, settings: PersonalSettings): List<IngestedItemEntity> {
         if (!settings.filesEnabled) return emptyList()
         val since = settings.lastFileTimestamp.takeIf { it > 0 }
             ?: (System.currentTimeMillis() - PersonalSettings.INITIAL_LOOKBACK_MS)
-        val out = mutableListOf<IngestedItemEntity>()
-        var newest = since
+        val changed = mutableListOf<ChangedFile>()
         for (tree in settings.watchedFolders) {
             val treeUri = Uri.parse(tree)
             val rootId = try { DocumentsContract.getTreeDocumentId(treeUri) } catch (_: Exception) { continue }
             val stack = ArrayDeque(listOf(rootId to 0))
-            while (stack.isNotEmpty() && out.size < MAX_FILES) {
+            while (stack.isNotEmpty()) {
                 val (docId, depth) = stack.removeFirst()
                 val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
                 safeQuery(
@@ -129,7 +144,7 @@ object PhoneCollectors {
                         DocumentsContract.Document.COLUMN_LAST_MODIFIED
                     ), null, null, null
                 )?.use { c ->
-                    while (c.moveToNext() && out.size < MAX_FILES) {
+                    while (c.moveToNext()) {
                         val id = c.getString(0)
                         val name = c.getString(1).orEmpty()
                         val mime = c.getString(2).orEmpty()
@@ -139,26 +154,32 @@ object PhoneCollectors {
                             continue
                         }
                         if (modified <= since || !isReadable(name, mime)) continue
-                        newest = maxOf(newest, modified)
-                        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
-                        val raw = try {
-                            DocumentTextExtractor.extract(context, uri, name, mime)
-                        } catch (e: Exception) {
-                            if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Skip unreadable file", e)
-                            continue
-                        }
-                        val text = raw.replace(Regex("\\s+"), " ").trim()
-                        if (text.isEmpty()) continue
-                        out += IngestedItemEntity(
-                            source = PersonalSource.FILE.name,
-                            sourceKey = "file:$uri:$modified",
-                            title = name,
-                            body = text.take(MAX_FILE_CHARS),
-                            timestamp = modified
-                        )
+                        changed += ChangedFile(DocumentsContract.buildDocumentUriUsingTree(treeUri, id), name, mime, modified)
                     }
                 }
             }
+        }
+        val out = mutableListOf<IngestedItemEntity>()
+        var newest = since
+        // Oldest first over all folders: the cursor is one date, so a file left for the next run
+        // must not be older than one that was read now.
+        for (file in oldestFirst(changed, MAX_FILES) { it.modified }) {
+            newest = maxOf(newest, file.modified)
+            val raw = try {
+                DocumentTextExtractor.extract(context, file.uri, file.name, file.mime)
+            } catch (e: Exception) {
+                if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Skip unreadable file", e)
+                continue
+            }
+            val text = raw.replace(Regex("\\s+"), " ").trim()
+            if (text.isEmpty()) continue
+            out += IngestedItemEntity(
+                source = PersonalSource.FILE.name,
+                sourceKey = "file:${file.uri}:${file.modified}",
+                title = file.name,
+                body = text.takeWhole(MAX_FILE_CHARS),
+                timestamp = file.modified
+            )
         }
         settings.lastFileTimestamp = newest
         return out
@@ -178,9 +199,8 @@ object PhoneCollectors {
             .onEnter { dir -> dir == root || !(dir.name.startsWith(".") || (dir.parentFile == root && dir.name == "Android")) }
             .filter { it.isFile && it.lastModified() > since && it.length() in 1..(50L * 1024 * 1024) }
             .filter { isReadable(it.name, "") }
-            .sortedBy { it.lastModified() }
-            .take(MAX_FILES)
             .toList()
+            .let { oldestFirst(it, MAX_FILES) { f -> f.lastModified() } }
         val out = mutableListOf<IngestedItemEntity>()
         var newest = since
         for (file in candidates) {
@@ -197,7 +217,7 @@ object PhoneCollectors {
                 source = PersonalSource.FILE.name,
                 sourceKey = "file:${file.absolutePath}:${file.lastModified()}",
                 title = file.relativeTo(root).path,
-                body = text.take(MAX_FILE_CHARS),
+                body = text.takeWhole(MAX_FILE_CHARS),
                 timestamp = file.lastModified()
             )
         }

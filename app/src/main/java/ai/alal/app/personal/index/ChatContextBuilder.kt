@@ -1,5 +1,6 @@
 package ai.alal.app.personal.index
 
+import ai.alal.app.core.takeWhole
 import ai.alal.app.core.NativeCore
 import ai.alal.app.core.RustCore
 import java.time.DayOfWeek
@@ -44,7 +45,7 @@ object ChatContextBuilder {
 
     /** Turns phrases such as "yesterday", "last week", "last 3 days" or "in March" into a range, or null. */
     fun parseTimeRange(text: String, now: Long, zone: ZoneId = ZoneId.systemDefault()): TimeRange? {
-        val lower = text.lowercase(Locale.US)
+        val lower = CueTranslator.toEnglish(text).lowercase(Locale.US)
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         fun start(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
 
@@ -60,10 +61,12 @@ object ChatContextBuilder {
             return TimeRange(start(monday.minusWeeks(1)), start(monday))
         }
         if (Regex("\\bthis week\\b").containsMatchIn(lower)) {
-            return TimeRange(start(today.with(DayOfWeek.MONDAY)), now + 1)
+            // To the end of the week: calendar events that are still to come belong to it too.
+            val monday = today.with(DayOfWeek.MONDAY)
+            return TimeRange(start(monday), start(monday.plusWeeks(1)))
         }
         if (Regex("\\b(today|tonight|this morning|this afternoon|this evening)\\b").containsMatchIn(lower)) {
-            return TimeRange(start(today), now + 1)
+            return TimeRange(start(today), start(today.plusDays(1)))
         }
         monthRegex.find(lower)?.let { m ->
             val name = m.groupValues[1].ifEmpty { m.groupValues[2] }
@@ -90,8 +93,9 @@ object ChatContextBuilder {
 
     /** Name of the [ai.alal.app.data.PersonalSource] the message points at (e.g. "SMS"), or null. */
     fun parseSourceHint(text: String): String? {
-        RustCore.call { NativeCore.sourceHint(text) }?.let { return it.ifEmpty { null } }
-        return parseSourceHintKotlin(text)
+        val english = CueTranslator.toEnglish(text)
+        RustCore.call { NativeCore.sourceHint(english) }?.let { return it.ifEmpty { null } }
+        return parseSourceHintKotlin(english)
     }
 
     /** Reference implementation and fallback for the Rust core. */
@@ -117,7 +121,7 @@ object ChatContextBuilder {
 
     /** One line, no newlines, no delimiter lookalikes, capped length. */
     fun sanitize(line: String, max: Int = MAX_LINE): String =
-        line.replace('\n', ' ').replace('\r', ' ').replace("<<<", "<").replace(">>>", ">").trim().take(max)
+        line.replace('\n', ' ').replace('\r', ' ').replace("<<<", "<").replace(">>>", ">").trim().takeWhole(max)
 
     /**
      * Packs [candidates] under [budget] chars (inventory counted). Highest score first; lowest-scored
@@ -159,7 +163,7 @@ object ChatContextBuilder {
         budget: Int = DEFAULT_BUDGET,
         onKept: ((List<Long>) -> Unit)? = null
     ): String {
-        val inv = if (inventory.length > budget / 3) inventory.take(budget / 3).substringBeforeLast('\n') else inventory
+        val inv = if (inventory.length > budget / 3) inventory.takeWhole(budget / 3).substringBeforeLast('\n') else inventory
         var used = inv.length
         val best = LinkedHashMap<Long, Candidate>()
         for (c in candidates) {

@@ -97,6 +97,8 @@ class KnowledgeRepository private constructor(
             val byId = chunks.associateBy { it.id }
             Bm25.rank(query, chunks.map { Bm25.Doc(it.id, it.text, it.title) }, topK)
                 .mapNotNull { byId[it.key] }
+                // "Summarize this" shares no word with the document: give its opening instead of nothing.
+                .ifEmpty { leadingChunks(chunks, topK, { it.docId }, { it.ordinal }) }
                 // Present in reading order within each document.
                 .sortedWith(compareBy({ it.docId }, { it.ordinal }))
                 .map { "[${it.title}] ${it.text}" }

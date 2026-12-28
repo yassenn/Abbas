@@ -9,13 +9,32 @@ import ai.alal.app.BuildConfig
 import ai.alal.app.data.IngestedItemEntity
 import ai.alal.app.data.PersonalSource
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /** Upcoming calendar events (next 7 days); each event instance is collected once. */
 object CalendarCollector {
 
     private const val WINDOW_MS = 7L * 24 * 60 * 60 * 1000
+
+    /**
+     * The event's time as text, and the moment it starts on this phone. The calendar stores an
+     * all-day event as midnight UTC, which in local time can be the day before.
+     */
+    internal fun whenOf(begin: Long, end: Long, allDay: Boolean, zone: TimeZone = TimeZone.getDefault()): Pair<String, Long> {
+        fun format(pattern: String, at: Long, z: TimeZone) =
+            SimpleDateFormat(pattern, Locale.US).apply { timeZone = z }.format(Date(at))
+        if (!allDay) return "${format("EEE d MMM HH:mm", begin, zone)}–${format("HH:mm", end, zone)}" to begin
+        val utc = TimeZone.getTimeZone("UTC")
+        val day = Calendar.getInstance(utc).apply { timeInMillis = begin }
+        val local = Calendar.getInstance(zone).apply {
+            clear()
+            set(day.get(Calendar.YEAR), day.get(Calendar.MONTH), day.get(Calendar.DAY_OF_MONTH))
+        }
+        return "${format("EEE d MMM", begin, utc)} (all day)" to local.timeInMillis
+    }
 
     fun collect(context: Context, settings: PersonalSettings): List<IngestedItemEntity> {
         if (!settings.calendarEnabled || !settings.hasPermission(Manifest.permission.READ_CALENDAR)) return emptyList()
@@ -24,7 +43,6 @@ object CalendarCollector {
             ContentUris.appendId(it, now)
             ContentUris.appendId(it, now + WINDOW_MS)
         }.build()
-        val fmt = SimpleDateFormat("EEE d MMM HH:mm", Locale.US)
         val out = mutableListOf<IngestedItemEntity>()
         try {
             context.contentResolver.query(
@@ -46,14 +64,13 @@ object CalendarCollector {
                     val end = c.getLong(3)
                     val place = c.getString(4)?.takeIf { it.isNotBlank() }
                     val allDay = c.getInt(5) == 1
-                    val whenText = if (allDay) fmt.format(Date(begin)).substringBeforeLast(' ') + " (all day)"
-                    else "${fmt.format(Date(begin))}–${SimpleDateFormat("HH:mm", Locale.US).format(Date(end))}"
+                    val (whenText, at) = whenOf(begin, end, allDay)
                     out += IngestedItemEntity(
                         source = PersonalSource.CALENDAR.name,
                         sourceKey = "cal:$id:$begin",
                         title = title,
                         body = "Upcoming: $title, $whenText" + (place?.let { " at $it" } ?: ""),
-                        timestamp = begin
+                        timestamp = at
                     )
                 }
             }
@@ -75,25 +92,38 @@ object ContactsDirectory {
     fun find(context: Context, query: String, limit: Int = 5): List<ContactMatch> {
         val q = query.trim()
         if (q.length < 2 || !canRead(context)) return emptyList()
-        val ids = LinkedHashMap<Long, String>()
+        val found = ArrayList<Pair<Long, String>>()
         try {
             context.contentResolver.query(
                 ContactsContract.Contacts.CONTENT_URI,
                 arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY),
                 "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} LIKE ?",
                 arrayOf("%$q%"),
-                "${ContactsContract.Contacts.TIMES_CONTACTED} DESC"
+                // Android no longer counts how often someone is contacted: that order was random.
+                "${ContactsContract.Contacts.STARRED} DESC, ${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} ASC"
             )?.use { c ->
-                while (c.moveToNext() && ids.size < limit) ids[c.getLong(0)] = c.getString(1).orEmpty()
+                while (c.moveToNext()) found += c.getLong(0) to c.getString(1).orEmpty()
             }
         } catch (e: Exception) {
             if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Contacts read failed", e)
             return emptyList()
         }
-        // Exact name matches first ("Mom" before "Mom's dentist").
-        return ids.map { (id, name) -> ContactMatch(name, phones(context, id), emails(context, id)) }
-            .sortedBy { if (it.name.equals(q, ignoreCase = true)) 0 else 1 }
+        return bestFirst(found, q, limit)
+            .map { (id, name) -> ContactMatch(name, phones(context, id), emails(context, id)) }
     }
+
+    /**
+     * The [limit] best of [found]: exact names first ("Mom" before "Mom's dentist"), then names
+     * with [q] as a whole word, then the rest ("Tom" in "Tomlinson"). Equal ones keep their order.
+     */
+    internal fun bestFirst(found: List<Pair<Long, String>>, q: String, limit: Int): List<Pair<Long, String>> =
+        found.distinctBy { it.first }.sortedBy { (_, name) ->
+            when {
+                name.equals(q, ignoreCase = true) -> 0
+                " ${name.lowercase()} ".contains(" ${q.lowercase()} ") -> 1
+                else -> 2
+            }
+        }.take(limit)
 
     private fun phones(context: Context, id: Long): List<String> = values(
         context, ContactsContract.CommonDataKinds.Phone.CONTENT_URI,

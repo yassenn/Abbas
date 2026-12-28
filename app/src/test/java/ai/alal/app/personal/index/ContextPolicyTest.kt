@@ -136,4 +136,23 @@ class ContextPolicyTest {
         assertFalse(ContextPolicy.namesContact("Art", "Martha"))
         assertFalse(ContextPolicy.namesContact("A", "A B"))
     }
+
+    @Test fun questionsInFrenchAndArabicGetPhoneData() {
+        for (t in listOf(
+            "Qui m'a appelé hier ?", "Montre-moi mes messages", "Quels sont mes rendez-vous de cette semaine",
+            "شكون عيط ليا البارح", "أرني رسائلي", "ماذا قال أحمد أمس", "chkoun 3ayt liya lbareh"
+        )) assertTrue(t, smart(t).inject)
+    }
+
+    @Test fun ordinaryFrenchAndArabicQuestionsDoNot() {
+        for (t in listOf("Bonjour", "Merci !", "Explique-moi la photosynthèse", "السلام عليكم", "شكرا", "ما هي عاصمة فرنسا")) {
+            assertFalse(t, smart(t).inject)
+        }
+    }
+
+    @Test fun englishIsNotTouchedByTheTranslation() {
+        for (t in listOf("what did mom text yesterday", "write a python loop", "May I ask?", "last 3 days, in March", "who called me")) {
+            assertEquals(t, CueTranslator.toEnglish(t))
+        }
+    }
 }

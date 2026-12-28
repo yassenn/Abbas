@@ -94,4 +94,20 @@ class PersonalIndexLogicTest {
         cache.clear()
         assertEquals(null, cache.rows(null, 0L, Long.MAX_VALUE))
     }
+
+    @Test fun olderRowsAreSearchedByTheMostSpecificWords() {
+        assertEquals(null, PersonalRanker.olderWords("what is the"))
+        assertEquals(listOf("dentist", "dentist", "dentist", "dentist"), PersonalRanker.olderWords("the dentist?"))
+        // "parties" is stored as written; its stem "party" would not be found in it.
+        assertTrue(PersonalRanker.olderWords("parties").orEmpty().all { "birthday parties".contains(it) })
+        val many = PersonalRanker.olderWords("invoice from the plumber about kitchen sink repair")!!
+        assertEquals(PersonalRanker.OLDER_WORDS, many.size)
+        assertTrue("plumber" in many && "sink" !in many)
+    }
+
+    @Test fun indexedBodyIsNotCutInsideAnEmoji() {
+        val body = "a".repeat(PersonalIndexText.MAX_BODY_CHARS - 1) + "\uD83D\uDE00 end"
+        val text = PersonalIndexText.buildKotlin("SMS", 0L, null, null, null, body)
+        assertTrue(text.endsWith("a…"))
+    }
 }

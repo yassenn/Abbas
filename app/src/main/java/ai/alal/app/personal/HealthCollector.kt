@@ -1,5 +1,6 @@
 package ai.alal.app.personal
 
+import kotlinx.coroutines.CancellationException
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
@@ -18,6 +19,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+/**
+ * The day to continue after. A day that could not be read is tried again on the next run;
+ * later days that were read already are skipped then, because their key is known.
+ */
+internal fun lastCompleteDay(yesterday: LocalDate, firstFailed: LocalDate?): LocalDate =
+    firstFailed?.minusDays(1) ?: yesterday
 
 /**
  * Daily health summaries from Health Connect (steps, sleep, heart rate, workouts),
@@ -56,16 +64,20 @@ object HealthCollector {
         if (first.isAfter(yesterday)) return emptyList()
 
         val out = mutableListOf<IngestedItemEntity>()
+        var failed: LocalDate? = null
         var day = maxOf(first, yesterday.minusDays(6))
         while (!day.isAfter(yesterday)) {
             try {
                 summarizeDay(client, granted, day, zone)?.let { out += it }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (failed == null) failed = day
                 if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Health read failed for $day", e)
             }
             day = day.plusDays(1)
         }
-        settings.lastHealthDay = yesterday.toEpochDay()
+        settings.lastHealthDay = lastCompleteDay(yesterday, failed).toEpochDay()
         return out
     }
 

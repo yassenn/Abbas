@@ -82,10 +82,34 @@ internal fun String.isNameLike() = any { it.isLetter() } && !contains('@')
 
 private fun formatWhen(at: Long): String = SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()).format(Date(at))
 
-private fun formatDuration(seconds: Int): String = when {
-    seconds % 3600 == 0 -> "${seconds / 3600} h"
-    seconds >= 60 -> "${seconds / 60} min"
-    else -> "${seconds} s"
+/** The exact length, because it is what the user confirms: "1 min 30 s", "1 h 30 min". */
+internal fun formatDuration(seconds: Int): String {
+    val parts = listOf(seconds / 3600 to "h", seconds % 3600 / 60 to "min", seconds % 60 to "s")
+        .filter { it.first > 0 }
+    return if (parts.isEmpty()) "0 s" else parts.joinToString(" ") { "${it.first} ${it.second}" }
+}
+
+/**
+ * The digits WhatsApp needs: country code first, no "+" or leading zeros. A number already written
+ * internationally is used as it is; for a local one [toE164] adds the country of the SIM or the
+ * network. Null when that cannot be done, because a wrong country code opens a stranger's chat.
+ */
+internal fun internationalDigits(number: String, toE164: (String) -> String?): String? {
+    val n = number.filter { it.isDigit() || it == '+' }
+    val full = when {
+        n.startsWith("+") -> n
+        n.startsWith("00") -> n.drop(2)
+        else -> toE164(n)
+    }
+    return full?.filter { it.isDigit() }?.takeIf { it.length in 7..15 }
+}
+
+/** What to tell the user about an SMS of [parts] parts; throws when any part was refused. */
+internal fun smsOutcome(name: String, parts: Int, sent: Int, failed: Int): String = when {
+    failed > 0 && parts > 1 -> throw IllegalStateException("The whole SMS to $name was not sent, part of it failed. Check the signal and your SMS balance.")
+    failed > 0 -> throw IllegalStateException("The SMS to $name was not sent. Check the signal and your SMS balance.")
+    sent < parts -> "SMS to $name is still waiting to be sent. Check it in your messages app."
+    else -> "SMS sent to $name"
 }
 
 /** Parses `<action>{json}</action>` tags out of a model reply. */
@@ -143,10 +167,19 @@ object PhoneActionParser {
         }
     }
 
-    private fun parseClock(value: String): Pair<Int, Int>? {
-        val m = Regex("(\\d{1,2}):(\\d{2})").find(value) ?: return null
-        val h = m.groupValues[1].toInt(); val min = m.groupValues[2].toInt()
-        return if (h in 0..23 && min in 0..59) h to min else null
+    private val clock = Regex("(\\d{1,2})(?::(\\d{2}))?(?::\\d{2})?\\s*(?:([ap])\\.?\\s?m\\b)?", RegexOption.IGNORE_CASE)
+
+    /** "07:30", "7:30 PM" or "7 pm" as 24-hour time. A bare number is not a time. */
+    internal fun parseClock(value: String): Pair<Int, Int>? {
+        val m = clock.findAll(value).firstOrNull { it.groupValues[2].isNotEmpty() || it.groupValues[3].isNotEmpty() } ?: return null
+        val h = m.groupValues[1].toInt()
+        val min = m.groupValues[2].ifEmpty { "0" }.toInt()
+        val hour = when (m.groupValues[3].lowercase()) {
+            "p" -> if (h in 1..11) h + 12 else h
+            "a" -> if (h == 12) 0 else h
+            else -> h
+        }
+        return if (hour in 0..23 && min in 0..59) hour to min else null
     }
 
     /**
@@ -247,9 +280,7 @@ object PhoneActionExecutor {
             } else {
                 @Suppress("DEPRECATION") android.telephony.SmsManager.getDefault()
             }
-            val parts = sms.divideMessage(action.body)
-            sms.sendMultipartTextMessage(number, null, parts, null, null)
-            "SMS sent to $name"
+            sendSms(context, sms, number, name, action.body)
         }
         is PhoneAction.Email -> {
             val address = if (action.to.contains('@')) action.to
@@ -265,8 +296,8 @@ object PhoneActionExecutor {
             "Email draft opened — tap send"
         }
         is PhoneAction.AppMessage -> {
-            openAppMessage(context, action)
-            "Draft opened in ${action.app} — tap send"
+            if (openAppMessage(context, action)) "Draft opened in ${action.app} — tap send"
+            else "Draft opened in ${action.app} — pick the chat, then tap send"
         }
     }
 
@@ -294,6 +325,50 @@ object PhoneActionExecutor {
         return "${match.name} (${match.phones.first()})" to match.phones.first()
     }
 
+    /** Sends [body] and waits for the phone's own report, so "sent" is only said when it was. */
+    private suspend fun sendSms(
+        context: Context, sms: android.telephony.SmsManager, number: String, name: String, body: String
+    ): String {
+        val app = context.applicationContext
+        val parts = sms.divideMessage(body)
+        val action = "ai.alal.app.SMS_SENT." + java.util.UUID.randomUUID()
+        val results = kotlinx.coroutines.channels.Channel<Boolean>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                results.trySend(resultCode == android.app.Activity.RESULT_OK)
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            app, receiver, android.content.IntentFilter(action), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        try {
+            val reports = ArrayList(parts.indices.map { i ->
+                android.app.PendingIntent.getBroadcast(
+                    app, i, Intent(action).setPackage(app.packageName),
+                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_ONE_SHOT
+                )
+            })
+            sms.sendMultipartTextMessage(number, null, parts, reports, null)
+            var sent = 0
+            var failed = 0
+            kotlinx.coroutines.withTimeoutOrNull(SMS_REPORT_MS) {
+                while (sent + failed < parts.size) if (results.receive()) sent++ else failed++
+            }
+            return smsOutcome(name, parts.size, sent, failed)
+        } finally {
+            app.unregisterReceiver(receiver)
+        }
+    }
+
+    private const val SMS_REPORT_MS = 30_000L
+
+    /** Country of the SIM, else of the network it is on; never guessed from the phone's language. */
+    private fun e164(context: Context, number: String): String? {
+        val phone = context.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager ?: return null
+        val country = phone.simCountryIso.orEmpty().ifBlank { phone.networkCountryIso.orEmpty() }.ifBlank { return null }
+        return android.telephony.PhoneNumberUtils.formatNumberToE164(number, country.uppercase(Locale.US))
+    }
+
     /** Contact name or raw number → (display name, dialable number). */
     private fun resolvePhone(context: Context, to: String): Pair<String, String> {
         if (!to.isNameLike()) return Pair(to, to.filter { it.isDigit() || it == '+' })
@@ -302,9 +377,11 @@ object PhoneActionExecutor {
         return match.name to match.phones.first()
     }
 
-    private fun openAppMessage(context: Context, action: PhoneAction.AppMessage) {
-        val number = action.to.takeIf { it.isNotBlank() }?.let { runCatching { resolvePhone(context, it).second }.getOrNull() }
-            ?.filter { it.isDigit() }
+    /** Returns whether the right chat was opened; false when the user still has to pick it. */
+    private fun openAppMessage(context: Context, action: PhoneAction.AppMessage): Boolean {
+        val number = if (action.app != "whatsapp") null
+        else action.to.takeIf { it.isNotBlank() }?.let { runCatching { resolvePhone(context, it).second }.getOrNull() }
+            ?.let { internationalDigits(it) { n -> e164(context, n) } }
         val intent = when (action.app) {
             "whatsapp" -> if (number != null) {
                 Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$number?text=${android.net.Uri.encode(action.body)}"))
@@ -321,6 +398,7 @@ object PhoneActionExecutor {
         } catch (_: android.content.ActivityNotFoundException) {
             throw IllegalStateException("${action.app.replaceFirstChar { it.uppercase() }} isn't installed")
         }
+        return number != null
     }
 
     private fun shareTo(pkg: String, text: String) =

@@ -1,5 +1,7 @@
 package ai.alal.app.projects
 
+import ai.alal.app.core.takeWhole
+
 /**
  * The words a project adds to a chat: its name, the user's instructions for it, its notes and
  * excerpts of its files. Pure Kotlin, unit tested. Nothing here is logged or leaves the device.
@@ -30,10 +32,10 @@ object ProjectText {
         return one.take(MAX_NAME).trim().ifEmpty { null }
     }
 
-    fun cleanInstructions(raw: String): String = raw.replace("\r\n", "\n").trim().take(MAX_INSTRUCTIONS)
+    fun cleanInstructions(raw: String): String = raw.replace("\r\n", "\n").trim().takeWhole(MAX_INSTRUCTIONS)
 
     fun cleanNote(raw: String): String? =
-        raw.replace('\n', ' ').replace('\r', ' ').trim().take(MAX_NOTE).ifEmpty { null }
+        raw.replace('\n', ' ').replace('\r', ' ').trim().takeWhole(MAX_NOTE).ifEmpty { null }
 
     /** Text of an attached file as stored: no NULs, capped. Null when it does not look like text. */
     fun cleanFile(raw: String): String? {
@@ -41,7 +43,7 @@ object ProjectText {
         val sample = raw.take(2_000)
         val odd = sample.count { it.code < 0x20 && it != '\n' && it != '\r' && it != '\t' || it == '\uFFFD' }
         if (odd * 20 > sample.length) return null
-        return raw.replace("\u0000", "").replace("\r\n", "\n").trim().take(MAX_FILE_CHARS)
+        return raw.replace("\u0000", "").replace("\r\n", "\n").trim().takeWhole(MAX_FILE_CHARS)
     }
 
     /**
@@ -90,7 +92,7 @@ object ProjectText {
             val each = (left - header.length) / fileList.size
             val parts = ArrayList<String>()
             for (f in fileList) {
-                val open = "$FILE_OPEN ${defuse(f.name).take(80)}>>>"
+                val open = "$FILE_OPEN ${defuse(f.name).takeWhole(80)}>>>"
                 val room = each - open.length - FILE_CLOSE.length - 3
                 if (room < 80) continue
                 parts += open + "\n" + cutAtLine(defuse(f.text), room) + "\n" + FILE_CLOSE
@@ -105,7 +107,7 @@ object ProjectText {
 
     private fun cutAtLine(text: String, max: Int): String {
         if (text.length <= max) return text
-        val cut = text.take(max)
+        val cut = text.takeWhole(max)
         val nl = cut.lastIndexOf('\n')
         return (if (nl > max / 2) cut.substring(0, nl) else cut).trimEnd() + "\n[…]"
     }

@@ -101,8 +101,9 @@ object ContextPolicy {
         topBm25: Double? = null,
         now: Long = System.currentTimeMillis()
     ): Decision {
+        val english = CueTranslator.toEnglish(message)
         RustCore.call {
-            NativeCore.contextDecide(message, mode.ordinal, knownContactName, topBm25 ?: Double.NaN)
+            NativeCore.contextDecide(english, mode.ordinal, knownContactName, topBm25 ?: Double.NaN)
         }?.let { raw ->
             // "<inject>;<hardSkip>;<score>;<reason>"
             val parts = raw.split(';', limit = 4)
@@ -111,7 +112,7 @@ object ContextPolicy {
                 return Decision(parts[0] == "1", score, parts[3], hardSkip = parts[1] == "1")
             }
         }
-        return decideKotlin(message, mode, knownContactName, topBm25, now)
+        return decideKotlin(english, mode, knownContactName, topBm25, now)
     }
 
     /** Reference implementation and fallback for the Rust core. */

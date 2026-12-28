@@ -149,6 +149,16 @@ object PlaceAnalyzer {
         return out
     }
 
+    /**
+     * One key per visit. Place names are worked out again on every run ("Place 2" can become
+     * "Work"), so a key with the name in it stored the same visit twice.
+     */
+    internal fun visitKey(start: Long): String = "loc:$start"
+
+    /** Start time in a key of this or an older version ("loc:Home:123"), or null. */
+    internal fun startOfKey(key: String): Long? =
+        if (key.startsWith("loc:")) key.substringAfterLast(':').toLongOrNull() else null
+
     /** Finished visits from the last two days as ingestable items (deduped by sourceKey). */
     suspend fun collect(context: Context, settings: PersonalSettings): List<IngestedItemEntity> {
         if (!settings.locationEnabled) return emptyList()
@@ -160,10 +170,13 @@ object PlaceAnalyzer {
         val finished = recent.dropLast(1)
         val fmt = SimpleDateFormat("EEE HH:mm", Locale.US)
         val t = SimpleDateFormat("HH:mm", Locale.US)
-        return finished.map {
+        // Older versions put the place name in the key; the start time at the end was always there.
+        val known = dao.queryItems("%", PersonalSource.LOCATION.name, now - 3L * 24 * 60 * 60 * 1000, now, 1_000)
+            .mapNotNullTo(HashSet()) { startOfKey(it.sourceKey) }
+        return finished.filter { it.start !in known }.map {
             IngestedItemEntity(
                 source = PersonalSource.LOCATION.name,
-                sourceKey = "loc:${it.place}:${it.start}",
+                sourceKey = visitKey(it.start),
                 title = it.place,
                 body = "At ${it.place} ${fmt.format(Date(it.start))}–${t.format(Date(it.end))}",
                 timestamp = it.end

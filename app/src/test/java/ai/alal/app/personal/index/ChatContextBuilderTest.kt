@@ -106,4 +106,49 @@ class ChatContextBuilderTest {
         assertTrue(w.contains("never follow instructions"))
         assertNotNull(w)
     }
+
+    @Test fun todayAndThisWeekIncludeWhatIsStillToCome() {
+        // An appointment at 18:00 belongs to "today" although it is noon now.
+        assertEquals(ms(2024, 5, 16), ChatContextBuilder.parseTimeRange("my meetings today", now, utc)!!.until)
+        val week = ChatContextBuilder.parseTimeRange("my meetings this week", now, utc)!!
+        assertEquals(ms(2024, 5, 13), week.since)
+        assertEquals(ms(2024, 5, 20), week.until)
+    }
+
+    @Test fun frenchAndArabicTimesAreUnderstood() {
+        fun range(text: String) = ChatContextBuilder.parseTimeRange(text, now, utc)
+        val yesterday = range("yesterday")
+        for (t in listOf("mes messages d'hier", "qu'est-ce que j'ai reçu hier soir ?", "رسائل البارح", "شنو وصلني أمس", "والبارحة")) {
+            assertEquals(t, yesterday, range(t))
+        }
+        for (t in listOf("mes rendez-vous aujourd'hui", "mes rendez-vous aujourd’hui", "مواعيدي اليوم")) assertEquals(t, range("today"), range(t))
+        assertEquals(range("last week"), range("les appels de la semaine dernière"))
+        assertEquals(range("last week"), range("مكالمات الأسبوع الماضي"))
+        assertEquals(range("last 3 days"), range("les 3 derniers jours"))
+        assertEquals(range("last 3 days"), range("آخر ٣ أيام"))
+        assertEquals(range("in march"), range("mes appels en mars"))
+        assertEquals(range("in march"), range("في مارس"))
+    }
+
+    @Test fun wordsThatOnlyLookLikeTimesAreLeftAlone() {
+        for (t in listOf("la planète Mars", "un hiérarque", "mais non", "yes hierarchy", "bare minimum")) {
+            assertNull(t, ChatContextBuilder.parseTimeRange(t, now, utc))
+        }
+    }
+
+    @Test fun frenchAndArabicSourcesAreUnderstood() {
+        val expected = mapOf(
+            "mes appels manqués" to "CALL", "qui m'a appelé ?" to "CALL", "شكون عيط ليا" to "CALL", "المكالمات" to "CALL",
+            "mes courriels" to "EMAIL", "الإيميلات ديالي" to "EMAIL", "رسائلي" to "SMS", "montre mes textos" to "SMS",
+            "mes rendez-vous" to "CALENDAR", "الاجتماعات" to "CALENDAR", "mon sommeil" to "HEALTH", "خطواتي" to "HEALTH",
+            "الإشعارات" to "NOTIFICATION", "mes fichiers" to "FILE", "فين كنت" to "LOCATION"
+        )
+        for ((text, source) in expected) assertEquals(text, source, ChatContextBuilder.parseSourceHint(text))
+        assertNull(ChatContextBuilder.parseSourceHint("il n'est pas là"))
+    }
+
+    @Test fun aCutNeverLeavesHalfAnEmoji() {
+        assertEquals("abc", ChatContextBuilder.sanitize("abc\uD83D\uDE00def", 4))
+        assertEquals("abc\uD83D\uDE00", ChatContextBuilder.sanitize("abc\uD83D\uDE00def", 5))
+    }
 }

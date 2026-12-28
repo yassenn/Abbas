@@ -53,4 +53,18 @@ interface PersonalIndexDao {
             "ORDER BY timestamp DESC LIMIT :limit"
     )
     suspend fun candidates(source: String?, since: Long, until: Long, limit: Int): List<PersonalIndexEntity>
+
+    /** As [candidates], but only rows that contain at least one of the four words. */
+    @Query(
+        "SELECT * FROM personal_index WHERE text != '' " +
+            "AND itemId IN (SELECT id FROM ingested_items) " +
+            "AND (:source IS NULL OR source = :source) " +
+            "AND timestamp >= :since AND timestamp <= :until " +
+            "AND (text LIKE '%' || :a || '%' OR text LIKE '%' || :b || '%' " +
+            "OR text LIKE '%' || :c || '%' OR text LIKE '%' || :d || '%') " +
+            "ORDER BY timestamp DESC LIMIT :limit"
+    )
+    suspend fun matching(
+        source: String?, since: Long, until: Long, a: String, b: String, c: String, d: String, limit: Int
+    ): List<PersonalIndexEntity>
 }

@@ -55,6 +55,13 @@ object TextChunker {
 }
 
 /**
+ * The first [k] chunks to show when a question matches nothing by keyword: the opening chunk of
+ * every document (newest document first), then the second one of each, and so on.
+ */
+internal fun <C> leadingChunks(chunks: List<C>, k: Int, docId: (C) -> Long, ordinal: (C) -> Int): List<C> =
+    chunks.sortedWith(compareBy<C> { ordinal(it) }.thenByDescending { docId(it) }).take(k.coerceAtLeast(0))
+
+/**
  * Okapi BM25 keyword ranking: the standard lexical search scoring used by search
  * engines. Works fully offline with no model, handles names, numbers and exact
  * terms well, and is fast for the few hundred chunks a chat holds.

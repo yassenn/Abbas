@@ -115,4 +115,94 @@ class PersonalParsersTest {
         val ordered = PersonalSummarizer.order(listOf(item("Bob", 1), item("Ana", 3), item("Bob", 2), item("Ana", 0)), o)
         assertEquals(listOf("Ana", "Ana", "Bob", "Bob"), ordered.map { it.sender })
     }
+
+    @Test
+    fun clockTimesHonourAmAndPm() {
+        fun clock(s: String) = PhoneActionParser.parseClock(s)
+        assertEquals(19 to 30, clock("7:30 PM"))
+        assertEquals(7 to 30, clock("7:30 am"))
+        assertEquals(19 to 0, clock("7 p.m."))
+        assertEquals(0 to 15, clock("12:15 AM"))
+        assertEquals(12 to 15, clock("12:15 pm"))
+        assertEquals(19 to 30, clock("19:30"))
+        assertEquals(19 to 30, clock("19:30:00"))
+        assertEquals(6 to 45, clock("2026-12-28 06:45"))
+        assertNull(clock("7"))
+        assertNull(clock("25:00"))
+    }
+
+    @Test
+    fun timerCardShowsTheExactLength() {
+        assertEquals("1 min 30 s", formatDuration(90))
+        assertEquals("1 h 30 min", formatDuration(5400))
+        assertEquals("1 h 5 s", formatDuration(3605))
+        assertEquals("10 min", formatDuration(600))
+        assertEquals("45 s", formatDuration(45))
+    }
+
+    @Test
+    fun whatsAppGetsACountryCodeOrNothing() {
+        val morocco = { n: String -> if (n.startsWith("0")) "+212" + n.drop(1) else null }
+        assertEquals("212612345678", internationalDigits("06 12 34 56 78", morocco))
+        assertEquals("34600000000", internationalDigits("+34 600 000 000", morocco))
+        assertEquals("34600000000", internationalDigits("0034 600 000 000", morocco))
+        // No SIM and no network: the user picks the chat instead of writing to a stranger.
+        assertNull(internationalDigits("0612345678") { null })
+        assertNull(internationalDigits("", morocco))
+    }
+
+    @Test
+    fun smsIsOnlyCalledSentWhenThePhoneSaysSo() {
+        assertEquals("SMS sent to Mom", smsOutcome("Mom", parts = 2, sent = 2, failed = 0))
+        assertTrue(smsOutcome("Mom", parts = 2, sent = 1, failed = 0).contains("still waiting"))
+        for (parts in 1..2) {
+            val e = runCatching { smsOutcome("Mom", parts, sent = parts - 1, failed = 1) }.exceptionOrNull()
+            assertTrue(e!!.message!!.contains("not sent"))
+        }
+    }
+
+    @Test
+    fun allDayEventsKeepTheirDateInEveryTimeZone() {
+        val utcMidnight = java.time.LocalDate.of(2026, 12, 25).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        for (id in listOf("America/New_York", "Africa/Casablanca", "Asia/Tokyo")) {
+            val zone = java.util.TimeZone.getTimeZone(id)
+            val (text, at) = CalendarCollector.whenOf(utcMidnight, utcMidnight + 86_400_000L, allDay = true, zone = zone)
+            assertEquals("Fri 25 Dec (all day)", text)
+            assertEquals(java.time.LocalDate.of(2026, 12, 25).atStartOfDay(zone.toZoneId()).toInstant().toEpochMilli(), at)
+        }
+        val (text, at) = CalendarCollector.whenOf(utcMidnight, utcMidnight + 3_600_000L, allDay = false, zone = java.util.TimeZone.getTimeZone("UTC"))
+        assertEquals("Fri 25 Dec 00:00–01:00", text)
+        assertEquals(utcMidnight, at)
+    }
+
+    @Test
+    fun theExactContactIsFoundAmongManyMatches() {
+        val names = listOf("Ana Belen", "Anabel", "Banana Shop", "Diana", "Joana", "Mariana", "Ana")
+        val found = names.mapIndexed { i, n -> i.toLong() to n }
+        assertEquals(listOf("Ana", "Ana Belen", "Anabel"), ContactsDirectory.bestFirst(found, "ana", 3).map { it.second })
+    }
+
+    @Test
+    fun filesLeftForLaterAreNeverOlderThanTheOnesRead() {
+        val files = listOf(50L, 10L, 40L, 20L, 30L)
+        assertEquals(listOf(10L, 20L, 30L), PhoneCollectors.oldestFirst(files, 3) { it })
+        assertEquals(listOf(10L, 20L, 30L, 40L, 50L), PhoneCollectors.oldestFirst(files, 9) { it })
+        // Same date on both sides of the cut: the next run starts after that date and would skip the rest.
+        assertEquals(listOf(10L), PhoneCollectors.oldestFirst(listOf(10L, 20L, 20L, 20L), 2) { it })
+        assertEquals(listOf(20L, 20L, 20L), PhoneCollectors.oldestFirst(listOf(20L, 20L, 20L, 30L), 2) { it })
+    }
+
+    @Test
+    fun aHealthDayThatFailedIsReadAgain() {
+        val yesterday = java.time.LocalDate.of(2026, 12, 27)
+        assertEquals(yesterday, lastCompleteDay(yesterday, null))
+        assertEquals(java.time.LocalDate.of(2026, 12, 24), lastCompleteDay(yesterday, java.time.LocalDate.of(2026, 12, 25)))
+    }
+
+    @Test
+    fun aVisitKeepsItsKeyWhenThePlaceIsRenamed() {
+        assertEquals(123L, PlaceAnalyzer.startOfKey(PlaceAnalyzer.visitKey(123L)))
+        assertEquals(123L, PlaceAnalyzer.startOfKey("loc:Place 2:123"))
+        assertNull(PlaceAnalyzer.startOfKey("sms:123"))
+    }
 }
