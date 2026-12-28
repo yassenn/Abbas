@@ -13,6 +13,10 @@ data class SourceStat(val source: String, val count: Int, val oldest: Long, val 
 
 data class RangeStat(val count: Int, val oldest: Long?, val newest: Long?)
 
+/** A short name for [text], for the key of one version of an item. */
+internal fun textKey(text: String): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+
 /**
  * What to store when [item] is read again and [stored] is the text under its key: nothing when it
  * is all there, the longer text under the same key when it goes on where the stored one ends, and
@@ -22,7 +26,7 @@ internal fun extending(stored: String?, item: IngestedItemEntity): IngestedItemE
     stored == null -> item
     stored.startsWith(item.body) -> null
     item.body.startsWith(stored) -> item
-    else -> item.copy(sourceKey = "${item.sourceKey}:${Integer.toHexString(item.body.hashCode())}")
+    else -> item.copy(sourceKey = "${item.sourceKey}:${textKey(item.body)}")
 }
 
 @Dao
@@ -60,8 +64,9 @@ interface PersonalDao {
     @Query("SELECT * FROM ingested_items WHERE sourceKey = :sourceKey")
     suspend fun itemByKey(sourceKey: String): IngestedItemEntity?
 
-    @Query("UPDATE ingested_items SET body = :body WHERE id = :id")
-    suspend fun rewordItem(id: Long, body: String)
+    /** New words for a stored item. With [news] the next summary reads it again. */
+    @Query("UPDATE ingested_items SET body = :body, summarized = CASE WHEN :news THEN 0 ELSE summarized END WHERE id = :id")
+    suspend fun rewordItem(id: Long, body: String, news: Boolean)
 
     /** Drops a stored item that is about to be stored again with all of its text and more. */
     @Query("DELETE FROM ingested_items WHERE id = :id")

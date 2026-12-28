@@ -5,10 +5,12 @@ import android.content.ContentUris
 import android.content.Context
 import android.provider.CalendarContract
 import android.provider.ContactsContract
+import androidx.room.withTransaction
 import ai.alal.app.BuildConfig
 import ai.alal.app.data.AppDatabase
 import ai.alal.app.data.IngestedItemEntity
 import ai.alal.app.data.PersonalSource
+import ai.alal.app.data.textKey
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -23,33 +25,51 @@ internal object CalendarChanges {
     const val COMING = "Upcoming: "
     const val GONE = "No longer in the calendar: "
 
-    /** [insert] are new rows, [reword] the new text of stored ones by id. */
-    data class Plan(val insert: List<IngestedItemEntity>, val reword: Map<Long, String>)
+    /** New text for the stored row [id]. [news]: the event itself changed, not only how it is written. */
+    data class Reword(val id: Long, val body: String, val news: Boolean)
 
-    private fun event(body: String) = body.removePrefix(COMING).removePrefix(GONE)
+    data class Plan(val insert: List<IngestedItemEntity>, val reword: List<Reword>)
+
+    private val times = Regex("[A-Z][a-z]{2} \\d{1,2} [A-Z][a-z]{2} (\\d{2}):(\\d{2})\u2013(\\d{2}):(\\d{2})")
+
+    private fun words(body: String) = body.removePrefix(COMING).removePrefix(GONE)
+
+    /**
+     * The event without the time zone its hours were written in: only how long it takes. When it
+     * starts is part of the key. Else every event would look changed after a flight.
+     */
+    private fun event(body: String): String = times.replace(words(body)) { m ->
+        val (h1, m1, h2, m2) = m.destructured
+        "${((h2.toInt() * 60 + m2.toInt()) - (h1.toInt() * 60 + m1.toInt()) + 1440) % 1440} min"
+    }
+
+    /** The start in a key ("cal:id:start" or "cal:id:start:version"), or null. */
+    private fun startOf(key: String): Long? = key.split(':').getOrNull(2)?.toLongOrNull()
 
     /**
      * [read] is what the calendar holds now, [stored] the calendar rows around that time. Only
-     * rows between [now] and [until] can be called gone: outside it the calendar was not read.
+     * events that start between [now] and [until] can be gone: outside it the calendar was not read.
      */
     fun plan(read: List<IngestedItemEntity>, stored: List<IngestedItemEntity>, now: Long, until: Long): Plan {
         val byKey = stored.associateBy { it.sourceKey }
         val insert = mutableListOf<IngestedItemEntity>()
-        val reword = LinkedHashMap<Long, String>()
+        val reword = mutableListOf<Reword>()
         val current = HashSet<String>()
         for (item in read) {
             val first = byKey[item.sourceKey]
             // The first version keeps the plain key, which older versions of the app also used.
             val key = if (first == null || event(first.body) == event(item.body)) item.sourceKey
-            else "${item.sourceKey}:${Integer.toHexString(event(item.body).hashCode())}"
+            else "${item.sourceKey}:${textKey(event(item.body))}"
             if (!current.add(key)) continue
             val row = byKey[key]
             if (row == null) insert += item.copy(sourceKey = key)
-            else if (row.body != item.body) reword[row.id] = item.body // it is back in the calendar
+            // It is back in the calendar, or the phone is in another time zone.
+            else if (row.body != item.body) reword += Reword(row.id, item.body, news = row.body.startsWith(GONE))
         }
         for (row in stored) {
-            if (row.timestamp > now && row.timestamp < until && row.sourceKey !in current && row.body.startsWith(COMING)) {
-                reword[row.id] = GONE + event(row.body)
+            val start = startOf(row.sourceKey) ?: continue
+            if (start > now && start < until && row.sourceKey !in current && row.body.startsWith(COMING)) {
+                reword += Reword(row.id, GONE + words(row.body), news = true)
             }
         }
         return Plan(insert, reword)
@@ -89,6 +109,7 @@ object CalendarCollector {
         }.build()
         val out = mutableListOf<IngestedItemEntity>()
         var complete = false
+        var lastStart = now
         try {
             context.contentResolver.query(
                 uri,
@@ -106,6 +127,7 @@ object CalendarCollector {
                     val id = c.getLong(0)
                     val title = c.getString(1)?.takeIf { it.isNotBlank() } ?: "(no title)"
                     val begin = c.getLong(2)
+                    lastStart = begin
                     val end = c.getLong(3)
                     val place = c.getString(4)?.takeIf { it.isNotBlank() }
                     val allDay = c.getInt(5) == 1
@@ -125,16 +147,18 @@ object CalendarCollector {
         }
         // A calendar that could not be read says nothing about which events are gone.
         if (!complete) return emptyList()
-        val until = if (out.size < MAX_EVENTS) now + WINDOW_MS else out.maxOf { it.timestamp }
+        val until = if (out.size < MAX_EVENTS) now + WINDOW_MS else lastStart
         val db = AppDatabase.getInstance(context)
         val stored = db.personalDao().queryItems(
             "%", PersonalSource.CALENDAR.name, now - 2 * DAY_MS, now + WINDOW_MS + 2 * DAY_MS, 2_000
         )
         val plan = CalendarChanges.plan(out, stored, now, until)
-        for ((id, body) in plan.reword) db.personalDao().rewordItem(id, body)
-        // Their search text is made again from the new words.
         if (plan.reword.isNotEmpty()) {
-            db.personalIndexDao().deleteFor(plan.reword.keys.toList())
+            // Together: their search text is made again from the new words.
+            db.withTransaction {
+                for (r in plan.reword) db.personalDao().rewordItem(r.id, r.body, r.news)
+                db.personalIndexDao().deleteFor(plan.reword.map { it.id })
+            }
             ai.alal.app.personal.index.PersonalIndexWorker.enqueue(context.applicationContext)
         }
         return plan.insert

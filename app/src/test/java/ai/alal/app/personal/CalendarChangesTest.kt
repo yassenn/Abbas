@@ -26,20 +26,20 @@ class CalendarChangesTest {
         val p = plan(listOf(event("cal:1:5000", "Doctor")), listOf(old))
         assertEquals("Upcoming: Doctor", p.insert.single().body)
         assertTrue(p.insert.single().sourceKey != old.sourceKey)
-        assertEquals(mapOf(7L to "No longer in the calendar: Dentist"), p.reword)
+        assertEquals(listOf(CalendarChanges.Reword(7, "No longer in the calendar: Dentist", true)), p.reword)
 
         // The next run finds both rows and has nothing to do.
-        val stored = listOf(old.copy(body = p.reword.getValue(7)), p.insert.single().copy(id = 8))
-        assertEquals(CalendarChanges.Plan(emptyList(), emptyMap()), plan(listOf(event("cal:1:5000", "Doctor")), stored))
+        val stored = listOf(old.copy(body = p.reword.single().body), p.insert.single().copy(id = 8))
+        assertEquals(CalendarChanges.Plan(emptyList(), emptyList()), plan(listOf(event("cal:1:5000", "Doctor")), stored))
     }
 
     @Test
     fun aCancelledOrMovedEventIsMarkedAndComesBack() {
         val row = event("cal:1:5000", "Dentist", id = 7)
         val gone = plan(emptyList(), listOf(row))
-        assertEquals(mapOf(7L to "No longer in the calendar: Dentist"), gone.reword)
-        val back = plan(listOf(event("cal:1:5000", "Dentist")), listOf(row.copy(body = gone.reword.getValue(7))))
-        assertEquals(mapOf(7L to "Upcoming: Dentist"), back.reword)
+        assertEquals(listOf(CalendarChanges.Reword(7, "No longer in the calendar: Dentist", true)), gone.reword)
+        val back = plan(listOf(event("cal:1:5000", "Dentist")), listOf(row.copy(body = gone.reword.single().body)))
+        assertEquals(listOf(CalendarChanges.Reword(7, "Upcoming: Dentist", true)), back.reword)
         assertTrue(back.insert.isEmpty())
     }
 
@@ -48,5 +48,23 @@ class CalendarChangesTest {
         val past = event("cal:1:500", "Breakfast", at = 500, id = 1)
         val later = event("cal:2:9500", "Trip", at = 9_500, id = 2)
         assertTrue(plan(emptyList(), listOf(past, later)).reword.isEmpty())
+    }
+
+    @Test
+    fun anotherTimeZoneIsNotAnotherEvent() {
+        val here = event("cal:1:5000", "Dentist, Mon 28 Dec 23:30\u201300:15 at Rabat", id = 7).copy(summarized = true)
+        val there = event("cal:1:5000", "Dentist, Tue 29 Dec 00:30\u201301:15 at Rabat")
+        val p = plan(listOf(there), listOf(here))
+        assertTrue(p.insert.isEmpty())
+        assertEquals("only written differently", listOf(CalendarChanges.Reword(7, there.body, false)), p.reword)
+        // A longer appointment is a change.
+        assertEquals(1, plan(listOf(event("cal:1:5000", "Dentist, Mon 28 Dec 23:30\u201301:15 at Rabat")), listOf(here)).insert.size)
+    }
+
+    @Test
+    fun goneIsDecidedByTheStartNotByTheLocalDay() {
+        // An all-day event: stored under its local midnight, listed by its midnight in UTC.
+        val notRead = event("cal:3:9000", "Holiday (all day)", at = 5_000, id = 3)
+        assertTrue(plan(emptyList(), listOf(notRead)).reword.isEmpty())
     }
 }
