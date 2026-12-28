@@ -1,0 +1,287 @@
+{
+  "schema": 1,
+  "project": "alal",
+  "label": "r3-qwen2b",
+  "imported_from": "s25-after-qwen2b.txt",
+  "app": {
+    "id": "ai.alal.app",
+    "version_name": "1.7.13-cpu"
+  },
+  "device": {
+    "model": "SM-S931B"
+  },
+  "metrics": {
+    "battery_temp_c": {
+      "n": 1,
+      "median": 30.3,
+      "min": 30.3,
+      "max": 30.3,
+      "p90": 30.3,
+      "runs": [
+        30.3
+      ],
+      "unit": "C",
+      "better": "lower"
+    },
+    "cold_start_ms": {
+      "n": 5,
+      "median": 729.0,
+      "min": 348.0,
+      "max": 745.0,
+      "p90": 745.0,
+      "runs": [
+        501.0,
+        348.0,
+        729.0,
+        743.0,
+        745.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "threads_generation": {
+      "n": 1,
+      "median": 4.0,
+      "min": 4.0,
+      "max": 4.0,
+      "p90": 4.0,
+      "runs": [
+        4.0
+      ],
+      "unit": "",
+      "better": "lower"
+    },
+    "threads_batch": {
+      "n": 1,
+      "median": 6.0,
+      "min": 6.0,
+      "max": 6.0,
+      "p90": 6.0,
+      "runs": [
+        6.0
+      ],
+      "unit": "",
+      "better": "lower"
+    },
+    "fast_cores": {
+      "n": 1,
+      "median": 2.0,
+      "min": 2.0,
+      "max": 2.0,
+      "p90": 2.0,
+      "runs": [
+        2.0
+      ],
+      "unit": "",
+      "better": "lower"
+    },
+    "model_load_ms": {
+      "n": 1,
+      "median": 2441.0,
+      "min": 2441.0,
+      "max": 2441.0,
+      "p90": 2441.0,
+      "runs": [
+        2441.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "context_tokens": {
+      "n": 1,
+      "median": 8192.0,
+      "min": 8192.0,
+      "max": 8192.0,
+      "p90": 8192.0,
+      "runs": [
+        8192.0
+      ],
+      "unit": "tokens",
+      "better": "lower"
+    },
+    "ttft_cold_ms": {
+      "n": 1,
+      "median": 2260.0,
+      "min": 2260.0,
+      "max": 2260.0,
+      "p90": 2260.0,
+      "runs": [
+        2260.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "prompt_tokens": {
+      "n": 1,
+      "median": 227.0,
+      "min": 227.0,
+      "max": 227.0,
+      "p90": 227.0,
+      "runs": [
+        227.0
+      ],
+      "unit": "tokens",
+      "better": "lower"
+    },
+    "prompt_eval_ms": {
+      "n": 1,
+      "median": 2202.0,
+      "min": 2202.0,
+      "max": 2202.0,
+      "p90": 2202.0,
+      "runs": [
+        2202.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "prompt_tokens_per_s": {
+      "n": 1,
+      "median": 103.1,
+      "min": 103.1,
+      "max": 103.1,
+      "p90": 103.1,
+      "runs": [
+        103.1
+      ],
+      "unit": "1/s",
+      "better": "higher"
+    },
+    "render_ms": {
+      "n": 1,
+      "median": 1.0,
+      "min": 1.0,
+      "max": 1.0,
+      "p90": 1.0,
+      "runs": [
+        1.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "tokens_per_s": {
+      "n": 1,
+      "median": 25.1,
+      "min": 25.1,
+      "max": 25.1,
+      "p90": 25.1,
+      "runs": [
+        25.1
+      ],
+      "unit": "1/s",
+      "better": "higher"
+    },
+    "generated_tokens": {
+      "n": 1,
+      "median": 52.0,
+      "min": 52.0,
+      "max": 52.0,
+      "p90": 52.0,
+      "runs": [
+        52.0
+      ],
+      "unit": "tokens",
+      "better": "lower"
+    },
+    "ttft_followup_ms": {
+      "n": 1,
+      "median": 661.0,
+      "min": 661.0,
+      "max": 661.0,
+      "p90": 661.0,
+      "runs": [
+        661.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "followup_reused_tokens": {
+      "n": 1,
+      "median": 220.0,
+      "min": 220.0,
+      "max": 220.0,
+      "p90": 220.0,
+      "runs": [
+        220.0
+      ],
+      "unit": "tokens",
+      "better": "higher"
+    },
+    "followup_evaluated_tokens": {
+      "n": 1,
+      "median": 78.0,
+      "min": 78.0,
+      "max": 78.0,
+      "p90": 78.0,
+      "runs": [
+        78.0
+      ],
+      "unit": "tokens",
+      "better": "lower"
+    },
+    "tokens_per_s_followup": {
+      "n": 1,
+      "median": 22.0,
+      "min": 22.0,
+      "max": 22.0,
+      "p90": 22.0,
+      "runs": [
+        22.0
+      ],
+      "unit": "",
+      "better": "higher"
+    },
+    "warmup_ms": {
+      "n": 1,
+      "median": 235.0,
+      "min": 235.0,
+      "max": 235.0,
+      "p90": 235.0,
+      "runs": [
+        235.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "ttft_warm_ms": {
+      "n": 1,
+      "median": 359.0,
+      "min": 359.0,
+      "max": 359.0,
+      "p90": 359.0,
+      "runs": [
+        359.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "warm_evaluated_tokens": {
+      "n": 1,
+      "median": 16.0,
+      "min": 16.0,
+      "max": 16.0,
+      "p90": 16.0,
+      "runs": [
+        16.0
+      ],
+      "unit": "tokens",
+      "better": "lower"
+    },
+    "first_sentence_ms": {
+      "n": 1,
+      "median": 4519.0,
+      "min": 4519.0,
+      "max": 4519.0,
+      "p90": 4519.0,
+      "runs": [
+        4519.0
+      ],
+      "unit": "ms",
+      "better": "lower"
+    }
+  },
+  "info": {
+    "models_on_phone": "gemma-4-E2B-it-Q4_K_M,Qwen3.5-2B-Q4_K_M",
+    "model": "Qwen3.5-2B-Q4_K_M"
+  }
+}

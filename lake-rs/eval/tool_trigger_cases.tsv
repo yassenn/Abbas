@@ -1,0 +1,95 @@
+# Tool-trigger evaluation set. Tab-separated. '-' means none. tool: alternatives joined by '|', or 'none'.
+# Contacts assumed: see trigger::fixture_people. Reference time: Monday 2026-12-28 12:00 UTC, zone UTC+1.
+id	split	lang	tool	source	time	person	terms	question
+en01	dev	en	personal_search	SMS	yesterday	youssef	-	Did Youssef text me yesterday?
+en02	dev	en	personal_recent	NOTIFICATION	-	-	-	Show my latest notifications
+en03	dev	en	todos_list	-	-	-	-	What's on my to-do list?
+en04	dev	en	location_history	-	yesterday	-	-	Where was I yesterday afternoon?
+en05	dev	en	personal_sources	-	-	-	-	What data have you collected from my phone?
+en06	dev	en	personal_table|personal_search	CALL	last_week	-	-	List all my calls from last week
+en07	dev	en	personal_search	EMAIL	-	-	invoice	Find the email about the invoice
+en08	dev	en	none	-	-	-	-	What is the capital of Morocco?
+en09	dev	en	none	-	-	-	-	Write a short paragraph about the ocean.
+en10	dev	en	none	-	-	-	-	He said he would come later. Fix the grammar of this sentence.
+en11	dev	en	personal_search	-	this_month	karim	rent	What did Karim tell me about the rent this month?
+en12	test	en	personal_search|personal_table	CALENDAR	tomorrow	-	-	Do I have any meetings tomorrow?
+en13	test	en	personal_search	SMS	today	-	bank	Any messages from the bank today?
+en14	test	en	none	-	-	-	-	Translate 'call me tomorrow' into French
+en15	test	en	none	-	-	-	-	Say hello in one short sentence.
+en16	test	en	personal_recent|personal_table	CALL	-	-	-	Who called me last?
+en17	test	en	personal_search	FILE	-	-	contract	Search my documents for the contract
+en18	test	en	todos_list	-	-	-	-	What tasks do I still have to do?
+en19	test	en	location_history	-	last_week	-	-	Which places did I visit last week?
+en20	test	en	personal_search	-	last_n_days:3	fatima	-	What did Fatima send me in the last 3 days?
+en21	test	en	none	-	-	-	-	Explain how SMS encryption works
+en22	test	en	personal_table|personal_search|personal_recent	USAGE	today	-	-	How much time did I spend on my apps today?
+fr01	dev	fr	personal_search	SMS	yesterday	youssef	-	Est-ce que Youssef m'a envoyé un SMS hier ?
+fr02	dev	fr	personal_recent	NOTIFICATION	-	-	-	Montre-moi mes dernières notifications
+fr03	dev	fr	todos_list	-	-	-	-	Quelles sont mes tâches à faire ?
+fr04	dev	fr	location_history	-	yesterday	-	-	Où étais-je hier soir ?
+fr05	dev	fr	personal_sources	-	-	-	-	Quelles données as-tu collectées sur mon téléphone ?
+fr06	dev	fr	personal_table|personal_search	CALL	last_week	-	-	Liste de mes appels de la semaine dernière
+fr07	dev	fr	personal_search	EMAIL	-	-	facture	Trouve le mail à propos de la facture
+fr08	dev	fr	none	-	-	-	-	Quelle est la capitale de la France ?
+fr09	dev	fr	none	-	-	-	-	Écris un poème sur la mer
+fr10	dev	fr	personal_search	-	this_month	karim	loyer	Qu'est-ce que Karim m'a dit ce mois-ci à propos du loyer ?
+fr11	dev	fr	none	-	-	-	-	Explique-moi comment fonctionne un appel vidéo
+fr12	test	fr	personal_search|personal_table	CALENDAR	tomorrow	-	-	Ai-je des rendez-vous demain ?
+fr13	test	fr	personal_search	SMS	today	-	banque	Des messages de la banque aujourd'hui ?
+fr14	test	fr	none	-	-	-	-	Traduis « appelle-moi demain » en anglais
+fr15	test	fr	personal_recent|personal_table	CALL	-	-	-	Qui m'a appelé en dernier ?
+fr16	test	fr	personal_search	FILE	-	-	contrat	Cherche le contrat dans mes documents
+fr17	test	fr	location_history	-	last_week	-	-	Quels endroits ai-je visités la semaine dernière ?
+fr18	test	fr	personal_search	-	last_n_days:3	fatima	-	Qu'est-ce que Fatima m'a envoyé ces 3 derniers jours ?
+fr19	test	fr	personal_table|personal_search|personal_recent	USAGE	today	-	-	Combien de temps ai-je passé sur mes applications aujourd'hui ?
+fr20	test	fr	none	-	-	-	-	Donne-moi une recette de tajine au poulet
+fr21	test	fr	personal_search|personal_table	EMAIL	day_before_yesterday	-	-	Résume mes mails d'avant-hier
+fr22	test	fr	none	-	-	-	-	Bonjour, comment ça va ?
+ar01	dev	ar	personal_search	SMS	yesterday	youssef	-	هل أرسل لي يوسف رسالة أمس؟
+ar02	dev	ar	personal_recent	NOTIFICATION	-	-	-	أرني آخر الإشعارات
+ar03	dev	ar	todos_list	-	-	-	-	ما هي مهامي المتبقية؟
+ar04	dev	ar	location_history	-	yesterday	-	-	أين كنت أمس؟
+ar05	dev	ar	personal_sources	-	-	-	-	ما هي البيانات التي جمعتها من هاتفي؟
+ar06	dev	ar	personal_table|personal_search	CALL	last_week	-	-	اعرض قائمة مكالماتي في الأسبوع الماضي
+ar07	dev	ar	personal_search	EMAIL	-	-	فاتورة	ابحث عن البريد الإلكتروني حول الفاتورة
+ar08	dev	ar	none	-	-	-	-	ما هي عاصمة المغرب؟
+ar09	dev	ar	none	-	-	-	-	اكتب فقرة قصيرة عن البحر
+ar10	dev	ar	personal_search	-	this_month	karim	إيجار	ماذا قال لي كريم عن الإيجار هذا الشهر؟
+ar11	dev	ar	none	-	-	-	-	اشرح لي كيف تعمل الرسائل المشفرة
+ar12	test	ar	personal_search|personal_table	CALENDAR	tomorrow	-	-	هل لدي مواعيد غدا؟
+ar13	test	ar	personal_search	SMS	today	-	بنك	هل وصلتني رسائل من البنك اليوم؟
+ar14	test	ar	none	-	-	-	-	ترجم جملة «اتصل بي غدا» إلى الفرنسية
+ar15	test	ar	personal_recent|personal_table	CALL	-	-	-	من اتصل بي آخر مرة؟
+ar16	test	ar	personal_search	FILE	-	-	عقد	ابحث في ملفاتي عن العقد
+ar17	test	ar	location_history	-	last_week	-	-	ما الأماكن التي زرتها الأسبوع الماضي؟
+ar18	test	ar	personal_search	-	last_n_days:3	fatima	-	ماذا أرسلت لي فاطمة في آخر 3 أيام؟
+ar19	test	ar	personal_table|personal_search|personal_recent	USAGE	today	-	-	كم من الوقت قضيت على التطبيقات اليوم؟
+ar20	test	ar	none	-	-	-	-	أعطني وصفة طاجين بالدجاج
+ar21	test	ar	personal_search|personal_table	EMAIL	day_before_yesterday	-	-	لخص رسائل البريد التي وصلتني أول أمس
+ar22	test	ar	none	-	-	-	-	مرحبا، كيف حالك؟
+da01	dev	darija	personal_search	SMS	yesterday	youssef	-	واش يوسف صيفط ليا شي ميساج البارح؟
+da02	dev	darija	personal_recent	NOTIFICATION	-	-	-	وريني آخر النوتيفيكاسيون
+da03	dev	darija	todos_list	-	-	-	-	شنو هوما المهام لي باقين عندي؟
+da04	dev	darija	location_history	-	yesterday	-	-	فين كنت البارح؟
+da05	dev	darija	personal_sources	-	-	-	-	شنو هي المعلومات لي جمعتي من التيليفون ديالي؟
+da06	dev	darija	personal_table|personal_search|personal_recent	CALL	this_week	-	-	شكون عيط ليا هاد السيمانة؟
+da07	dev	darija	personal_search	EMAIL	-	-	فاتورة	قلب ليا على الإيميل ديال الفاتورة
+da08	dev	darija	none	-	-	-	-	شنو هي عاصمة المغرب؟
+da09	dev	darija	none	-	-	-	-	كتب ليا شي نكتة
+da10	dev	darija	personal_search	SMS	yesterday	youssef	-	wach Youssef sift lia chi message lbare7?
+da11	dev	darija	personal_table|personal_search|personal_recent	CALL	this_week	-	-	chkoun 3iyet lia had simana?
+da12	dev	darija	location_history	-	yesterday	-	-	fin kont lbare7?
+da13	dev	darija	none	-	-	-	-	kifach ndir tajine dyal djaj?
+da14	test	darija	personal_search	-	this_month	karim	كرا	شنو قال ليا كريم على الكرا هاد الشهر؟
+da15	test	darija	personal_search|personal_table	CALENDAR	tomorrow	-	-	واش عندي شي موعد غدا؟
+da16	test	darija	todos_list	-	-	-	-	شنو باقي خاصني ندير؟
+da17	test	darija	personal_search	SMS	today	-	بنك	واش جاوني شي ميساجات من البنك اليوم؟
+da18	test	darija	none	-	-	-	-	ترجم ليا «عيط ليا غدا» للفرنسية
+da19	test	darija	none	-	-	-	-	السلام، كيف داير؟
+da20	test	darija	personal_search	-	last_n_days:3	fatima	-	chno sifat lia Fatima f had 3 iyam?
+da21	test	darija	personal_recent	NOTIFICATION	-	-	-	werrini akhir les notifications
+da22	test	darija	todos_list	-	-	-	-	chno homa les taches li ba9in 3ndi?
+da23	test	darija	none	-	-	-	-	salam, labas 3lik?
+da24	test	darija	personal_search	FILE	-	-	contrat	9elleb lia 3la l contrat f les documents dyali
+da25	test	darija	personal_table|personal_search|personal_recent	USAGE	today	-	-	ch7al dyal lwe9t dewezt f les applications lyoum?
+da26	test	darija	location_history	-	last_week	-	-	فين مشيت السيمانة لي فاتت؟

@@ -1,0 +1,50 @@
+{
+  "project": "alal",
+  "app_id": "ai.alal.app",
+  "results_dir": "../../docs/perf/releases",
+  "regression_threshold_pct": 10,
+  "metric_threshold_pct": {
+    "cold_start_ms": 15,
+    "warm_start_ms": 20,
+    "apk_size_bytes": 5,
+    "mem_idle_total_pss_kb": 10
+  },
+  "metric_direction": {
+    "tokens_per_s": "higher",
+    "tokens_per_s_followup": "higher",
+    "prompt_tokens_per_s": "higher",
+    "followup_reused_tokens": "higher",
+    "host_ingest_items_per_s": "higher",
+    "host_reingest_items_per_s": "higher",
+    "host_route_tool_score": "higher"
+  },
+  "compare_ignore": [
+    "battery_temp_c", "threads_generation", "threads_batch", "fast_cores",
+    "context_tokens", "prompt_tokens", "generated_tokens",
+    "followup_evaluated_tokens", "warm_evaluated_tokens", "host_items"
+  ],
+  "guards": {
+    "max_battery_temp_c": 38,
+    "min_battery_level_pct": 30,
+    "max_thermal_status": 0,
+    "require_screen_awake": true
+  },
+  "scenarios": [
+    {"name": "package", "type": "package"},
+    {"name": "cold_start", "type": "cold_start", "repeats": 7, "pause_s": 1.5},
+    {"name": "warm_start", "type": "warm_start", "repeats": 7, "pause_s": 1.5},
+    {"name": "memory_idle", "type": "memory", "repeats": 3, "settle_s": 8},
+    {"name": "launch_frames", "type": "frames", "repeats": 3, "settle_s": 5},
+    {
+      "name": "in_app_speed", "type": "instrument", "enabled": false,
+      "class": "ai.alal.app.SpeedBenchTest",
+      "runner": "ai.alal.app.test/androidx.test.runner.AndroidJUnitRunner",
+      "args": {}, "keep_text": ["model"], "timeout_s": 1800
+    },
+    {
+      "name": "host_core", "type": "host_cmd", "enabled": false,
+      "command": "cargo run --offline --release --quiet --example lake_bench",
+      "cwd": "../../lake-rs", "prefix": "host_", "timeout_s": 900
+    }
+  ]
+}

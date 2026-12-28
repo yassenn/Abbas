@@ -1,0 +1,181 @@
+{
+  "schema": 1,
+  "project": "alal",
+  "label": "lake-host-baseline",
+  "started_at": "2026-12-28T00:35:46+00:00",
+  "scenarios_run": [
+    "host_core"
+  ],
+  "scenarios_failed": [],
+  "warnings": [],
+  "metrics": {
+    "host_items": {
+      "n": 1,
+      "median": 50000.0,
+      "min": 50000.0,
+      "max": 50000.0,
+      "p90": 50000.0,
+      "runs": [
+        50000.0
+      ],
+      "unit": "",
+      "better": "lower"
+    },
+    "host_ingest_items_per_s": {
+      "n": 1,
+      "median": 9771.0,
+      "min": 9771.0,
+      "max": 9771.0,
+      "p90": 9771.0,
+      "runs": [
+        9771.0
+      ],
+      "unit": "1/s",
+      "better": "higher"
+    },
+    "host_reingest_items_per_s": {
+      "n": 1,
+      "median": 374422.0,
+      "min": 374422.0,
+      "max": 374422.0,
+      "p90": 374422.0,
+      "runs": [
+        374422.0
+      ],
+      "unit": "1/s",
+      "better": "higher"
+    },
+    "host_vector_index_bytes": {
+      "n": 1,
+      "median": 12800000.0,
+      "min": 12800000.0,
+      "max": 12800000.0,
+      "p90": 12800000.0,
+      "runs": [
+        12800000.0
+      ],
+      "unit": "bytes",
+      "better": "lower"
+    },
+    "host_search_plain_p50_ms": {
+      "n": 1,
+      "median": 30.56,
+      "min": 30.56,
+      "max": 30.56,
+      "p90": 30.56,
+      "runs": [
+        30.56
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "host_search_arabic_p50_ms": {
+      "n": 1,
+      "median": 25.031,
+      "min": 25.031,
+      "max": 25.031,
+      "p90": 25.031,
+      "runs": [
+        25.031
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "host_search_week_p50_ms": {
+      "n": 1,
+      "median": 1.696,
+      "min": 1.696,
+      "max": 1.696,
+      "p90": 1.696,
+      "runs": [
+        1.696
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "host_search_person_p50_ms": {
+      "n": 1,
+      "median": 3.529,
+      "min": 3.529,
+      "max": 3.529,
+      "p90": 3.529,
+      "runs": [
+        3.529
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "host_search_recent_p50_ms": {
+      "n": 1,
+      "median": 2.126,
+      "min": 2.126,
+      "max": 2.126,
+      "p90": 2.126,
+      "runs": [
+        2.126
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "host_search_p50_ms": {
+      "n": 1,
+      "median": 3.529,
+      "min": 3.529,
+      "max": 3.529,
+      "p90": 3.529,
+      "runs": [
+        3.529
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "host_search_p95_ms": {
+      "n": 1,
+      "median": 32.015,
+      "min": 32.015,
+      "max": 32.015,
+      "p90": 32.015,
+      "runs": [
+        32.015
+      ],
+      "unit": "ms",
+      "better": "lower"
+    },
+    "host_rollup_month_us": {
+      "n": 1,
+      "median": 16.6,
+      "min": 16.6,
+      "max": 16.6,
+      "p90": 16.6,
+      "runs": [
+        16.6
+      ],
+      "unit": "",
+      "better": "lower"
+    },
+    "host_route_us_per_question": {
+      "n": 1,
+      "median": 167.4,
+      "min": 167.4,
+      "max": 167.4,
+      "p90": 167.4,
+      "runs": [
+        167.4
+      ],
+      "unit": "",
+      "better": "lower"
+    },
+    "host_route_tool_score": {
+      "n": 1,
+      "median": 100.0,
+      "min": 100.0,
+      "max": 100.0,
+      "p90": 100.0,
+      "runs": [
+        100.0
+      ],
+      "unit": "",
+      "better": "higher"
+    }
+  }
+}

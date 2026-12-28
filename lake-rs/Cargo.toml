@@ -1,0 +1,17 @@
+[package]
+name = "alal-lake"
+version = "0.1.0"
+edition = "2021"
+description = "On-device data lakehouse and hybrid search core for Alal (unified items, layered store, keyword + vector search, tool-trigger evaluation). No I/O, no network, no logging, no dependencies."
+publish = false
+
+[lib]
+name = "alal_lake"
+crate-type = ["rlib"]
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
