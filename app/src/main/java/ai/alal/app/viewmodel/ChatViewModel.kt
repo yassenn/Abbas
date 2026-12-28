@@ -1116,7 +1116,7 @@ class ChatViewModel(
                 }
                 if (autoPhoneData.isNotBlank()) {
                     if (isNotEmpty()) appendLine()
-                    appendLine(ToolText.unfence(autoPhoneData))
+                    appendLine(ToolText.defuse(autoPhoneData))
                 }
                 if (phoneContext.isNotBlank()) {
                     if (isNotEmpty()) appendLine()
