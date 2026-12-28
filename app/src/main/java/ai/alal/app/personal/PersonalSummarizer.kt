@@ -171,6 +171,7 @@ object PersonalSummarizer {
                     // Free RAM if the model was loaded only for this run and no chat is open.
                     engine.releaseIfIdle()
                 }
+                Unit
             }
         }
     }
