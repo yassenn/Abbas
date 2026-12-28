@@ -59,13 +59,13 @@ internal object DbFileCheck {
         else -> Verdict.KEEP
     }
 
+    /** The file this version works in while a newer version's database [name] is left untouched. */
+    fun downgradeName(name: String, current: Int = VERSION): String = "${name}_v$current"
+
     /**
      * Where the database [name] and its journals go when set aside: old name to new name.
      * Every name carries [stamp], so a file set aside earlier is never overwritten.
      */
-    /** The file this version works in while a newer version's database [name] is left untouched. */
-    fun downgradeName(name: String, current: Int = VERSION): String = "${name}_v$current"
-
     fun asideNames(name: String, stamp: Long): List<Pair<String, String>> =
         listOf("", "-wal", "-shm", "-journal").map { "$name$it" to "$name.unreadable-$stamp$it" }
 }

@@ -258,10 +258,14 @@ abstract class AppDatabase : RoomDatabase() {
                 DbFileCheck.afterOpenError(e, DbFileCheck.isPlaintext(dbFile))
             }
             val notices = context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE)
+            val noted = notices.getString(KEY_NOTICE, null)
             if (verdict == DbFileCheck.Verdict.LEAVE_FOR_NEWER) {
-                notices.edit().putString(KEY_NOTICE, NOTICE_NEWER).apply()
+                // Said once, not at every start.
+                if (noted != NOTICE_NEWER_SHOWN) notices.edit().putString(KEY_NOTICE, NOTICE_NEWER).apply()
                 return DbFileCheck.downgradeName(DB_NAME)
             }
+            // Updated again: the next time an older version is installed, it is said again.
+            if (noted == NOTICE_NEWER || noted == NOTICE_NEWER_SHOWN) notices.edit().remove(KEY_NOTICE).apply()
             if (verdict == DbFileCheck.Verdict.SET_ASIDE && quarantineDatabase(dbFile)) {
                 notices.edit().putString(KEY_NOTICE, NOTICE_SET_ASIDE).apply()
             }
@@ -290,6 +294,7 @@ abstract class AppDatabase : RoomDatabase() {
         private const val KEY_NOTICE = "db_notice"
         private const val NOTICE_SET_ASIDE = "set_aside"
         private const val NOTICE_NEWER = "newer"
+        private const val NOTICE_NEWER_SHOWN = "newer_shown"
 
         /** Says, in plain words, what happened to the saved data; null when there is nothing to say. */
         fun pendingNotice(context: Context): String? =
@@ -299,12 +304,18 @@ abstract class AppDatabase : RoomDatabase() {
                         "The old data was kept on this phone and was not deleted."
                 NOTICE_NEWER ->
                     "Your chats and data were saved by a newer version of Alal. They are untouched and " +
-                        "will be back when you update; until then this version starts empty."
+                        "will be back when you update. Until then this version starts empty, and what you " +
+                        "save in it stays on the phone but is not shown after the update."
                 else -> null
             }
 
         fun noticeShown(context: Context) {
-            context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE).edit().remove(KEY_NOTICE).apply()
+            val notices = context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE)
+            if (notices.getString(KEY_NOTICE, null) == NOTICE_NEWER) {
+                notices.edit().putString(KEY_NOTICE, NOTICE_NEWER_SHOWN).apply()
+            } else {
+                notices.edit().remove(KEY_NOTICE).apply()
+            }
         }
 
         fun getInstance(context: Context): AppDatabase = INSTANCE.get {

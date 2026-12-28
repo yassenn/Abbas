@@ -946,9 +946,9 @@ class ChatViewModel(
         val cloud = activeCloud()
 
         // --- SHOW "THINKING" PLACEHOLDER IMMEDIATELY (so user knows something is happening) ---
-        // A reply still generating is replaced by this one and would be thrown away when it
-        // ends: stop it now, so Stop always means the reply on screen.
-        stopReply()
+        // A reply still generating (on the phone or in the cloud) is replaced by this one:
+        // stop it now and save what it had written, so Stop always means the reply on screen.
+        if (_generatingMessage.value != null) stopGeneration()
         val ticket = GenerationTicket()
         replyTicket = ticket
         generatingSessionId = sessionId
@@ -1518,6 +1518,9 @@ class ChatViewModel(
             _generatingMessage.update { m -> if (m?.id == effectiveId) null else m }
             return true
         }
+        // A sent message brought its own bubble. If that is gone, the turn was stopped a moment
+        // ago: do not bring it back.
+        if (botMessageId != null && _generatingMessage.value?.id != effectiveId) return
         generatingSessionId = sessionId
         // Only set generating message if not already showing (e.g. from regenerate which doesn't pre-set it)
         if (_generatingMessage.value?.id != effectiveId) {
