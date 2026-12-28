@@ -129,4 +129,25 @@ class ThinkingSplitTest {
         assertEquals("Paris is the capital of France.", split.text)
         assertTrue(split.closed)
     }
+
+    @Test
+    fun `a finished reply that never closed its reasoning becomes the answer`() {
+        val split = splitThinking("The capital is Rabat. ", qwenStart, qwenEnds, supportsThinking = true)
+        assertEquals("", split.text)
+        val done = split.finished(stopped = false)
+        assertEquals("The capital is Rabat.", done.text)
+        assertNull(done.thought)
+        // Stopped by the user: the reasoning really was cut off.
+        assertEquals(split, split.finished(stopped = true))
+    }
+
+    @Test
+    fun `finishing leaves complete replies alone`() {
+        val closed = splitThinking("because" + thinkClose + "Rabat", qwenStart, qwenEnds, supportsThinking = true)
+        assertEquals(closed, closed.finished(stopped = false))
+        val onlyThought = splitThinking("because" + thinkClose, qwenStart, qwenEnds, supportsThinking = true)
+        assertEquals(onlyThought, onlyThought.finished(stopped = false))
+        val empty = splitThinking("", qwenStart, qwenEnds, supportsThinking = true)
+        assertEquals(empty, empty.finished(stopped = false))
+    }
 }

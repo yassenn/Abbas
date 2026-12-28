@@ -22,6 +22,7 @@ import ai.alal.app.personal.SummaryGenerator
 import ai.alal.app.personal.SummaryManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import ai.alal.app.personal.DigestRunResult
@@ -88,6 +89,17 @@ data class SourceState(
     val dmApps: Set<String> = emptySet(),
     val installedDmApps: List<DmApp> = emptyList()
 )
+
+/**
+ * App passwords are shown in groups of four with spaces that are not part of them. Any other
+ * password is kept exactly as typed: a space in it is a real character.
+ */
+internal fun mailPassword(typed: String, host: String): String {
+    val h = host.trim().lowercase()
+    val google = h == "gmail.com" || h.endsWith(".gmail.com") || h.endsWith(".googlemail.com")
+    val grouped = Regex("\\s*[a-z0-9]{4}(\\s[a-z0-9]{4}){3}\\s*").matches(typed)
+    return if (google || grouped) typed.filterNot { it.isWhitespace() } else typed
+}
 
 /** Progress of the Outlook device-code sign-in. */
 data class OutlookSignIn(val code: String? = null, val url: String? = null, val error: String? = null, val busy: Boolean = false)
@@ -171,6 +183,7 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _outlook = MutableStateFlow(OutlookSignIn())
     val outlook: StateFlow<OutlookSignIn> = _outlook.asStateFlow()
+    private var outlookJob: Job? = null
 
     fun setEmail(on: Boolean) { settings.emailEnabled = on; refresh() }
     fun setChatTools(on: Boolean) { settings.chatToolsEnabled = on; refresh() }
@@ -189,7 +202,7 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
                 email = email.trim(),
                 host = host.trim(),
                 port = port,
-                secret = password.replace(" ", "")
+                secret = mailPassword(password, host)
             )
             val error = EmailCollector.test(account)
             _progress.value = null
@@ -208,8 +221,9 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
     fun startOutlook(clientId: String, email: String) {
         val id = clientId.trim()
         if (id.isBlank() || email.isBlank()) { _outlook.value = OutlookSignIn(error = "Enter your email and app (client) ID"); return }
+        outlookJob?.cancel()
         _outlook.value = OutlookSignIn(busy = true)
-        viewModelScope.launch {
+        outlookJob = viewModelScope.launch {
             try {
                 val code = OutlookAuth.startDeviceCode(id)
                 _outlook.value = OutlookSignIn(code = code.userCode, url = code.verificationUri, busy = true)
@@ -224,19 +238,27 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
                     clientId = id
                 )
                 val error = EmailCollector.test(account)
+                ensureActive() // cancelled while testing: do not add the account
                 if (error != null) throw IllegalStateException(error)
                 EmailAccounts(getApplication()).upsert(account)
                 settings.emailEnabled = true
                 _outlook.value = OutlookSignIn()
                 _message.value = "Added ${account.email}"
                 refresh()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                ensureActive()
                 _outlook.value = OutlookSignIn(error = e.message ?: "Sign-in failed")
             }
         }
     }
 
-    fun cancelOutlook() { _outlook.value = OutlookSignIn() }
+    fun cancelOutlook() {
+        outlookJob?.cancel()
+        outlookJob = null
+        _outlook.value = OutlookSignIn()
+    }
 
     fun removeEmailAccount(id: String) { EmailAccounts(getApplication()).remove(id); refresh() }
 
@@ -493,6 +515,8 @@ class PersonalViewModel(app: Application) : AndroidViewModel(app) {
     /** Wipes everything collected or generated, and restarts collection from now. */
     fun eraseAll() = viewModelScope.launch(Dispatchers.IO) {
         dao.deleteAllItems()
+        // The search index holds a copy of the text of every item.
+        AppDatabase.getInstance(getApplication()).personalIndexDao().deleteAll()
         ai.alal.app.personal.index.PersonalIndex.dropCache()
         dao.deleteAllDigests()
         dao.deleteAllTodos()

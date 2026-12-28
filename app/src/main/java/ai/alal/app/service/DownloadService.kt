@@ -16,12 +16,10 @@ import ai.alal.app.inference.LlamaEngineManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.launch
 
 data class ServiceDownloadState(
     val modelId: String,
@@ -57,6 +55,9 @@ class DownloadService : Service() {
         private val _currentStates = java.util.concurrent.ConcurrentHashMap<String, ServiceDownloadState>()
         val currentStates: Map<String, ServiceDownloadState> get() = _currentStates.toMap()
 
+        // Outlives a service that stopped itself: a cancelled download may still be cleaning up.
+        private val slots = DownloadSlots(CoroutineScope(SupervisorJob() + Dispatchers.IO))
+
         fun startDownload(context: Context, model: ModelConfig, hfToken: String) {
             val intent = Intent(context, DownloadService::class.java).apply {
                 action = ACTION_START_DOWNLOAD
@@ -87,8 +88,6 @@ class DownloadService : Service() {
         }
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val jobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private var engineManager: LlamaEngineManager? = null
 
     override fun onCreate() {
@@ -117,85 +116,77 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun startDownloadTask(model: ModelConfig, hfToken: String) {
-        if (jobs.containsKey(model.id)) return
-
         if (engineManager == null) {
             engineManager = LlamaEngineManager(applicationContext)
         }
 
         val state = ServiceDownloadState(model.id, model.name, 0f, "Starting...")
+        if (slots.isRunning(model.id)) {
+            updateNotification() // startForegroundService always needs its notification
+            return
+        }
         _currentStates[model.id] = state
         _progressFlow.tryEmit(state)
         updateNotification()
 
-        val job = scope.launch {
+        slots.start(model.id, onEnd = { updateNotification(); stopIfIdle() }) { owns ->
+            // A cancelled download must not report into the entry of the one that replaced it.
+            fun publish(s: ServiceDownloadState) {
+                if (!owns()) return
+                _currentStates[model.id] = s
+                _progressFlow.tryEmit(s)
+            }
             try {
                 val mgr = engineManager!!
                 if (BuildConfig.DEBUG) android.util.Log.d("DownloadSvc", "Starting download: ${model.id} from ${model.baseUrl}")
                 val result = mgr.downloadWeightsOnly(model, hfToken.ifBlank { null }) { progress, status ->
-                    val s = state.copy(progress = progress, status = status)
-                    _currentStates[model.id] = s
-                    _progressFlow.tryEmit(s)
-                    updateNotification()
+                    publish(state.copy(progress = progress, status = status))
+                    if (owns()) updateNotification()
                 }
                 if (result.isSuccess) {
-                    val done = state.copy(progress = 1f, status = "Download complete", done = true)
-                    _currentStates[model.id] = done
-                    _progressFlow.tryEmit(done)
+                    publish(state.copy(progress = 1f, status = "Download complete", done = true))
                 } else {
                     val err = result.exceptionOrNull()
                     if (err !is CancellationException) {
                         if (BuildConfig.DEBUG) android.util.Log.e("DownloadSvc", "Download failed: ${err?.javaClass?.simpleName}: ${err?.message}", err)
-                        val failed = state.copy(
-                            progress = 1f,
-                            status = "Failed",
-                            done = true,
-                            error = err?.message ?: "Unknown error"
-                        )
-                        _currentStates[model.id] = failed
-                        _progressFlow.tryEmit(failed)
+                        publish(state.copy(progress = 1f, status = "Failed", done = true, error = err?.message ?: "Unknown error"))
                     }
                 }
             } catch (e: CancellationException) {
                 if (BuildConfig.DEBUG) android.util.Log.d("DownloadSvc", "Download cancelled: ${model.id}")
-                _currentStates.remove(model.id)
-                _progressFlow.tryEmit(state.copy(status = "Cancelled", done = true))
+                throw e
             } catch (e: Exception) {
                 if (BuildConfig.DEBUG) android.util.Log.e("DownloadSvc", "Download exception: ${e.javaClass.simpleName}: ${e.message}", e)
-                val failed = state.copy(status = "Failed: ${e.message}", done = true, error = e.message)
-                _currentStates[model.id] = failed
-                _progressFlow.tryEmit(failed)
+                publish(state.copy(status = "Failed: ${e.message}", done = true, error = e.message))
             }
-            jobs.remove(model.id)
-            updateNotification()
-            stopIfIdle()
         }
-        jobs[model.id] = job
     }
 
     private fun cancelDownloadTask(modelId: String) {
-        jobs[modelId]?.cancel()
-        jobs.remove(modelId)
-        _currentStates.remove(modelId)
+        if (slots.cancel(modelId)) reportCancelled(modelId) else _currentStates.remove(modelId)
         updateNotification()
         stopIfIdle()
     }
 
     private fun cancelAllTasks() {
-        jobs.values.forEach { it.cancel() }
-        jobs.clear()
+        slots.cancelAll().forEach { reportCancelled(it) }
         _currentStates.clear()
         stopSelf()
     }
 
+    private fun reportCancelled(modelId: String) {
+        val last = _currentStates.remove(modelId) ?: return
+        _progressFlow.tryEmit(last.copy(status = "Cancelled", done = true))
+    }
+
     private fun stopIfIdle() {
-        if (jobs.isEmpty() && _currentStates.all { it.value.done || it.value.error != null }) {
+        if (slots.isEmpty && _currentStates.all { it.value.done || it.value.error != null }) {
             // All done — keep notification for a moment then stop
             // Re-check when the delay fires: a download started in the meantime must keep
             // the foreground service (and its notification) alive.
-            android.os.Handler(mainLooper).postDelayed({ if (jobs.isEmpty()) stopSelf() }, 2000)
+            android.os.Handler(mainLooper).postDelayed({ if (slots.isEmpty) stopSelf() }, 2000)
         }
-        if (jobs.isEmpty()) {
+        if (slots.isEmpty) {
             updateNotification()
         }
     }

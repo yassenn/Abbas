@@ -102,17 +102,20 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         for (item in _items.value.filter { it.kind == LibraryKind.ARTIFACT }) {
-            val missing = try {
-                fs.locate(WsPath.parse(item.ref)) == null
-            } catch (e: WsException) {
-                false
-            } catch (e: McpArgException) {
-                true
-            } catch (e: SecurityException) {
-                false
-            }
-            if (missing) { gone += item.key; _items.value = _items.value.filter { it.key != item.key } }
+            if (isGone(fs, item.ref)) { gone += item.key; _items.value = _items.value.filter { it.key != item.key } }
         }
+    }
+
+    /** True only when the folder could be read and the file is not in it. */
+    private suspend fun isGone(fs: SafWorkspaceFs, path: String): Boolean = try {
+        val at = WsPath.parse(path)
+        at.segments.first() in fs.roots() && fs.locate(at) == null
+    } catch (e: WsException) {
+        false
+    } catch (e: McpArgException) {
+        true
+    } catch (e: SecurityException) {
+        false
     }
 
     private suspend fun locate(path: String) = try {
@@ -183,15 +186,24 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(item: LibraryItem) = run {
         when (item.kind) {
             LibraryKind.ARTIFACT -> {
-                try {
+                val problem = try {
                     workspace.refresh()
                     SafWorkspaceFs(getApplication(), workspace).delete(WsPath.parse(item.ref))
+                    null
                 } catch (e: WsException) {
-                    _notice.value = "Could not delete the file. It may already be gone."
+                    "Could not delete the file."
                 } catch (e: McpArgException) {
-                    _notice.value = "Could not delete the file."
+                    "Could not delete the file."
                 } catch (e: SecurityException) {
-                    _notice.value = "Could not delete the file. The app can no longer reach that folder."
+                    "Could not delete the file. The app can no longer reach that folder."
+                }
+                if (problem != null) {
+                    // A file that still exists, or may exist, stays in the list.
+                    if (!isGone(SafWorkspaceFs(getApplication(), workspace), item.ref)) {
+                        _notice.value = problem
+                        return@run
+                    }
+                    _notice.value = "That file was already gone."
                 }
                 // The step log still names the file, so it is hidden here rather than re-listed.
                 gone += item.key

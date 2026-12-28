@@ -97,7 +97,11 @@ class NeuralSpeaker(private val engine: NeuralTtsEngine) {
                         for (chunk in input) {
                             if (!isActive) break
                             val ts = android.os.SystemClock.elapsedRealtime()
-                            val pcm = engine.synthesize(chunk.text, speakerId, speed) ?: continue
+                            // Null: the idle timer freed the voice while the reply was slow to arrive.
+                            val pcm = engine.synthesize(chunk.text, speakerId, speed) ?: run {
+                                engine.load(pack, packDir)
+                                engine.synthesize(chunk.text, speakerId, speed)
+                            } ?: continue
                             if (ai.alal.app.BuildConfig.DEBUG) android.util.Log.i("AlalVoice", "synth ${chunk.text.length} chars in ${android.os.SystemClock.elapsedRealtime() - ts} ms -> ${pcm.size * 1000L / rate} ms of audio, since begin ${android.os.SystemClock.elapsedRealtime() - t0} ms")
                             if (pcm.isEmpty()) continue
                             audio.send(PcmShaping.shape(pcm, rate, (if (ownSpeed) chunk.pauseAfterMs / speed.coerceIn(0.5f, 2f) else chunk.pauseAfterMs.toFloat()).toInt()))

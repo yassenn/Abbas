@@ -13,10 +13,12 @@ import ai.alal.app.repository.SafWorkspaceFs
 import ai.alal.imagegen.SdImage
 import ai.alal.imagegen.SdJni
 import ai.alal.imagegen.SdProgressListener
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -202,7 +204,8 @@ object ImageGenerator {
         }
         handle = h
         // Stopping the task or pressing Cancel ends the native call.
-        val watcher = launch {
+        // Started at once: a watcher still waiting for its turn when the task is cancelled never runs.
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 awaitCancellation()
             } finally {
@@ -220,6 +223,9 @@ object ImageGenerator {
                     _progress.value = ImageProgress(label, if (stage == "sampling" && total > 0) completed.toFloat() / total else null)
                 }
             }
+            // Cancelled while the model was loading: the native call would start with a clean flag and
+            // draw the whole picture for nobody.
+            ensureActive()
             val image = SdJni.generate(
                 h, request.prompt, request.negative, request.width, request.height, request.steps, request.guidance, request.seed, listener
             )

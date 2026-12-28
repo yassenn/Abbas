@@ -70,6 +70,16 @@ internal fun splitThinking(
     }
 }
 
+/**
+ * The split to keep once the reply is complete. Some models never close their reasoning section,
+ * so the whole reply was filed as reasoning and the answer stayed empty: then the text is the
+ * answer. [stopped] replies (the user pressed stop, or the generation failed) are left as they
+ * are, because there the reasoning really was cut off.
+ */
+internal fun ThinkingSplit.finished(stopped: Boolean): ThinkingSplit =
+    if (closed || stopped || text.isNotBlank() || thought.isNullOrBlank()) this
+    else ThinkingSplit(thought = null, text = thought.trim(), closed = false)
+
 /** Earliest occurrence of any [markers] in [text], as (index, marker), or null. */
 private fun firstMarker(text: String, markers: List<String>): Pair<Int, String>? {
     var best: Pair<Int, String>? = null
