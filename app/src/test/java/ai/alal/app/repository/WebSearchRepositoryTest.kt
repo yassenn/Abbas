@@ -55,4 +55,15 @@ class WebSearchRepositoryTest {
     fun `empty html yields empty string`() {
         assertEquals("", text(""))
     }
+
+    @Test
+    fun `redirect targets keep their own query and escapes`() {
+        fun wrap(target: String) = "//duckduckgo.com/l/?uddg=" + java.net.URLEncoder.encode(target, "UTF-8") + "&rut=abc"
+        for (target in listOf(
+            "https://example.com/watch?v=1&t=20&list=x",
+            "https://example.com/a%20b?q=50%25&next=c%2Bd",
+            "https://example.com/plain"
+        )) assertEquals(target, ddgResolvedUrl(wrap(target)))
+        assertEquals("https://example.com/?uddg=x", ddgResolvedUrl("https://example.com/?uddg=x"))
+    }
 }

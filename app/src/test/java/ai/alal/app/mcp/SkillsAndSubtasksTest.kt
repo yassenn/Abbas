@@ -177,4 +177,15 @@ class SkillsAndSubtasksTest {
         assertFalse(host.systems[0].contains("use_skill") || host.systems[0].contains("spawn_subtask"))
         assertTrue(host.steps.values.filter { it.kind == AgentStepKind.TOOL }.all { it.resultSnippet == "error: unknown tool" })
     }
+
+    @Test fun onlyMalformedCallsInARowEndTheTask() = runBlocking {
+        val broken = "<tool_call>{not json}</tool_call>"
+        val host = Host(mutableListOf(broken, call("alpha"), broken, call("alpha"), "done"))
+        val result = AgentRuntime(registry, emptyList()).run("goal", AgentConfig(), host)
+        assertEquals(AgentOutcome.COMPLETED, result.outcome)
+        assertEquals("done", result.answer)
+
+        val stuck = Host(mutableListOf(broken, broken, "never asked"))
+        assertEquals(AgentOutcome.FAILED, AgentRuntime(registry, emptyList()).run("goal", AgentConfig(), stuck).outcome)
+    }
 }

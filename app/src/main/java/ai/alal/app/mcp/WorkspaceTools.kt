@@ -100,7 +100,7 @@ private fun head(text: String, lines: Int): String {
 }
 
 /** The whole text of an existing file, for edits and appends. */
-private suspend fun wholeText(fs: WorkspaceFs, path: WsPath): String {
+private suspend fun wholeText(fs: WorkspaceFs, path: WsPath): WsText {
     val entry = fs.stat(path) ?: throw WsException("no file at $path")
     if (entry.isDir) throw WsException("$path is a folder, not a file")
     if (WsTextCodec.extension(entry.name) in setOf("pdf", "docx", "doc")) {
@@ -108,7 +108,8 @@ private suspend fun wholeText(fs: WorkspaceFs, path: WsPath): String {
     }
     val t = fs.readText(path, WsLimits.READ_BYTES)
     if (t.truncated) throw WsException("$path is too large to change (limit ${size(WsLimits.READ_BYTES.toLong())})")
-    return t.text
+    if (t.lossy) throw WsException("$path is not saved as UTF-8 text, so changing it would damage it; it can be read but not edited")
+    return t
 }
 
 private suspend fun requireFolder(fs: WorkspaceFs, path: WsPath) {
@@ -292,7 +293,7 @@ class WriteFileTool(fs: WorkspaceFs) : WorkspaceTool(fs) {
     )
 
     /** [old] is null for a new file; [oldShown] is false when the current content cannot be shown as text. */
-    private class Plan(val path: WsPath, val old: String?, val new: String, val append: Boolean, val oldShown: Boolean = true)
+    private class Plan(val path: WsPath, val old: String?, val new: String, val append: Boolean, val oldShown: Boolean = true, val bom: Boolean = false)
 
     private suspend fun plan(args: JSONObject): Plan {
         McpArgs.rejectUnknown(args, setOf("path", "content", "append"))
@@ -310,9 +311,10 @@ class WriteFileTool(fs: WorkspaceFs) : WorkspaceTool(fs) {
             }
             return Plan(path, old ?: "", content, false, oldShown = old != null)
         }
-        val old = wholeText(fs, path)
+        val whole = wholeText(fs, path)
+        val old = whole.text
         val joined = if (old.isEmpty() || old.endsWith("\n")) old + content else old + "\n" + content
-        return Plan(path, old, joined, true)
+        return Plan(path, old, joined, true, bom = whole.bom)
     }
 
     override suspend fun describe(args: JSONObject): String {
@@ -328,7 +330,7 @@ class WriteFileTool(fs: WorkspaceFs) : WorkspaceTool(fs) {
 
     override suspend fun run(args: JSONObject): String {
         val pl = plan(args)
-        val name = fs.write(pl.path, pl.new.toByteArray(Charsets.UTF_8))
+        val name = fs.write(pl.path, WsTextCodec.encode(pl.new, pl.bom))
         val verb = if (pl.old == null) "Created" else if (pl.append) "Appended to" else "Replaced"
         return "$verb ${pl.path.parent}/$name (${pl.new.length} characters)."
     }
@@ -379,7 +381,7 @@ class EditFileTool(fs: WorkspaceFs) : WorkspaceTool(fs) {
         listOf("path", "find", "replace")
     )
 
-    private class Plan(val path: WsPath, val old: String, val new: String, val count: Int)
+    private class Plan(val path: WsPath, val old: String, val new: String, val count: Int, val bom: Boolean)
 
     private suspend fun plan(args: JSONObject): Plan {
         McpArgs.rejectUnknown(args, setOf("path", "find", "replace", "replace_all"))
@@ -388,7 +390,8 @@ class EditFileTool(fs: WorkspaceFs) : WorkspaceTool(fs) {
         if (find.isNullOrEmpty()) throw McpArgException("'find' is required")
         var replace = rawString(args, "replace", WsLimits.CONTENT_CHARS) ?: throw McpArgException("'replace' is required")
         val all = McpArgs.optBoolean(args, "replace_all", false)
-        val old = wholeText(fs, path)
+        val whole = wholeText(fs, path)
+        val old = whole.text
         // The model writes "\n"; match files that use Windows line endings too.
         if (!old.contains(find) && old.contains("\r\n")) {
             val crlf = find.replace("\r\n", "\n").replace("\n", "\r\n")
@@ -408,7 +411,7 @@ class EditFileTool(fs: WorkspaceFs) : WorkspaceTool(fs) {
         val new = old.replace(find, replace)
         if (new == old) throw WsException("the edit changes nothing")
         if (new.length > 4 * WsLimits.READ_BYTES) throw WsException("the edited file would be too large")
-        return Plan(path, old, new, count)
+        return Plan(path, old, new, count, whole.bom)
     }
 
     override suspend fun describe(args: JSONObject): String {
@@ -418,7 +421,7 @@ class EditFileTool(fs: WorkspaceFs) : WorkspaceTool(fs) {
 
     override suspend fun run(args: JSONObject): String {
         val pl = plan(args)
-        fs.write(pl.path, pl.new.toByteArray(Charsets.UTF_8))
+        fs.write(pl.path, WsTextCodec.encode(pl.new, pl.bom))
         return "Edited ${pl.path}: ${pl.count} replacement${if (pl.count == 1) "" else "s"}."
     }
 }

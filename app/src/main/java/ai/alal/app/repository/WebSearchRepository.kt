@@ -1,5 +1,6 @@
 package ai.alal.app.repository
 
+import ai.alal.app.core.takeWhole
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,8 @@ internal fun ddgResolvedUrl(raw: String): String {
     return try {
         val uri = URI(normalized)
         if (uri.host?.contains("duckduckgo.com") != true) return normalized
-        val target = uri.query
+        // Raw: the decoded query would cut the target at its own "&" and decode it twice.
+        val target = uri.rawQuery
             ?.split("&")
             ?.firstOrNull { it.startsWith("uddg=") }
             ?.removePrefix("uddg=")
@@ -169,7 +171,7 @@ object WebSearchRepository {
                 val type = response.header("Content-Type").orEmpty()
                 if (!type.contains("text/html", true) && !type.contains("text/plain", true)) return ""
                 val body = response.body?.byteStream()?.use { readCapped(it, MAX_PAGE_BYTES) } ?: return ""
-                htmlToText(body).take(maxChars)
+                htmlToText(body).takeWhole(maxChars)
             }
         } catch (_: Exception) {
             ""

@@ -120,14 +120,30 @@ object DocumentTextExtractor {
         return out.toByteArray()
     }
 
+    private val entity = Regex("&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|amp|lt|gt|quot|apos);")
+
+    /** One pass over the text, so "&amp;lt;" stays the "&lt;" the author typed. */
+    private fun decodeEntity(name: String): String? = when (name) {
+        "amp" -> "&"
+        "lt" -> "<"
+        "gt" -> ">"
+        "quot" -> "\""
+        "apos" -> "'"
+        else -> {
+            val code = if (name[1] == 'x' || name[1] == 'X') name.drop(2).toInt(16) else name.drop(1).toInt()
+            // 0 and lone surrogates are not characters.
+            if (code == 0 || !Character.isValidCodePoint(code) || code in 0xD800..0xDFFF) null
+            else String(Character.toChars(code))
+        }
+    }
+
     /** Turn WordprocessingML (<w:t>/<w:p>/…) into readable text. */
     internal fun docxXmlToText(xml: String): String = xml
         .replace(Regex("</w:p>"), "\n")
         .replace(Regex("<w:tab[^>]*/>"), "\t")
         .replace(Regex("<w:br[^>]*/>"), "\n")
         .replace(Regex("<[^>]+>"), "")
-        .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-        .replace("&quot;", "\"").replace("&apos;", "'")
+        .replace(entity) { decodeEntity(it.groupValues[1]) ?: it.value }
         .replace(Regex(" {2,}"), " ")
         .replace(Regex("\\n\\s*\\n+"), "\n")
         .trim()

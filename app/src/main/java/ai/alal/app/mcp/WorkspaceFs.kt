@@ -11,7 +11,14 @@ class WsException(message: String) : Exception(message)
 
 data class WsEntry(val name: String, val isDir: Boolean, val size: Long, val modified: Long)
 
-data class WsText(val text: String, val truncated: Boolean)
+data class WsText(
+    val text: String,
+    val truncated: Boolean,
+    /** True when some bytes were not UTF-8: writing [text] back would destroy them. */
+    val lossy: Boolean = false,
+    /** True when the file starts with a byte order mark, which [text] leaves out. */
+    val bom: Boolean = false
+)
 
 /**
  * A validated workspace path. Segments can never be empty, "." or "..", so a path cannot
@@ -97,11 +104,17 @@ object WsTextCodec {
         val probe = minOf(bytes.size, 4096)
         for (i in 0 until probe) if (bytes[i].toInt() == 0) throw WsException("this is a binary file, not text")
         var text = String(bytes, Charsets.UTF_8)
-        if (text.startsWith('﻿')) text = text.substring(1)
+        val lossy = !truncated && !text.toByteArray(Charsets.UTF_8).contentEquals(bytes)
+        val bom = text.startsWith('\uFEFF')
+        if (bom) text = text.substring(1)
         // A cut in the middle of a multi-byte character decodes to one replacement char.
         if (truncated && text.endsWith('�')) text = text.dropLast(1)
-        return WsText(text, truncated)
+        return WsText(text, truncated, lossy, bom)
     }
+
+    /** The bytes of a changed file, with the byte order mark it had before. */
+    fun encode(text: String, bom: Boolean): ByteArray =
+        (if (bom) "\uFEFF$text" else text).toByteArray(Charsets.UTF_8)
 
     private val TEXT_EXTENSIONS = setOf(
         "txt", "md", "markdown", "csv", "tsv", "json", "jsonl", "xml", "html", "htm", "yaml", "yml", "toml", "ini",

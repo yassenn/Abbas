@@ -1,5 +1,6 @@
 package ai.alal.app.mcp
 
+import ai.alal.app.core.takeWhole
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
@@ -104,8 +105,8 @@ class AgentRuntime(
         val tag = if (top) "" else SUB_TAG
         val base = manifest(maxSteps, baseTools, top) +
             (if (top && config.background.isNotBlank()) "\n\n" + defuse(config.background.trim().take(MAX_BACKGROUND)) else "") +
-            (if (role != null) "\n\nYou are the sub-agent \"${defuse(role.name)}\" (installed by the user; follow these instructions):\n" + defuse(role.instructions.take(MAX_SKILL)) else "") +
-            "\n\nTask goal: " + defuse(goal.trim().take(MAX_GOAL))
+            (if (role != null) "\n\nYou are the sub-agent \"${defuse(role.name)}\" (installed by the user; follow these instructions):\n" + defuse(role.instructions.takeWhole(MAX_SKILL)) else "") +
+            "\n\nTask goal: " + defuse(goal.trim().takeWhole(MAX_GOAL))
         var planPart = ""
         var skillPart = ""
         /** [baseTools], narrowed by the active skill's allowlist. */
@@ -115,7 +116,7 @@ class AgentRuntime(
 
         fun activate(skill: AgentSkill) {
             skillPart = "\n\nActive skill \"${defuse(skill.name)}\" (installed by the user; follow these instructions):\n" +
-                defuse(skill.instructions.take(MAX_SKILL))
+                defuse(skill.instructions.takeWhole(MAX_SKILL))
             allowed = if (skill.tools.isEmpty()) baseTools else baseTools intersect skill.tools
         }
         if (top) config.skill?.let { wanted -> findSkill(wanted)?.let { activate(it) } }
@@ -124,7 +125,7 @@ class AgentRuntime(
             val planPrompt = "Write a short numbered plan (at most 6 steps) for the task goal. " +
                 "Name the tools you intend to use. Do not call any tool yet."
             val draft = ToolCallParser.stripCalls(clean(generate(host, planPrompt, history, base + skillPart)))
-                .take(MAX_PLAN).ifBlank { "(the model produced no plan)" }
+                .takeWhole(MAX_PLAN).ifBlank { "(the model produced no plan)" }
             val step = AgentStep(counter.next++, AgentStepKind.PLAN, draft, status = AgentStepStatus.AWAITING_APPROVAL)
             host.onStep(step)
             val plan = when (val d = host.awaitApproval(step)) {
@@ -132,7 +133,7 @@ class AgentRuntime(
                     host.onStep(step.copy(status = AgentStepStatus.REJECTED))
                     return AgentResult(AgentOutcome.REJECTED, "")
                 }
-                is ApprovalDecision.Edit -> d.text.trim().take(MAX_PLAN).ifBlank { draft }
+                is ApprovalDecision.Edit -> d.text.trim().takeWhole(MAX_PLAN).ifBlank { draft }
                 ApprovalDecision.Approve -> draft
             }
             host.onStep(step.copy(summary = plan, status = AgentStepStatus.DONE))
@@ -146,7 +147,7 @@ class AgentRuntime(
             if (top) {
                 val redirects = host.takeRedirects()
                 if (redirects.isNotEmpty()) {
-                    val text = redirects.joinToString("\n") { it.trim().take(MAX_REDIRECT) }
+                    val text = redirects.joinToString("\n") { it.trim().takeWhole(MAX_REDIRECT) }
                     host.onStep(AgentStep(counter.next++, AgentStepKind.USER, text, status = AgentStepStatus.DONE))
                     prompt += "\n\nNew instruction from the user (takes priority over the plan):\n" + defuse(text)
                 }
@@ -157,7 +158,7 @@ class AgentRuntime(
             val parsed = if (forced) ToolParse.None else ToolCallParser.parse(reply)
             when (parsed) {
                 is ToolParse.None -> {
-                    val answer = ToolCallParser.stripCalls(clean(reply)).take(MAX_FINAL)
+                    val answer = ToolCallParser.stripCalls(clean(reply)).takeWhole(MAX_FINAL)
                         .ifBlank { "The task ended without a final answer." }
                     // A sub-task's answer is shown on its own step in the parent log.
                     if (top) host.onStep(AgentStep(counter.next++, AgentStepKind.FINAL, answer, status = AgentStepStatus.DONE))
@@ -173,6 +174,7 @@ class AgentRuntime(
                 }
                 is ToolParse.Call -> {
                     toolSteps++
+                    malformed = 0 // only mistakes in a row end the task
                     val call = parsed.call
                     val thought = tag + ToolCallParser.displayText(clean(reply)).trim().take(MAX_THOUGHT)
                     val result = when {
@@ -318,8 +320,8 @@ class AgentRuntime(
         }
         val sub = loop(subGoal, AgentConfig(subSteps), host, counter, subTools, top = false, role = role)
         val text = when (sub.outcome) {
-            AgentOutcome.COMPLETED -> "Sub-task finished. Its answer:\n" + sub.answer.take(MAX_SUB_ANSWER)
-            AgentOutcome.STEP_LIMIT -> "Sub-task ran out of steps. Its partial answer:\n" + sub.answer.take(MAX_SUB_ANSWER)
+            AgentOutcome.COMPLETED -> "Sub-task finished. Its answer:\n" + sub.answer.takeWhole(MAX_SUB_ANSWER)
+            AgentOutcome.STEP_LIMIT -> "Sub-task ran out of steps. Its partial answer:\n" + sub.answer.takeWhole(MAX_SUB_ANSWER)
             else -> "error: the sub-task failed"
         }
         host.onStep(
@@ -395,7 +397,7 @@ class AgentRuntime(
     }
 
     private fun push(history: List<AgentTurn>, prompt: String, reply: String): List<AgentTurn> =
-        (history + AgentTurn("user", prompt) + AgentTurn("assistant", reply.trim().take(MAX_REPLY)))
+        (history + AgentTurn("user", prompt) + AgentTurn("assistant", reply.trim().takeWhole(MAX_REPLY)))
             .takeLast(MAX_HISTORY)
 
     private fun clean(reply: String): String {

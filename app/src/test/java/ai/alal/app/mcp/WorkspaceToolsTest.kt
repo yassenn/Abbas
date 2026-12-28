@@ -312,4 +312,22 @@ class WorkspaceToolsTest {
         assertTrue(host.asked.isEmpty())
         assertTrue(host.steps.last { it.kind == AgentStepKind.TOOL }.resultSnippet!!.contains("alpha"))
     }
+
+    @Test fun filesThatAreNotUtf8AreNeverChanged() {
+        val latin1 = "caf\u00E9 beta\n".toByteArray(Charsets.ISO_8859_1)
+        val f = File(docs, "old.txt").apply { writeBytes(latin1) }
+        assertTrue(call("edit_file", args("path" to "Docs/old.txt", "find" to "beta", "replace" to "x")).contains("UTF-8"))
+        assertTrue(call("write_file", args("path" to "Docs/old.txt", "content" to "x", "append" to true)).contains("UTF-8"))
+        assertTrue(latin1.contentEquals(f.readBytes()))
+        // Reading it is still fine.
+        assertTrue(call("read_file", args("path" to "Docs/old.txt")).contains("beta"))
+    }
+
+    @Test fun editAndAppendKeepTheByteOrderMark() {
+        val f = File(docs, "bom.csv").apply { writeText("\uFEFFname\nana\n") }
+        call("edit_file", args("path" to "Docs/bom.csv", "find" to "ana", "replace" to "eva"))
+        assertEquals("\uFEFFname\neva\n", f.readText())
+        call("write_file", args("path" to "Docs/bom.csv", "content" to "bob\n", "append" to true))
+        assertEquals("\uFEFFname\neva\nbob\n", f.readText())
+    }
 }
