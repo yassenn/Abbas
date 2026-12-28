@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -1359,31 +1360,46 @@ class ChatViewModel(
             .mapNotNull { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }
             .toMap()
 
-    private fun setActionState(key: String, state: String) {
-        val updated = (_actionStates.value + (key to state)).entries.toList().takeLast(500)
-            .associate { it.key to it.value }
-        _actionStates.value = updated
-        prefs.edit().putStringSet("action_states", updated.map { "${it.key}=${it.value}" }.toSet()).apply()
+    /** Sets the card's state, or clears it when [state] is null. */
+    private fun setActionState(key: String, state: String?) {
+        val updated = _actionStates.updateAndGet { ActionStates.with(it, key, state) }
+        prefs.edit().putStringSet("action_states", ActionStates.persisted(updated)).apply()
     }
 
     fun confirmAction(key: String, action: PhoneAction) {
+        // Claimed before anything runs, so a second tap (or two at once) finds it running
+        // and does nothing: one confirmation sends one SMS.
+        var previous: String? = null
+        while (true) {
+            val current = _actionStates.value
+            val claimed = ActionStates.claim(current, key) ?: return
+            previous = current[key]
+            if (_actionStates.compareAndSet(current, claimed)) break
+        }
         viewModelScope.launch(Dispatchers.IO) {
-            if (!PhoneActionParser.isAllowed(action, personalSettings.writeCapabilities())) {
-                _errors.emit("That action is turned off. Enable it in Summaries & To-dos → Write access.")
-                return@launch
-            }
+            // What the card goes back to if the action never ran.
+            var outcome = previous
             try {
+                if (!PhoneActionParser.isAllowed(action, personalSettings.writeCapabilities())) {
+                    _errors.emit("That action is turned off. Enable it in Summaries & To-dos → Write access.")
+                    return@launch
+                }
                 val status = PhoneActionExecutor.execute(context, action)
-                setActionState(key, "done")
+                outcome = ActionStates.DONE
+                setActionState(key, outcome)
                 _errors.emit(status)
             } catch (e: Exception) {
-                setActionState(key, "failed: ${e.message ?: "unknown error"}")
+                outcome = "${ActionStates.FAILED_PREFIX}: ${e.message ?: "unknown error"}"
+                setActionState(key, outcome)
                 _errors.emit("Couldn't do that: ${e.message ?: "unknown error"}")
+            } finally {
+                // Never left as running: the card always ends done, failed (Retry) or as it was.
+                if (_actionStates.value[key] == ActionStates.RUNNING) setActionState(key, outcome)
             }
         }
     }
 
-    fun dismissAction(key: String) = setActionState(key, "dismissed")
+    fun dismissAction(key: String) = setActionState(key, ActionStates.DISMISSED)
 
     /** Session of the reply being generated; set with [_generatingMessage]. */
     @Volatile
