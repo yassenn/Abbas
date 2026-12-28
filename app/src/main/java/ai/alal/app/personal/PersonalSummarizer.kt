@@ -56,7 +56,7 @@ object PersonalSummarizer {
             settings.afterSave.hold()
             return try {
                 val items = block()
-                val added = if (items.isEmpty()) 0 else dao.insertCurrent(items)
+                val added = if (items.isEmpty()) 0 else dao.insertCurrent(items, System.currentTimeMillis())
                 settings.afterSave.commit()
                 added
             } catch (e: CancellationException) {

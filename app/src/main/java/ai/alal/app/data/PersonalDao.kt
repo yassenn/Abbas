@@ -80,7 +80,7 @@ interface PersonalDao {
      * or cancelled) goes. Returns how many items are new.
      */
     @Transaction
-    suspend fun insertCurrent(items: List<IngestedItemEntity>, now: Long = System.currentTimeMillis()): Int {
+    suspend fun insertCurrent(items: List<IngestedItemEntity>, now: Long): Int {
         val events = items.filter { it.source == PersonalSource.CALENDAR.name }
         // Only up to the last event that was read: the calendar gives a limited number.
         if (events.isNotEmpty()) {
