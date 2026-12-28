@@ -125,7 +125,7 @@ data class TodoEntity(
 
 /**
  * A raw location fix, recorded every ~15 minutes while the Location source is on.
- * Clustered into places/visits by PlaceAnalyzer; pruned after 30 days.
+ * Clustered into places/visits by PlaceAnalyzer; kept until the user erases it.
  */
 @Entity(tableName = "location_points", indices = [Index("time")])
 data class LocationPointEntity(
