@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
@@ -458,6 +459,15 @@ class ChatViewModel(
 
     init {
         llmEngineManager.uiAttached = true
+        // Saved data that had to be set aside is said once, when the screen can show it.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val notice = ai.alal.app.data.AppDatabase.pendingNotice(context) ?: return@launch
+                _errors.subscriptionCount.first { it > 0 }
+                _errors.emit(notice)
+                ai.alal.app.data.AppDatabase.noticeShown(context)
+            }
+        }
         // Slash commands of the enabled plugins, read once so typing one needs no database read.
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
