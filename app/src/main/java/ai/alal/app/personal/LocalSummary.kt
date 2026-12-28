@@ -15,6 +15,7 @@ import ai.alal.app.data.IngestedItemEntity
 import ai.alal.app.data.SummaryLinkEntity
 import ai.alal.app.data.SummaryPromptEntity
 import kotlinx.coroutines.flow.first
+import ai.alal.app.inference.GenerationTicket
 import ai.alal.app.inference.LlamaEngineManager
 import kotlinx.coroutines.CancellationException
 
@@ -62,11 +63,12 @@ class LocalSummaryGenerator(
 
     override suspend fun generate(system: String, prompt: String): String {
         val raw = StringBuilder()
+        val ticket = GenerationTicket()
         try {
-            engine.generateResponse(prompt = prompt, messageHistory = emptyList(), settings = settings, systemPrompt = system)
+            engine.generateResponse(prompt = prompt, messageHistory = emptyList(), settings = settings, systemPrompt = system, ticket = ticket)
                 .collect { raw.append(it) }
         } catch (e: CancellationException) {
-            engine.stopGeneration()
+            engine.stopGeneration(ticket)
             throw e
         }
         return raw.toString().replace(Regex("(?s)<think>.*?</think>"), "").trim()

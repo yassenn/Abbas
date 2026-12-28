@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import ai.alal.app.BuildConfig
 import ai.alal.app.inference.PromptLayout
+import ai.alal.app.inference.GenerationTicket
 import ai.alal.app.inference.LlamaEngineManager
 import ai.alal.app.personal.PersonalSettings
 import ai.alal.app.personal.PersonalSummarizer
@@ -860,7 +861,7 @@ class ChatViewModel(
     fun deleteSession(sessionId: String) {
         // Never let a reply that is still generating be saved into a chat being deleted.
         if (generatingSessionId == sessionId) {
-            llmEngineManager.stopGeneration()
+            stopReply()
             _generatingMessage.value = null
             generatingSessionId = null
         }
@@ -933,6 +934,8 @@ class ChatViewModel(
         val cloud = activeCloud()
 
         // --- SHOW "THINKING" PLACEHOLDER IMMEDIATELY (so user knows something is happening) ---
+        val ticket = GenerationTicket()
+        replyTicket = ticket
         generatingSessionId = sessionId
         _generatingMessage.value = ChatMessage(
             id = botMessageId,
@@ -1095,7 +1098,7 @@ class ChatViewModel(
             // Stop (or a chat switch) during retrieval removed the placeholder: do not start
             // generating an answer the user already cancelled.
             if (_generatingMessage.value?.id != botMessageId) return@launch
-            generateInternal(text, sessionId, botMessageId, finalContext, trace, cloud)
+            generateInternal(text, sessionId, botMessageId, finalContext, trace, cloud, ticket)
         }
     }
 
@@ -1111,7 +1114,7 @@ class ChatViewModel(
     }
 
     fun stopGeneration() {
-        llmEngineManager.stopGeneration()
+        stopReply()
         cloudJob?.cancel()
         // The chat the reply was asked in, which may no longer be the one on screen.
         val sessionId = generatingSessionId ?: _currentSessionId.value ?: return
@@ -1386,6 +1389,18 @@ class ChatViewModel(
     @Volatile
     private var generatingSessionId: String? = null
 
+    /** The Stop of the reply being prepared or generated; set with [_generatingMessage]. */
+    @Volatile
+    private var replyTicket: GenerationTicket? = null
+
+    /**
+     * Stops the chat's own reply and nothing else. The engine is shared with background
+     * summaries and scheduled agent runs, which a chat switch or the Stop button must not cut.
+     */
+    private fun stopReply() {
+        replyTicket?.let { llmEngineManager.stopGeneration(it) }
+    }
+
     /** Applies [change] only while the generating message is still the one with [id]. */
     private fun updateGenerating(id: String, change: (ChatMessage) -> ChatMessage) {
         _generatingMessage.update { m -> if (m != null && m.id == id) change(m) else m }
@@ -1456,9 +1471,12 @@ class ChatViewModel(
         botMessageId: String? = null,
         context: String = "",
         trace: ai.alal.app.perf.PerfTrace = ai.alal.app.perf.PerfTrace(),
-        cloud: ai.alal.app.cloud.CloudTarget? = null
+        cloud: ai.alal.app.cloud.CloudTarget? = null,
+        replyTicket: GenerationTicket? = null
     ) {
         val effectiveId = botMessageId ?: UUID.randomUUID().toString()
+        // Regenerate comes here without a ticket: it gets its own.
+        val ticket = replyTicket ?: GenerationTicket().also { this.replyTicket = it }
         generatingSessionId = sessionId
         // Only set generating message if not already showing (e.g. from regenerate which doesn't pre-set it)
         if (_generatingMessage.value?.id != effectiveId) {
@@ -1574,7 +1592,7 @@ class ChatViewModel(
                             cloud, systemContext, turnHistory.map { it.role to it.content }, turnPrompt,
                             effective.temperature, effective.topP, effective.maxTokens
                         )
-                    } else llmEngineManager.generateResponse(turnPrompt, turnHistory, effective, systemContext)
+                    } else llmEngineManager.generateResponse(turnPrompt, turnHistory, effective, systemContext, ticket)
                     stream.collect { chunk ->
                         streamed.append(chunk)
                         tokenCount += 1
@@ -1806,7 +1824,7 @@ class ChatViewModel(
     /** Delete every chat session, its messages and its attached documents, then start fresh. */
     fun clearAllChats() {
         // Drop (do not save) a reply still streaming: its chat is being deleted.
-        llmEngineManager.stopGeneration()
+        stopReply()
         _generatingMessage.value = null
         generatingSessionId = null
         viewModelScope.launch(Dispatchers.IO + exceptionHandler) {

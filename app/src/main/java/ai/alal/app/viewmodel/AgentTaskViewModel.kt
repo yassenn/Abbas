@@ -26,6 +26,7 @@ import ai.alal.app.data.AgentSkillEntity
 import ai.alal.app.data.AgentTaskEntity
 import ai.alal.app.data.AppDatabase
 import ai.alal.app.data.GenerationSettings
+import ai.alal.app.inference.GenerationTicket
 import ai.alal.app.inference.LlamaEngineManager
 import ai.alal.app.mcp.AgentConfig
 import ai.alal.app.mcp.AgentHost
@@ -123,6 +124,8 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
         dao.recentTasks(30).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private var job: Job? = null
+    /** The Stop of the model call in progress. Its own, so it never ends a chat reply or a summary. */
+    @Volatile private var ticket = GenerationTicket()
     @Volatile private var approval: CompletableDeferred<ApprovalDecision>? = null
     private val redirects = ArrayList<String>()
 
@@ -594,7 +597,7 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stop() {
-        engine.stopGeneration()
+        engine.stopGeneration(ticket)
         approval?.cancel()
         job?.cancel()
     }
@@ -636,7 +639,8 @@ class AgentTaskViewModel(app: Application) : AndroidViewModel(app) {
                 prompt,
                 history.map { LlamaEngineManager.ChatMessage(role = it.role, content = it.content) },
                 GenerationSettings(temperature = 0.3f, maxTokens = 1024, enableThinking = false),
-                system
+                system,
+                GenerationTicket().also { ticket = it }
             )
 
         override suspend fun onStep(step: AgentStep) {

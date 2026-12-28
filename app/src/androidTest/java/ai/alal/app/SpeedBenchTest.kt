@@ -10,6 +10,7 @@ import ai.alal.app.data.ModelConfig
 import ai.alal.app.data.builtInModels
 import ai.alal.app.inference.PromptLayout
 import ai.alal.app.inference.CpuTopology
+import ai.alal.app.inference.GenerationTicket
 import ai.alal.app.inference.LlamaEngineManager
 import ai.alal.app.inference.ModelCatalog
 import ai.alal.app.voice.neural.NeuralTtsEngine
@@ -81,12 +82,13 @@ class SpeedBenchTest {
         var first = -1L
         var firstAt = 0L
         var n = 0
-        engine.generateResponse(prompt, history, settings, system).takeWhile { n < maxTokens }.collect { piece ->
+        val ticket = GenerationTicket()
+        engine.generateResponse(prompt, history, settings, system, ticket).takeWhile { n < maxTokens }.collect { piece ->
             if (first < 0) { first = ms(start); firstAt = System.nanoTime() }
             n += 1
             out.append(piece)
         }
-        engine.stopGeneration()
+        engine.stopGeneration(ticket)
         return Triple(first, n, if (n > 1) ms(firstAt) else 0L)
     }
 
@@ -157,12 +159,13 @@ class SpeedBenchTest {
         var sentenceMs = -1L
         val settings = GenerationSettings(seed = 7, maxTokens = 80, enableThinking = false)
         var k = 0
-        engine.generateResponse(Q2, emptyList(), settings, SYSTEM).takeWhile { sentenceMs < 0 && k < 80 }.collect { piece ->
+        val ticket = GenerationTicket()
+        engine.generateResponse(Q2, emptyList(), settings, SYSTEM, ticket).takeWhile { sentenceMs < 0 && k < 80 }.collect { piece ->
             k += 1
             s.append(piece)
             if (s.length > 12 && s.trimEnd().lastOrNull()?.let { it == '.' || it == '!' || it == '?' } == true) sentenceMs = ms(sentenceStart)
         }
-        engine.stopGeneration()
+        engine.stopGeneration(ticket)
         if (sentenceMs >= 0) report("first_sentence_ms", sentenceMs)
         engine.release()
         CpuTopology.override = null
