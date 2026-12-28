@@ -30,7 +30,9 @@ internal object CalendarChanges {
 
     data class Plan(val insert: List<IngestedItemEntity>, val reword: List<Reword>)
 
-    private val times = Regex("[A-Z][a-z]{2} \\d{1,2} [A-Z][a-z]{2} (\\d{2}):(\\d{2})\u2013(\\d{2}):(\\d{2})")
+    private val time = Regex(
+        "[A-Z][a-z]{2} \\d{1,2} [A-Z][a-z]{2} (?:(\\d{2}):(\\d{2})\u2013(\\d{2}):(\\d{2})|\\(all day\\))"
+    )
 
     private fun words(body: String) = body.removePrefix(COMING).removePrefix(GONE)
 
@@ -38,9 +40,14 @@ internal object CalendarChanges {
      * The event without the time zone its hours were written in: only how long it takes. When it
      * starts is part of the key. Else every event would look changed after a flight.
      */
-    private fun event(body: String): String = times.replace(words(body)) { m ->
+    private fun event(item: IngestedItemEntity): String {
+        val text = words(item.body)
+        // Only the time after the title: a title can have a time in it, which is the user's text.
+        val m = time.find(text, if (text.startsWith(item.title.orEmpty())) item.title.orEmpty().length else 0) ?: return text
         val (h1, m1, h2, m2) = m.destructured
-        "${((h2.toInt() * 60 + m2.toInt()) - (h1.toInt() * 60 + m1.toInt()) + 1440) % 1440} min"
+        val length = if (h1.isEmpty()) "all day"
+        else "${((h2.toInt() * 60 + m2.toInt()) - (h1.toInt() * 60 + m1.toInt()) + 1440) % 1440} min"
+        return text.replaceRange(m.range, length)
     }
 
     /** The start in a key ("cal:id:start" or "cal:id:start:version"), or null. */
@@ -58,14 +65,16 @@ internal object CalendarChanges {
         for (item in read) {
             val first = byKey[item.sourceKey]
             // The first version keeps the plain key, which older versions of the app also used.
-            val key = if (first == null || event(first.body) == event(item.body)) item.sourceKey
-            else "${item.sourceKey}:${textKey(event(item.body))}"
+            val key = if (first == null || event(first) == event(item)) item.sourceKey
+            else "${item.sourceKey}:${textKey(event(item))}"
             if (!current.add(key)) continue
             val row = byKey[key]
             if (row == null) insert += item.copy(sourceKey = key)
             // It is back in the calendar, or the phone is in another time zone.
             else if (row.body != item.body) reword += Reword(row.id, item.body, news = row.body.startsWith(GONE))
         }
+        // Nothing at all is more often a calendar that is still syncing than a week of cancellations.
+        if (read.isEmpty()) return Plan(insert, reword)
         for (row in stored) {
             val start = startOf(row.sourceKey) ?: continue
             if (start > now && start < until && row.sourceKey !in current && row.body.startsWith(COMING)) {
