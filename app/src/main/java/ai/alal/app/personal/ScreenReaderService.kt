@@ -10,6 +10,7 @@ import ai.alal.app.BuildConfig
 import ai.alal.app.data.AppDatabase
 import ai.alal.app.data.IngestedItemEntity
 import ai.alal.app.data.PersonalSource
+import ai.alal.app.personal.index.PersonalIndexWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,7 +60,8 @@ class ScreenReaderService : AccessibilityService() {
             )
             scope.launch {
                 try {
-                    AppDatabase.getInstance(applicationContext).personalDao().insertItems(listOf(item))
+                    val added = AppDatabase.getInstance(applicationContext).personalDao().insertItems(listOf(item))
+                    if (added.any { it != -1L }) PersonalIndexWorker.enqueueLater(applicationContext)
                 } catch (e: Exception) {
                     if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Screen insert failed", e)
                 }
@@ -76,7 +78,8 @@ class ScreenReaderService : AccessibilityService() {
         val t = node.text?.toString()?.trim().orEmpty()
         val d = node.contentDescription?.toString()?.trim().orEmpty()
         val piece = if (t.isNotEmpty()) t else if (node.childCount == 0) d else ""
-        if (piece.isNotEmpty() && piece.length > 1) out.append(piece).append('\n')
+        // One-time codes are never stored, even encrypted.
+        if (piece.length > 1 && !PersonalSummarizer.isNoiseText(piece)) out.append(piece).append('\n')
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             collect(child, out, depth + 1)
@@ -137,6 +140,7 @@ class ScreenReaderService : AccessibilityService() {
             }
             captured++
         }
+        if (captured > 0) PersonalIndexWorker.enqueue(applicationContext)
         packageManager.getLaunchIntentForPackage(packageName)?.let {
             startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }

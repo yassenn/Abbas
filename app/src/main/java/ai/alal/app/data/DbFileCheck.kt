@@ -9,7 +9,7 @@ import java.io.File
  */
 internal object DbFileCheck {
     /** The schema version Room is built with. */
-    const val VERSION = 15
+    const val VERSION = 16
 
     /** The oldest version a chain of migrations leads from. */
     const val OLDEST_MIGRATABLE = 2

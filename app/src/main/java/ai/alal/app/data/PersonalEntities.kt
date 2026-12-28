@@ -34,7 +34,8 @@ enum class PersonalSource(val label: String) {
     indices = [
         Index(value = ["sourceKey"], unique = true),
         Index("timestamp"),
-        Index("summarized")
+        Index("summarized"),
+        Index(value = ["source", "timestamp"])
     ]
 )
 data class IngestedItemEntity(

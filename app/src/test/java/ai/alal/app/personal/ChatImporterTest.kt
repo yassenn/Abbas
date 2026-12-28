@@ -34,4 +34,20 @@ class ChatImporterTest {
         assertEquals(21, c.get(Calendar.HOUR_OF_DAY))
         assertEquals(Calendar.DECEMBER, c.get(Calendar.MONTH))
     }
+
+    @Test
+    fun aLaterExportExtendsTheDayInsteadOfLosingNewMessages() {
+        val morning = ChatImporter.ChatLine("WhatsApp", "Ana", "Ana", 1_700_000_000_000, "Hello")
+        val later = ChatImporter.ChatLine("WhatsApp", "Ana", "Issa", 1_700_000_060_000, "Hi there")
+        val first = ChatImporter.toItems(listOf(morning)).single()
+        val second = ChatImporter.toItems(listOf(morning, later)).single()
+        assertEquals("same day, same item", first.sourceKey, second.sourceKey)
+        assertEquals(true, second.body.startsWith(first.body) && second.body.length > first.body.length)
+    }
+
+    @Test
+    fun oneTimeCodesAreNotImported() {
+        val code = ChatImporter.ChatLine("WhatsApp", "Bank", "Bank", 1_700_000_000_000, "Your verification code is 482913")
+        assertEquals(0, ChatImporter.toItems(listOf(code)).size)
+    }
 }

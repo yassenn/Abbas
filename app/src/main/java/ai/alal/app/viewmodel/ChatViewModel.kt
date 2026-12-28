@@ -32,6 +32,7 @@ import kotlinx.coroutines.Job
 import ai.alal.app.mcp.ChatToolLoop
 import ai.alal.app.personal.index.ChatContextBuilder
 import ai.alal.app.personal.index.ContextPolicy
+import ai.alal.app.personal.index.WebGate
 import ai.alal.app.personal.index.PersonalIndex
 import ai.alal.app.mcp.PersonalMcp
 import ai.alal.app.mcp.ToolCallParser
@@ -87,7 +88,9 @@ class ChatViewModel(
     val errors: SharedFlow<String> = _errors.asSharedFlow()
 
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
-        android.util.Log.e("ChatViewModel", "Unhandled exception", throwable)
+        // Class name only: exception messages can carry user content.
+        android.util.Log.e("ChatViewModel", "Unhandled exception: ${throwable.javaClass.simpleName}")
+        if (BuildConfig.DEBUG) android.util.Log.d("ChatViewModel", "Details", throwable)
         viewModelScope.launch {
             _errors.emit(throwable.localizedMessage ?: "An unexpected error occurred")
             // Also update UI state if we are not in Ready mode (e.g. during initial loading)
@@ -995,8 +998,7 @@ class ChatViewModel(
             val searchQuery = retrievalQuery(text)
             // Questions about the user's own phone data never go to the web, so personal
             // names and details aren't sent to a search engine.
-            val personalOnly = personalSettings.anySourceEnabled && phoneWords.containsMatchIn(text) &&
-                !explicitWebWords.containsMatchIn(text)
+            val personalOnly = personalSettings.anySourceEnabled && WebGate.staysOnPhone(text)
             var webContext = ""
             if (_isWebSearchEnabled.value && !personalOnly) {
                 webContext = try {
@@ -1054,7 +1056,8 @@ class ChatViewModel(
                 AutoData("", false)
             }
             val autoPhoneData = auto.text
-            lastGateFired = auto.gate
+            // The lookup tools are for questions about the phone, also when nothing is added on its own.
+            lastGateFired = auto.gate || (cloud == null && ContextPolicy.aboutPhone(text, knownName))
             // Recent activity is only added to a question that is about the phone (or asks for a
             // phone action). Everyday words such as "day", "work" or "say" used to pull in
             // thousands of tokens that the model then had to read before its first word.
@@ -1183,13 +1186,7 @@ class ChatViewModel(
     private val personalDao = ai.alal.app.data.AppDatabase.getInstance(context).personalDao()
     private val phoneToolServer by lazy { PersonalMcp.create(personalDao) }
 
-    private val phoneWords = Regex(
-        "\\b(messages?|texts|sms|whatsapp|telegram|signal|calls?|called|missed|voicemail|notifications?|" +
-            "e-?mails?|mail|inbox|documents?|downloads?|files|pdfs?|today|yesterday|this week|" +
-            "summar\\w*|digest|to-?dos?|tasks?|said|say|says|told|talk\\w*|conversations?|chats?|dms?|inbox|" +
-            "instagram|facebook|twitter|linkedin|tiktok|snapchat|discord|outlook|gmail|tuta)\\b",
-        RegexOption.IGNORE_CASE
-    )
+    private val phoneWords = WebGate.phoneWords
 
     /**
      * Recent phone activity + open to-dos for questions like "summarize my messages
@@ -1329,10 +1326,6 @@ class ChatViewModel(
         }.trim()
     }
 
-    private val explicitWebWords = Regex(
-        "\\b(search|google|online|web|internet|news|latest|price|weather|look up)\\b",
-        RegexOption.IGNORE_CASE
-    )
     private val followUpWords = Regex(
         "^(and|but|also|what about|how about|then|so)\\b|\\b(it|that|this|they|them|he|she|those|these|there)\\b",
         RegexOption.IGNORE_CASE

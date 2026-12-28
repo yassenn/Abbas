@@ -25,11 +25,35 @@ interface PersonalDataSource {
     suspend fun points(since: Long, until: Long, limit: Int): List<LocationPointEntity>
 }
 
+/**
+ * Items for the words of [term]. The exact phrase comes first; when nothing contains it, items
+ * with some of the words are returned, those with the most words first, then the newest.
+ * [find] looks for one piece of text (null = everything), newest first.
+ */
+internal suspend fun searchWords(
+    term: String?, limit: Int, find: suspend (String?, Int) -> List<IngestedItemEntity>
+): List<IngestedItemEntity> {
+    val phrase = find(term, limit)
+    if (term == null || phrase.isNotEmpty()) return phrase
+    val all = term.split(Regex("[^\\p{L}\\p{N}@._+-]+")).map { it.trim('.', '-', '_') }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    // Short words ("to", "la") are in nearly every item.
+    val words = all.filter { it.length >= 3 }.ifEmpty { all }.take(MAX_SEARCH_WORDS)
+    if (words.isEmpty() || words == listOf(term)) return phrase
+    val hits = LinkedHashMap<Long, Pair<IngestedItemEntity, Int>>()
+    for (word in words) for (item in find(word, limit * 4)) {
+        hits[item.id] = item to (hits[item.id]?.second ?: 0) + 1
+    }
+    return hits.values.sortedWith(compareByDescending<Pair<IngestedItemEntity, Int>> { it.second }.thenByDescending { it.first.timestamp })
+        .take(limit).map { it.first }
+}
+
+private const val MAX_SEARCH_WORDS = 6
+
 class RoomPersonalDataSource(private val dao: PersonalDao) : PersonalDataSource {
     override suspend fun sourceStats() = dao.sourceStats()
 
     override suspend fun items(term: String?, source: String?, since: Long, until: Long, limit: Int) =
-        dao.queryItems(likePattern(term), source, since, until, limit)
+        searchWords(term, limit) { t, n -> dao.queryItems(likePattern(t), source, since, until, n) }
 
     override suspend fun item(id: Long) = dao.itemById(id)
     override suspend fun todos(includeDone: Boolean, limit: Int) = dao.todosForTools(includeDone, limit)

@@ -1,9 +1,10 @@
 package ai.alal.app.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "messages")
+@Entity(tableName = "messages", indices = [Index(value = ["sessionId", "timestamp"])])
 data class MessageEntity(
     @PrimaryKey val id: String,
     val sessionId: String,

@@ -237,6 +237,7 @@ class SpeechOutput(context: Context) {
                 .build()
         )
         engine.setOnUtteranceProgressListener(progressListener)
+        systemReady = true
         _availability.value = TtsAvailability.Ready
     }
 
@@ -296,6 +297,10 @@ class SpeechOutput(context: Context) {
     @Volatile private var stream: SpeechStream? = null
     @Volatile private var streamId: String? = null
     @Volatile private var streamNeural = false
+    /** Speed of a stream whose voice is not chosen yet; null once it is. */
+    @Volatile private var undecidedRate: Float? = null
+    /** The system voice was set up, whether or not a neural one is installed. */
+    @Volatile private var systemReady = false
 
     /**
      * A voice conversation opened or closed. While open, the voice is loaded ahead of the
@@ -309,9 +314,7 @@ class SpeechOutput(context: Context) {
 
     /** Speaks a finished text. */
     fun speak(messageId: String, text: String, rate: Float) {
-        // Arabic text read with an English voice is noise: use the Darija voice when it is installed.
-        val arabic = if (languageHint == null && ArabicScript.isMostlyArabic(text)) languagePack("ary") else null
-        if (!beginStream(messageId, rate, arabic)) return
+        if (!beginStream(messageId, rate)) return
         endStream(messageId, text)
     }
 
@@ -319,10 +322,42 @@ class SpeechOutput(context: Context) {
      * Starts speaking a reply that is still being written. Follow with [feed] each time the
      * text grows and [endStream] when it is complete. Returns false when nothing can speak.
      */
-    fun beginStream(messageId: String, rate: Float, forcePack: VoicePack? = null): Boolean {
+    fun beginStream(messageId: String, rate: Float): Boolean {
         if (disposed) return false
-        val pack = forcePack ?: activeNeuralPack()
-        if (pack == null && (tts == null || _availability.value != TtsAvailability.Ready)) return false
+        val pack = activeNeuralPack()
+        if (pack == null && !systemVoiceReady()) return false
+        if (languageHint == null && languagePack("ary") != null) {
+            // Arabic text read with an English voice is noise, and so is the reverse: the voice is
+            // chosen once the first words show the language.
+            stop()
+            generation++
+            _neuralError.value = null
+            streamId = messageId
+            undecidedRate = rate
+            _speakingMessageId.value = messageId
+            return true
+        }
+        return openStream(messageId, rate, pack)
+    }
+
+    private fun systemVoiceReady(): Boolean = tts != null && systemReady
+
+    /** The voice for [text] when both an Arabic and another voice could speak. Null is the system voice. */
+    private fun packFor(text: String): VoicePack? {
+        if (ArabicScript.isMostlyArabic(text)) return languagePack("ary")
+        val pack = activeNeuralPack()
+        if (!isArabicPack(pack)) return pack
+        return packManager.installed().firstOrNull { !isArabicPack(it) } ?: if (systemVoiceReady()) null else pack
+    }
+
+    /** Chooses the voice of a stream that waited for its first words. False when there is no stream to feed. */
+    private fun decideVoice(messageId: String, text: String, complete: Boolean): Boolean {
+        val rate = undecidedRate ?: return true
+        if (!complete && text.count { it.isLetter() } < LETTERS_TO_DECIDE) return false
+        return openStream(messageId, rate, packFor(text))
+    }
+
+    private fun openStream(messageId: String, rate: Float, pack: VoicePack?): Boolean {
         stop()
         val gen = ++generation
         _neuralError.value = null
@@ -350,13 +385,13 @@ class SpeechOutput(context: Context) {
 
     /** [fullText] is the whole reply so far. Sentences that are complete are queued. */
     fun feed(messageId: String, fullText: String) {
-        if (streamId != messageId) return
+        if (streamId != messageId || !decideVoice(messageId, fullText, complete = false)) return
         val s = stream ?: return
         queue(s.push(fullText))
     }
 
     fun endStream(messageId: String, fullText: String) {
-        if (streamId != messageId) return
+        if (streamId != messageId || !decideVoice(messageId, fullText, complete = true)) return
         val s = stream ?: return
         queue(s.finish(fullText))
         stream = null
@@ -400,6 +435,7 @@ class SpeechOutput(context: Context) {
         generation++
         stream = null
         streamId = null
+        undecidedRate = null
         sysInputEnded = true
         neuralSpeaker.stop()
         try {
@@ -424,3 +460,6 @@ class SpeechOutput(context: Context) {
         _speakingMessageId.value = null
     }
 }
+
+/** Letters of a reply that are seen before its voice is chosen. */
+private const val LETTERS_TO_DECIDE = 12

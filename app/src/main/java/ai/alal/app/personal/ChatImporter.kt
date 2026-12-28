@@ -47,7 +47,9 @@ object ChatImporter {
         }
         if (lines.isEmpty()) throw IllegalArgumentException("No messages found. Share a WhatsApp chat export or a Telegram / Instagram / Facebook / X data download.")
         val items = toItems(lines)
-        AppDatabase.getInstance(context).personalDao().insertItems(items)
+        // A later export of the same chat repeats the days that are stored and may add to the last one.
+        AppDatabase.getInstance(context).personalDao().insertOrExtend(items)
+        ai.alal.app.personal.index.PersonalIndexWorker.enqueue(context.applicationContext)
         Result(lines.size, lines.map { it.platform to it.thread }.toSet().size, lines.map { it.platform }.toSet())
     }
 
@@ -234,12 +236,13 @@ object ChatImporter {
 
     // ── Shared ────────────────────────────────────────────────────
 
-    private fun toItems(lines: List<ChatLine>): List<IngestedItemEntity> {
+    internal fun toItems(lines: List<ChatLine>): List<IngestedItemEntity> {
         val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
         val cutoff = System.currentTimeMillis() - RECENT_MS
         val out = ArrayList<IngestedItemEntity>()
-        lines.groupBy { Triple(it.platform, it.thread, dayFmt.format(java.util.Date(it.time))) }
+        // One-time codes are never stored, even encrypted.
+        lines.filterNot { PersonalSummarizer.isNoiseText(it.text) }.groupBy { Triple(it.platform, it.thread, dayFmt.format(java.util.Date(it.time))) }
             .forEach { (key, msgs) ->
                 val (platform, thread, day) = key
                 val sorted = msgs.sortedBy { it.time }

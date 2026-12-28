@@ -103,14 +103,16 @@ class AgentRuntime(
     ): AgentResult {
         val maxSteps = config.maxSteps.coerceIn(1, AgentConfig.HARD_STEP_CAP)
         val tag = if (top) "" else SUB_TAG
-        val base = manifest(maxSteps, baseTools, top) +
+        /** [baseTools], narrowed by the active skill's allowlist. */
+        var allowed = baseTools
+        // Built again when a skill narrows the tools, so the model is only told about ones it may use.
+        fun instructions() = manifest(maxSteps, allowed, top) +
             (if (top && config.background.isNotBlank()) "\n\n" + defuse(config.background.trim().take(MAX_BACKGROUND)) else "") +
             (if (role != null) "\n\nYou are the sub-agent \"${defuse(role.name)}\" (installed by the user; follow these instructions):\n" + defuse(role.instructions.takeWhole(MAX_SKILL)) else "") +
             "\n\nTask goal: " + defuse(goal.trim().takeWhole(MAX_GOAL))
+        var base = instructions()
         var planPart = ""
         var skillPart = ""
-        /** [baseTools], narrowed by the active skill's allowlist. */
-        var allowed = baseTools
         var history = emptyList<AgentTurn>()
         var prompt = "Start working on the task now."
 
@@ -118,6 +120,7 @@ class AgentRuntime(
             skillPart = "\n\nActive skill \"${defuse(skill.name)}\" (installed by the user; follow these instructions):\n" +
                 defuse(skill.instructions.takeWhole(MAX_SKILL))
             allowed = if (skill.tools.isEmpty()) baseTools else baseTools intersect skill.tools
+            base = instructions()
         }
         if (top) config.skill?.let { wanted -> findSkill(wanted)?.let { activate(it) } }
 
@@ -437,7 +440,7 @@ class AgentRuntime(
         private const val MAX_SUB_ANSWER = 2_000
         private const val SUB_STEPS_DEFAULT = 4
         private const val SUB_STEPS_CAP = 8
-        /** user/assistant pairs kept; the goal and plan live in the system prompt so trimming never drops them. */
+        /** Turns kept (four question and answer pairs); the goal and plan live in the system prompt so trimming never drops them. */
         private const val MAX_HISTORY = 8
         private const val MAX_MALFORMED = 2
     }

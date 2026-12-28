@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 data class SourceCount(val source: String, val count: Int)
@@ -44,8 +45,22 @@ interface PersonalDao {
     @Query("SELECT source, COUNT(*) AS count FROM ingested_items GROUP BY source")
     fun countsBySource(): Flow<List<SourceCount>>
 
-    /** Summarised items older than [cutoff] have served their purpose. */
-    @Query("DELETE FROM ingested_items WHERE summarized = 1 AND timestamp < :cutoff")
+    /** Drops a stored item whose text has grown since, so the longer one can take its place. */
+    @Query("DELETE FROM ingested_items WHERE sourceKey = :sourceKey AND length(body) < :length")
+    suspend fun deleteShorter(sourceKey: String, length: Int)
+
+    /** Stores [items]; one that is stored already is replaced when it has more text now. */
+    @Transaction
+    suspend fun insertOrExtend(items: List<IngestedItemEntity>) {
+        for (item in items) deleteShorter(item.sourceKey, item.body.codePointCount(0, item.body.length))
+        insertItems(items)
+    }
+
+    /**
+     * Summarised items older than [cutoff] have served their purpose. Chats the user imported
+     * are kept: they are old by nature and were added to be searched.
+     */
+    @Query("DELETE FROM ingested_items WHERE summarized = 1 AND timestamp < :cutoff AND source != 'IMPORT'")
     suspend fun pruneSummarized(cutoff: Long)
 
     @Query("DELETE FROM ingested_items")

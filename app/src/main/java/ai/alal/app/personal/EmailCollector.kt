@@ -54,7 +54,7 @@ object EmailCollector {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Email sync failed for ${account.label}", e)
+                if (BuildConfig.DEBUG) android.util.Log.w("Personal", "Email sync failed: ${e.javaClass.simpleName}")
                 store.update(current.copy(lastError = e.message ?: e.javaClass.simpleName))
             }
         }
@@ -153,7 +153,8 @@ object EmailCollector {
                         val uid = inbox.getUID(msg)
                         if (resume && uid <= account.lastUid) return@mapNotNull null
                         maxUid = maxOf(maxUid, uid)
-                        toItem(account, validity, uid, msg)
+                        // One-time codes are never stored, even encrypted.
+                        toItem(account, validity, uid, msg)?.takeUnless { PersonalSummarizer.isNoise(it) }
                     }
                     if (!resume && messages.isEmpty()) {
                         maxUid = maxOf(maxUid, (inbox.uidNext - 1).coerceAtLeast(0))

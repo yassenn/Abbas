@@ -122,12 +122,21 @@ class PersonalIndexWorker(context: Context, params: WorkerParameters) : Coroutin
 
     companion object {
         private const val ONCE = "alal_personal_index_once"
+        private const val LATER = "alal_personal_index_later"
         private const val PERIODIC = "alal_personal_index_periodic"
 
         /** Index new items soon; safe to call often. */
         fun enqueue(context: Context) {
             WorkManager.getInstance(context).enqueueUniqueWork(
                 ONCE, ExistingWorkPolicy.APPEND_OR_REPLACE, OneTimeWorkRequestBuilder<PersonalIndexWorker>().build()
+            )
+        }
+
+        /** One pass in a few minutes for everything that comes in until then: for sources that never pause. */
+        fun enqueueLater(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                LATER, ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<PersonalIndexWorker>().setInitialDelay(5, TimeUnit.MINUTES).build()
             )
         }
 
