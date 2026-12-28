@@ -12,7 +12,9 @@ import ai.alal.app.data.SecurityUtils
 import ai.alal.app.data.TodoEntity
 import ai.alal.app.data.availableModels
 import ai.alal.app.data.validateCustomModel
+import ai.alal.app.inference.GenerationTicket
 import ai.alal.app.inference.LlamaEngineManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -75,7 +77,7 @@ object PersonalSummarizer {
         if (!runLock.tryLock()) return@withContext DigestRunResult.AlreadyRunning
         try {
             runLocked(context.applicationContext, onProgress)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Class name only: exception messages can carry user content.
@@ -186,32 +188,11 @@ object PersonalSummarizer {
                 enableThinking = false
             )
 
-            var summaryLines = mutableListOf<String>()
-            var todos = mutableListOf<ParsedTodo>()
-            batches.forEachIndexed { i, batchItems ->
-                onProgress("Summarizing ${i + 1} of ${batches.size}…")
-                val parsed = generate(engine, formatItems(batchItems), system, gen)
-                summaryLines.addAll(parsed.summary)
-                todos.addAll(parsed.todos)
+            val digest = digestOf(batches.map { formatItems(it) }, options.mergePass, onProgress) { prompt ->
+                generate(engine, prompt, system, gen)
             }
-
-            // Several passes give stacked partial lists; one more pass merges and re-ranks them.
-            if (options.mergePass && batches.size > 1 && summaryLines.isNotEmpty()) {
-                onProgress("Combining into one digest…")
-                val partial = buildString {
-                    appendLine("These are partial digests of the same period. Merge them into one digest: remove duplicates, combine lines about the same person or thread, and re-rank.")
-                    appendLine("SUMMARY:")
-                    summaryLines.forEach { appendLine("- $it") }
-                    appendLine("TODOS:")
-                    if (todos.isEmpty()) appendLine("- none")
-                    todos.forEach { t -> appendLine("- ${t.text} | due: ${t.dueAt?.let { dueFormat(it) } ?: "none"}") }
-                }
-                val merged = generate(engine, partial, system, gen)
-                if (merged.summary.isNotEmpty()) {
-                    summaryLines = merged.summary.toMutableList()
-                    todos = merged.todos.toMutableList()
-                }
-            }
+            val summaryLines = digest.summary
+            val todos = digest.todos
 
             val now = System.currentTimeMillis()
             val digestId = dao.insertDigest(
@@ -245,16 +226,75 @@ object PersonalSummarizer {
             return DigestRunResult.Done(pending.size, todoRows.size)
     }
 
+    /** What one model pass wrote, and whether it was cut off before it finished. */
+    internal class DigestReply(val raw: String, val interrupted: Boolean)
+
+    /**
+     * One digest from [prompts] (one per batch of items), merged by a last pass when asked.
+     * Pure apart from [generate], so it can be unit tested without a model.
+     */
+    internal suspend fun digestOf(
+        prompts: List<String>,
+        mergePass: Boolean,
+        onProgress: (String) -> Unit = {},
+        generate: suspend (String) -> DigestReply
+    ): ParsedDigest {
+        var summaryLines = mutableListOf<String>()
+        var todos = mutableListOf<ParsedTodo>()
+        prompts.forEachIndexed { i, prompt ->
+            onProgress("Summarizing ${i + 1} of ${prompts.size}…")
+            val parsed = DigestParser.parse(complete(generate(prompt), allowEmpty = false))
+            summaryLines.addAll(parsed.summary)
+            todos.addAll(parsed.todos)
+        }
+
+        // Several passes give stacked partial lists; one more pass merges and re-ranks them.
+        if (mergePass && prompts.size > 1 && summaryLines.isNotEmpty()) {
+            onProgress("Combining into one digest…")
+            val partial = buildString {
+                appendLine("These are partial digests of the same period. Merge them into one digest: remove duplicates, combine lines about the same person or thread, and re-rank.")
+                appendLine("SUMMARY:")
+                summaryLines.forEach { appendLine("- $it") }
+                appendLine("TODOS:")
+                if (todos.isEmpty()) appendLine("- none")
+                todos.forEach { t -> appendLine("- ${t.text} | due: ${t.dueAt?.let { dueFormat(it) } ?: "none"}") }
+            }
+            // An empty merge is not fatal: the batch results below are still a whole digest.
+            val merged = DigestParser.parse(complete(generate(partial), allowEmpty = true))
+            if (merged.summary.isNotEmpty()) {
+                summaryLines = merged.summary.toMutableList()
+                todos = merged.todos.toMutableList()
+            }
+        }
+        return ParsedDigest(summaryLines, todos)
+    }
+
+    /**
+     * The text of a pass that ran to its end. A pass that was cut off, or wrote nothing, fails
+     * the whole digest: saving it would mark every item as summarized with nothing to show.
+     */
+    private fun complete(reply: DigestReply, allowEmpty: Boolean): String {
+        if (reply.interrupted) throw SummaryException("The summary was interrupted. Nothing was marked as read; try again.")
+        if (!allowEmpty && reply.raw.isBlank()) throw SummaryException("The model wrote nothing. Nothing was marked as read; try again.")
+        return reply.raw
+    }
+
     private suspend fun generate(
         engine: LlamaEngineManager,
         prompt: String,
         system: String,
         gen: GenerationSettings
-    ): ParsedDigest {
+    ): DigestReply {
         val raw = StringBuilder()
-        engine.generateResponse(prompt = prompt, messageHistory = emptyList(), settings = gen, systemPrompt = system)
-            .collect { raw.append(it) }
-        return DigestParser.parse(raw.toString())
+        val ticket = GenerationTicket()
+        try {
+            engine.generateResponse(prompt = prompt, messageHistory = emptyList(), settings = gen, systemPrompt = system, ticket = ticket)
+                .collect { raw.append(it) }
+        } catch (e: CancellationException) {
+            engine.stopGeneration(ticket)
+            throw e
+        }
+        return DigestReply(raw.toString(), interrupted = ticket.stopped)
     }
 
     private fun dueFormat(at: Long) = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(at))

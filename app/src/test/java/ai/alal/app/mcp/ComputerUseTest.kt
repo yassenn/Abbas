@@ -28,8 +28,10 @@ class ComputerUseTest {
         override suspend fun snapshot(): ScreenSnapshot? = front?.let { ScreenSnapshot(it, screens[it].orEmpty()) }.also { snap = it }
         override fun last() = snap
         override suspend fun launch(pkg: String): Boolean { actions += "launch $pkg"; front = pkg; return true }
-        override suspend fun tap(id: Int): Boolean { actions += "tap $id"; return true }
-        override suspend fun setText(id: Int, text: String): Boolean { actions += "type $id $text"; return true }
+        /** The item is no longer the one that was read (a recycled list row): the controller refuses. */
+        var changed = false
+        override suspend fun tap(id: Int): Boolean { if (changed) return false; actions += "tap $id"; return true }
+        override suspend fun setText(id: Int, text: String): Boolean { if (changed) return false; actions += "type $id $text"; return true }
         override suspend fun scroll(down: Boolean, id: Int?): Boolean { actions += "scroll $down $id"; return true }
         override suspend fun back(): Boolean { actions += "back"; return true }
         override suspend fun home(): Boolean { actions += "home"; return true }
@@ -54,6 +56,15 @@ class ComputerUseTest {
     private fun call(name: String, vararg kv: Pair<String, Any>) = runBlocking { tools.getValue(name).call(args(*kv)) }
     private fun refusedInPreview(name: String, vararg kv: Pair<String, Any>): String = runBlocking {
         try { tools.getValue(name).preview(args(*kv)); fail("expected a refusal"); "" } catch (e: McpArgException) { e.message.orEmpty() }
+    }
+
+    @Test fun aChangedItemIsNotActedOnAndTheAgentIsToldToReadAgain() {
+        call("read_screen")
+        screen.changed = true
+        for (reply in listOf(call("tap", "id" to 1), call("type_text", "id" to 2, "text" to "hello"))) {
+            assertTrue(reply, reply.startsWith("error:") && reply.contains("read_screen again"))
+        }
+        assertTrue(screen.actions.none { it.startsWith("tap") || it.startsWith("type") })
     }
 
     @Test fun blocksBankingPaymentPasswordAndSystemApps() {

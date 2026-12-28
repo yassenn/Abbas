@@ -47,6 +47,7 @@ fun PhoneActionCard(
             Column(Modifier.weight(1f)) {
                 Text(action.summary, fontWeight = FontWeight.Medium)
                 when {
+                    state == "running" -> Text("Working…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     state == "done" -> Text("Done", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     state == "dismissed" -> Text("Dismissed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     state?.startsWith("failed") == true ->

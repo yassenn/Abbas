@@ -23,6 +23,7 @@ import ai.alal.app.data.AgentScheduleEntity
 import ai.alal.app.data.AgentTaskEntity
 import ai.alal.app.data.AppDatabase
 import ai.alal.app.data.GenerationSettings
+import ai.alal.app.inference.GenerationTicket
 import ai.alal.app.inference.LlamaEngineManager
 import ai.alal.app.mcp.AgentConfig
 import ai.alal.app.mcp.AgentHost
@@ -184,13 +185,16 @@ object AgentScheduleRunner {
             AgentTaskEntity(0, schedule.goal, "RUNNING", false, cfg.maxSteps, now, now, scheduleId = schedule.id)
         )
         val open = HashMap<Int, AgentStep>()
+        // This run's own Stop, renewed for every model call: it never ends a chat reply or a summary.
+        var ticket = GenerationTicket()
         val host = object : AgentHost {
             override fun generate(prompt: String, history: List<AgentTurn>, system: String): Flow<String> =
                 engine.generateResponse(
                     prompt,
                     history.map { LlamaEngineManager.ChatMessage(role = it.role, content = it.content) },
                     GenerationSettings(temperature = 0.3f, maxTokens = 1024, enableThinking = false),
-                    system
+                    system,
+                    GenerationTicket().also { ticket = it }
                 )
 
             override suspend fun onStep(step: AgentStep) {
@@ -219,7 +223,7 @@ object AgentScheduleRunner {
             answer = result.answer.ifBlank { null }
         } catch (e: CancellationException) {
             status = "STOPPED"
-            engine.stopGeneration()
+            engine.stopGeneration(ticket)
             throw e
         } catch (e: Exception) {
             status = "FAILED"

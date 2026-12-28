@@ -502,17 +502,24 @@ class LlamaEngineManager(private val context: Context) {
      * @param systemPrompt Optional system context (date, search results, local
      *        knowledge). Sent as a system turn so it is never echoed back as
      *        part of the user's question.
+     * @param ticket This generation's own Stop (see [stopGeneration]).
      * @return Flow of token strings
      */
     fun generateResponse(
         prompt: String,
         messageHistory: List<ChatMessage>,
         settings: GenerationSettings = GenerationSettings(),
-        systemPrompt: String = ""
+        systemPrompt: String = "",
+        ticket: GenerationTicket = GenerationTicket()
     ): Flow<String> = flow {
+      // Stopped while it was being prepared: do not even wait for the engine.
+      if (ticket.stopped) return@flow
       inferenceLock.withLock {
         val engine = llamaEngine
             ?: throw IllegalStateException("Engine not initialized. Please select a model first.")
+        // Stopped while it waited for the engine: it never starts.
+        if (!stopGate.begin(ticket)) return@withLock
+        try {
 
         // At most 20 messages, trimmed several at a time so the start of the prompt (and with
         // it the model's cache) stays put for several turns.
@@ -536,17 +543,24 @@ class LlamaEngineManager(private val context: Context) {
         if (BuildConfig.DEBUG) android.util.Log.d("Llama", "Generating: ${messages.size} messages, temp=${settings.temperature}")
 
         // Generate tokens
-        engine.chat(messages, maxTokens = settings.maxTokens, enableThinking = settings.enableThinking).collect { token ->
+        engine.chat(messages, maxTokens = settings.maxTokens, enableThinking = settings.enableThinking, keepStop = true).collect { token ->
             emit(token)
         }
 
         if (BuildConfig.DEBUG) android.util.Log.d("Llama", "Generation complete")
+        } finally {
+            stopGate.end(ticket)
+        }
       }
     }.flowOn(inferenceDispatcher)
 
-    fun stopGeneration() {
-        llamaEngine?.stopGeneration()
-    }
+    private val stopGate = StopGate(nativeStop = { llamaEngine?.stopGeneration() }, nativeClear = { llamaEngine?.clearStop() })
+
+    /**
+     * Stops the generation that was started with [ticket], and only that one: chat, background
+     * summaries and agent runs share the engine, and a Stop in one must never cut another.
+     */
+    fun stopGeneration(ticket: GenerationTicket) = stopGate.stop(ticket)
 
     /**
      * Reads [systemPrompt] into the model's cache ahead of the first question, so that

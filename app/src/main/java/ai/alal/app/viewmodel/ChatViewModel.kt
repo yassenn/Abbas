@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import ai.alal.app.BuildConfig
 import ai.alal.app.inference.PromptLayout
+import ai.alal.app.inference.GenerationTicket
 import ai.alal.app.inference.LlamaEngineManager
 import ai.alal.app.personal.PersonalSettings
 import ai.alal.app.personal.PersonalSummarizer
@@ -44,7 +45,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
@@ -456,6 +459,15 @@ class ChatViewModel(
 
     init {
         llmEngineManager.uiAttached = true
+        // Saved data that had to be set aside is said once, when the screen can show it.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val notice = ai.alal.app.data.AppDatabase.pendingNotice(context) ?: return@launch
+                _errors.subscriptionCount.first { it > 0 }
+                _errors.emit(notice)
+                ai.alal.app.data.AppDatabase.noticeShown(context)
+            }
+        }
         // Slash commands of the enabled plugins, read once so typing one needs no database read.
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
@@ -860,7 +872,7 @@ class ChatViewModel(
     fun deleteSession(sessionId: String) {
         // Never let a reply that is still generating be saved into a chat being deleted.
         if (generatingSessionId == sessionId) {
-            llmEngineManager.stopGeneration()
+            stopReply()
             _generatingMessage.value = null
             generatingSessionId = null
         }
@@ -933,6 +945,8 @@ class ChatViewModel(
         val cloud = activeCloud()
 
         // --- SHOW "THINKING" PLACEHOLDER IMMEDIATELY (so user knows something is happening) ---
+        val ticket = GenerationTicket()
+        replyTicket = ticket
         generatingSessionId = sessionId
         _generatingMessage.value = ChatMessage(
             id = botMessageId,
@@ -1095,7 +1109,7 @@ class ChatViewModel(
             // Stop (or a chat switch) during retrieval removed the placeholder: do not start
             // generating an answer the user already cancelled.
             if (_generatingMessage.value?.id != botMessageId) return@launch
-            generateInternal(text, sessionId, botMessageId, finalContext, trace, cloud)
+            generateInternal(text, sessionId, botMessageId, finalContext, trace, cloud, ticket)
         }
     }
 
@@ -1111,7 +1125,7 @@ class ChatViewModel(
     }
 
     fun stopGeneration() {
-        llmEngineManager.stopGeneration()
+        stopReply()
         cloudJob?.cancel()
         // The chat the reply was asked in, which may no longer be the one on screen.
         val sessionId = generatingSessionId ?: _currentSessionId.value ?: return
@@ -1356,35 +1370,62 @@ class ChatViewModel(
             .mapNotNull { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }
             .toMap()
 
-    private fun setActionState(key: String, state: String) {
-        val updated = (_actionStates.value + (key to state)).entries.toList().takeLast(500)
-            .associate { it.key to it.value }
-        _actionStates.value = updated
-        prefs.edit().putStringSet("action_states", updated.map { "${it.key}=${it.value}" }.toSet()).apply()
+    /** Sets the card's state, or clears it when [state] is null. */
+    private fun setActionState(key: String, state: String?) {
+        val updated = _actionStates.updateAndGet { ActionStates.with(it, key, state) }
+        prefs.edit().putStringSet("action_states", ActionStates.persisted(updated)).apply()
     }
 
     fun confirmAction(key: String, action: PhoneAction) {
+        // Claimed before anything runs, so a second tap (or two at once) finds it running
+        // and does nothing: one confirmation sends one SMS.
+        var previous: String? = null
+        while (true) {
+            val current = _actionStates.value
+            val claimed = ActionStates.claim(current, key) ?: return
+            previous = current[key]
+            if (_actionStates.compareAndSet(current, claimed)) break
+        }
         viewModelScope.launch(Dispatchers.IO) {
-            if (!PhoneActionParser.isAllowed(action, personalSettings.writeCapabilities())) {
-                _errors.emit("That action is turned off. Enable it in Summaries & To-dos → Write access.")
-                return@launch
-            }
+            // What the card goes back to if the action never ran.
+            var outcome = previous
             try {
+                if (!PhoneActionParser.isAllowed(action, personalSettings.writeCapabilities())) {
+                    _errors.emit("That action is turned off. Enable it in Summaries & To-dos → Write access.")
+                    return@launch
+                }
                 val status = PhoneActionExecutor.execute(context, action)
-                setActionState(key, "done")
+                outcome = ActionStates.DONE
+                setActionState(key, outcome)
                 _errors.emit(status)
             } catch (e: Exception) {
-                setActionState(key, "failed: ${e.message ?: "unknown error"}")
+                outcome = "${ActionStates.FAILED_PREFIX}: ${e.message ?: "unknown error"}"
+                setActionState(key, outcome)
                 _errors.emit("Couldn't do that: ${e.message ?: "unknown error"}")
+            } finally {
+                // Never left as running: the card always ends done, failed (Retry) or as it was.
+                if (_actionStates.value[key] == ActionStates.RUNNING) setActionState(key, outcome)
             }
         }
     }
 
-    fun dismissAction(key: String) = setActionState(key, "dismissed")
+    fun dismissAction(key: String) = setActionState(key, ActionStates.DISMISSED)
 
     /** Session of the reply being generated; set with [_generatingMessage]. */
     @Volatile
     private var generatingSessionId: String? = null
+
+    /** The Stop of the reply being prepared or generated; set with [_generatingMessage]. */
+    @Volatile
+    private var replyTicket: GenerationTicket? = null
+
+    /**
+     * Stops the chat's own reply and nothing else. The engine is shared with background
+     * summaries and scheduled agent runs, which a chat switch or the Stop button must not cut.
+     */
+    private fun stopReply() {
+        replyTicket?.let { llmEngineManager.stopGeneration(it) }
+    }
 
     /** Applies [change] only while the generating message is still the one with [id]. */
     private fun updateGenerating(id: String, change: (ChatMessage) -> ChatMessage) {
@@ -1456,9 +1497,21 @@ class ChatViewModel(
         botMessageId: String? = null,
         context: String = "",
         trace: ai.alal.app.perf.PerfTrace = ai.alal.app.perf.PerfTrace(),
-        cloud: ai.alal.app.cloud.CloudTarget? = null
+        cloud: ai.alal.app.cloud.CloudTarget? = null,
+        replyTicket: GenerationTicket? = null
     ) {
         val effectiveId = botMessageId ?: UUID.randomUUID().toString()
+        // Regenerate comes here without a ticket: it gets its own.
+        val ticket = replyTicket ?: GenerationTicket().also { this.replyTicket = it }
+        // Stopped while the reply was being prepared: it never starts.
+        if (ticket.stopped) return
+        // True once this turn was stopped or superseded. Whoever ended it saved what was shown;
+        // a placeholder of this turn that is still up is taken down so it cannot block the next message.
+        fun ended(): Boolean {
+            if (!ticket.stopped && _generatingMessage.value?.id == effectiveId) return false
+            _generatingMessage.update { m -> if (m?.id == effectiveId) null else m }
+            return true
+        }
         generatingSessionId = sessionId
         // Only set generating message if not already showing (e.g. from regenerate which doesn't pre-set it)
         if (_generatingMessage.value?.id != effectiveId) {
@@ -1566,6 +1619,9 @@ class ChatViewModel(
                     if (toolsActive && shown.isBlank() && raw.contains("<tool_call")) ChatToolLoop.STATUS else shown
 
                 while (true) {
+                    // Stop pressed while the turn was being prepared (tools, memory, project
+                    // text) or between tool rounds: do not generate an answer nobody will see.
+                    if (ended()) return@launch
                     fullContent = ""
                     streamed.setLength(0)
                     lastUiUpdateTime = 0L
@@ -1574,7 +1630,7 @@ class ChatViewModel(
                             cloud, systemContext, turnHistory.map { it.role to it.content }, turnPrompt,
                             effective.temperature, effective.topP, effective.maxTokens
                         )
-                    } else llmEngineManager.generateResponse(turnPrompt, turnHistory, effective, systemContext)
+                    } else llmEngineManager.generateResponse(turnPrompt, turnHistory, effective, systemContext, ticket)
                     stream.collect { chunk ->
                         streamed.append(chunk)
                         tokenCount += 1
@@ -1609,7 +1665,7 @@ class ChatViewModel(
                     fullContent = streamed.toString()
                     // Stopped or superseded while streaming: this turn is over; whoever
                     // ended it already saved what was shown.
-                    if (_generatingMessage.value?.id != effectiveId) return@launch
+                    if (ended()) return@launch
                     if (!toolsActive) break
 
                     val decision = policy.decide(fullContent)
@@ -1806,7 +1862,7 @@ class ChatViewModel(
     /** Delete every chat session, its messages and its attached documents, then start fresh. */
     fun clearAllChats() {
         // Drop (do not save) a reply still streaming: its chat is being deleted.
-        llmEngineManager.stopGeneration()
+        stopReply()
         _generatingMessage.value = null
         generatingSessionId = null
         viewModelScope.launch(Dispatchers.IO + exceptionHandler) {

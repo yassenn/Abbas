@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.Properties
+import javax.net.ssl.SSLSocketFactory
 
 /**
  * Optional anonymising route for every connection Alal makes (web search, page
@@ -61,11 +62,37 @@ object NetworkPrivacy {
             configure()
         }.build()
 
-    /** Route a JavaMail session (IMAP) through the same proxy. */
-    fun applyToMail(props: Properties, protocol: String = "imaps") {
-        val r = route
-        if (r.mode == OFF) return
-        props["mail.$protocol.socks.host"] = r.host
-        props["mail.$protocol.socks.port"] = r.port.toString()
+    /** What a mail session must be opened with: [protocol], and [host] as the address to connect to. */
+    data class MailTarget(val protocol: String, val host: String, val proxied: Boolean)
+
+    /**
+     * Routes a JavaMail session (IMAP over TLS to [host]:[port]) through the same proxy, and
+     * says how the session must then be opened.
+     *
+     * OFF: nothing changes, the library connects by itself ("imaps").
+     *
+     * TOR or SOCKS: the library's own SOCKS support is NOT used, because it looks the mail
+     * server's name up on the phone first. The connection is made by [ProxiedTlsSocketFactory]
+     * instead (the proxy resolves the name; TLS with the certificate checked against it), so
+     * the library is given the "imap" protocol and a placeholder address that is never used.
+     * Fail-closed: there is no fallback to a direct connection.
+     */
+    fun applyToMail(
+        props: Properties,
+        host: String,
+        port: Int,
+        r: Route = route,
+        tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+    ): MailTarget {
+        if (r.mode == OFF) return MailTarget("imaps", host, proxied = false)
+        props["mail.imap.socketFactory"] = ProxiedTlsSocketFactory(r.host, r.port, host, port, tls)
+        props["mail.imap.socketFactory.fallback"] = "false"
+        return MailTarget("imap", MAIL_PLACEHOLDER, proxied = true)
     }
+
+    /**
+     * An address literal from the range reserved for documentation (RFC 5737): it needs no
+     * DNS lookup and leads nowhere. The proxied mail socket ignores it.
+     */
+    private const val MAIL_PLACEHOLDER = "192.0.2.1"
 }

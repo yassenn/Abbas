@@ -21,7 +21,7 @@ import java.io.File
         ProjectEntity::class, ProjectChatEntity::class, ProjectTaskEntity::class, ProjectFileEntity::class, ProjectNoteEntity::class,
         PluginEntity::class
     ],
-    version = 15,
+    version = DbFileCheck.VERSION,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,7 +39,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pluginDao(): PluginDao
 
     companion object {
-        @Volatile private var INSTANCE: AppDatabase? = null
+        private val INSTANCE = Once<AppDatabase>()
 
         /** Database file name (also used as the Room DB name). */
         private const val DB_NAME = "knowledge_database"
@@ -224,21 +224,20 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
-         * Ensures the on-disk DB is one SQLCipher can open with [passphrase].
+         * Looks at the on-disk database before Room opens it with [passphrase].
          *
-         * If the existing file cannot be opened with our passphrase it is either a
-         * legacy plaintext database or one encrypted under a different/lost key.
-         * In that case the file (and its journals) is *moved aside* rather than
-         * deleted, so no user data is ever destroyed, and Room is then free to
-         * create a fresh encrypted database.
+         * A file that can never be opened with our key (a legacy plaintext database, or one
+         * encrypted under a different or lost key), or whose schema Room cannot migrate (newer
+         * than this app, or older than the first migration), is *moved aside*, never deleted:
+         * Room then creates a fresh encrypted database and the user is told once. A file that
+         * merely could not be opened right now (busy, storage full or not ready) is left alone.
+         * The encryption and the key are not touched here.
          */
-        private fun migratePlaintextToEncrypted(context: Context, passphrase: ByteArray) {
+        private fun checkDatabaseFile(context: Context, passphrase: ByteArray) {
             val dbFile = context.getDatabasePath(DB_NAME)
             if (!dbFile.exists()) return
 
-            try {
-                // Try opening with SQLCipher and the real passphrase.
-                // If it works, the DB is already encrypted — nothing to do.
+            val verdict = try {
                 val db = SQLiteDatabase.openDatabase(
                     dbFile.absolutePath,
                     passphrase,
@@ -247,47 +246,67 @@ abstract class AppDatabase : RoomDatabase() {
                     null,  // no hook
                     null   // no error handler
                 )
-                db.close()
-            } catch (_: Exception) {
-                // Not openable with our passphrase (plaintext legacy DB, or a DB
-                // encrypted under a different key). Preserve it — rename, don't delete.
-                quarantineDatabase(dbFile)
+                try {
+                    DbFileCheck.forVersion(db.version)
+                } finally {
+                    db.close()
+                }
+            } catch (e: Exception) {
+                DbFileCheck.afterOpenError(e, DbFileCheck.isPlaintext(dbFile))
+            }
+            if (verdict == DbFileCheck.Verdict.SET_ASIDE && quarantineDatabase(dbFile)) {
+                context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SET_ASIDE, true).apply()
             }
         }
 
-        /** Move an unreadable DB and its sidecar journals aside for recovery. */
-        private fun quarantineDatabase(dbFile: File) {
-            val stamped = dbFile.absolutePath + ".unreadable-" + System.currentTimeMillis()
-            dbFile.renameTo(File(stamped))
-            for (ext in listOf("-wal", "-shm", "-journal")) {
-                val sidecar = File(dbFile.absolutePath + ext)
-                if (sidecar.exists()) sidecar.renameTo(File(sidecar.absolutePath + ".unreadable"))
+        /** Move an unreadable DB and its sidecar journals aside for recovery. True when the DB itself moved. */
+        private fun quarantineDatabase(dbFile: File): Boolean {
+            val dir = dbFile.parentFile ?: return false
+            var moved = false
+            for ((from, to) in DbFileCheck.asideNames(dbFile.name, System.currentTimeMillis())) {
+                val source = File(dir, from)
+                val target = File(dir, to)
+                // Never onto an existing file: renaming would replace (destroy) it.
+                if (!source.exists() || target.exists()) continue
+                if (source.renameTo(target) && from == dbFile.name) moved = true
             }
+            return moved
         }
 
-        fun getInstance(context: Context): AppDatabase {
-            return INSTANCE ?: synchronized(this) {
-                // Load the SQLCipher native library (required before any DB operation).
-                // sqlcipher-android dropped SQLiteDatabase.loadLibs(); it ships a
-                // plain libsqlcipher.so instead.
-                System.loadLibrary("sqlcipher")
+        private const val NOTICE_PREFS = "alal_notices"
+        private const val KEY_SET_ASIDE = "db_set_aside"
 
-                val passphrase = SecurityUtils.getDatabasePassphrase(context)
-                migratePlaintextToEncrypted(context, passphrase)
+        /** Says once, in plain words, that saved data was set aside; null when there is nothing to say. */
+        fun pendingNotice(context: Context): String? =
+            if (context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SET_ASIDE, false)) {
+                "Alal could not open its saved chats and data, so it started with an empty store. " +
+                    "The old data was kept on this phone and was not deleted."
+            } else null
 
-                val factory = SupportOpenHelperFactory(passphrase)
-                val instance = Room.databaseBuilder(
-                    context.applicationContext,
-                    AppDatabase::class.java,
-                    DB_NAME
-                )
-                    .openHelperFactory(factory)
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
-                    .fallbackToDestructiveMigration()
-                    .build()
-                INSTANCE = instance
-                instance
-            }
+        fun noticeShown(context: Context) {
+            context.getSharedPreferences(NOTICE_PREFS, Context.MODE_PRIVATE).edit().remove(KEY_SET_ASIDE).apply()
+        }
+
+        fun getInstance(context: Context): AppDatabase = INSTANCE.get {
+            // Load the SQLCipher native library (required before any DB operation).
+            // sqlcipher-android dropped SQLiteDatabase.loadLibs(); it ships a
+            // plain libsqlcipher.so instead.
+            System.loadLibrary("sqlcipher")
+
+            val passphrase = SecurityUtils.getDatabasePassphrase(context)
+            checkDatabaseFile(context, passphrase)
+
+            val factory = SupportOpenHelperFactory(passphrase)
+            // No destructive fallback: a schema Room cannot migrate was set aside above, and
+            // anything unforeseen fails loudly instead of silently wiping the user's data.
+            Room.databaseBuilder(
+                context.applicationContext,
+                AppDatabase::class.java,
+                DB_NAME
+            )
+                .openHelperFactory(factory)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                .build()
         }
     }
 }
