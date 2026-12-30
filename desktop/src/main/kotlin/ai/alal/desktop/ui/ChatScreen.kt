@@ -314,6 +314,10 @@ private fun ConversationPane(state: ChatState, controller: ChatController, onPic
                     Text(failed.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 }
                 Spacer(Modifier.width(Space.l))
+                if (failed.canForce) {
+                    OutlinedButton(onClick = { controller.loadModel(failed.path, force = true) }) { Text("Load anyway") }
+                    Spacer(Modifier.width(Space.s))
+                }
                 Button(onClick = onPickModel) { Text("Choose another file") }
             }
             ModelState.None -> ModelBar {

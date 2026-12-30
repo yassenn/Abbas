@@ -208,6 +208,33 @@ class ChatControllerTest {
     }
 
     @Test
+    fun `a model that needs more memory than is free is refused before it is loaded, unless the person insists`() {
+        // A sparse file: 4 GB in name, nothing on the disk.
+        val big = java.io.File(tempDir(), "big.gguf").also { f -> java.io.RandomAccessFile(f, "rw").use { it.setLength(4_000_000_000L) } }
+        val engine = FakeEngine()
+        var free = 3_000_000_000L
+        val chat = ChatController(
+            engine, db.messages, CoroutineScope(Dispatchers.Unconfined), io = Dispatchers.Unconfined, availableMemory = { free },
+        )
+        chat.loadModel(big.path)
+        val refused = chat.state.value.model as ModelState.Failed
+        assertTrue(refused.canForce)
+        assertTrue(refused.reason, "about 5.0 GB" in refused.reason && "3.0 GB is free" in refused.reason)
+        assertNull("the engine was never asked", engine.options)
+
+        chat.loadModel(big.path, force = true)
+        assertTrue(chat.state.value.model is ModelState.Ready)
+
+        // With room for it, or when the free memory is not known, it is simply loaded.
+        for (enough in listOf(6_000_000_000L, 0L)) {
+            free = enough
+            val other = ChatController(FakeEngine(), db.messages, CoroutineScope(Dispatchers.Unconfined), io = Dispatchers.Unconfined, availableMemory = { free })
+            other.loadModel(big.path)
+            assertTrue(other.state.value.model is ModelState.Ready)
+        }
+    }
+
+    @Test
     fun `conversations are listed newest first and can be renamed`() {
         var now = 1_000L
         val engine = FakeEngine()

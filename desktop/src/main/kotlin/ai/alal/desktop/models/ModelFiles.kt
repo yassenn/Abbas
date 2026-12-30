@@ -58,6 +58,9 @@ object Memory {
 
     fun totalBytes(): Long = try { totalBytes(File("/proc/meminfo").readText()) } catch (_: Exception) { 0L }
 
+    /** What a chat model takes while it runs: the file, plus its context and working memory. */
+    fun chatNeed(fileBytes: Long): Long = fileBytes + fileBytes / 10 + 600_000_000L
+
     /** True, false, or null when this computer's memory is unknown. */
     fun fits(model: ModelConfig, totalRam: Long): Boolean? =
         if (totalRam <= 0) null else model.estimatedRamBytes + HEADROOM_BYTES <= totalRam

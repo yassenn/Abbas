@@ -8,6 +8,7 @@ import ai.alal.app.viewmodel.splitThinking
 import ai.alal.desktop.data.AppSettings
 import ai.alal.desktop.data.DesktopMessageDao
 import ai.alal.desktop.models.ImportCheck
+import ai.alal.desktop.models.Memory
 import ai.alal.desktop.models.ModelFiles
 import ai.alal.desktop.online.Online
 import ai.alal.desktop.online.WebRules
@@ -74,7 +75,8 @@ sealed interface ModelState {
     /** [listed] is the model-list entry the file's checksum was verified against, if any. */
     data class Ready(val model: LoadedModel, val listed: ModelConfig? = null) : ModelState
 
-    data class Failed(val path: String, val reason: String) : ModelState
+    /** [canForce]: it was not tried, for lack of free memory; the person may have it tried all the same. */
+    data class Failed(val path: String, val reason: String, val canForce: Boolean = false) : ModelState
 }
 
 data class ChatState(
@@ -136,6 +138,8 @@ class ChatController(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Cloud models and web search, when the person turned them on. */
     private val online: Online? = null,
+    /** Memory free right now, 0 when unknown (then nothing is refused). */
+    private val availableMemory: () -> Long = { 0L },
 ) {
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
@@ -184,10 +188,30 @@ class ChatController(
      * Loads the model file at [path]. With [check], a file whose name is in the model list
      * must also have the list's checksum, or it is refused.
      */
-    fun loadModel(path: String, check: Boolean = true) {
+    /**
+     * Loads the model file at [path]. One that needs more memory than is free is refused first:
+     * loading it anyway can make the system end this or another program. [force] skips that.
+     */
+    fun loadModel(path: String, check: Boolean = true, force: Boolean = false) {
         val now = _state.value
         if (now.busy || now.model is ModelState.Loading) return
         val file = File(path)
+        // The model in use leaves first, so its memory counts as free.
+        val free = availableMemory().takeIf { it > 0 }?.plus((now.model as? ModelState.Ready)?.model?.sizeBytes ?: 0L)
+        val need = Memory.chatNeed(file.length())
+        if (!force && free != null && file.isFile && need > free) {
+            _state.update {
+                it.copy(
+                    model = ModelState.Failed(
+                        path, "This model needs about ${gigabytes(need)} of free memory, and ${gigabytes(free)} is free. " +
+                            "Close other programs, or choose a smaller model.", canForce = true,
+                    ), error = null,
+                )
+            }
+            // What was in use is let go, as with any other model that could not be loaded.
+            if (now.model is ModelState.Ready) scope.launch { engine.unload() }
+            return
+        }
         val entry = if (check && file.isFile) ModelFiles.entryFor(file, catalogue()) else null
         _state.update { it.copy(model = ModelState.Loading(path, checking = entry != null), error = null) }
         scope.launch {
@@ -570,3 +594,5 @@ class ChatController(
         private fun preview(text: String) = text.replace(Regex("\\s+"), " ").trim().take(PREVIEW)
     }
 }
+
+private fun gigabytes(bytes: Long) = "%.1f GB".format(java.util.Locale.ROOT, bytes / 1e9)

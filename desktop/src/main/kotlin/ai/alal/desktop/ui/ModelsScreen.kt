@@ -81,6 +81,7 @@ fun ModelsScreen(
                     is ModelState.Failed -> {
                         Text("Couldn't load ${File(model.path).name}", style = MaterialTheme.typography.titleMedium)
                         Text(model.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        if (model.canForce) OutlinedButton(onClick = { session.chat.loadModel(model.path, force = true) }) { Text("Load anyway") }
                     }
                     is ModelState.Ready -> SelectionContainer {
                         Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {

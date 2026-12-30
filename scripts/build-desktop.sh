@@ -36,13 +36,15 @@
 #   SMOKE_ENV       "NAME=value" settings, separated by spaces, given to the app in start checks (default: none)
 #   GRADLE_LOCK     lock file shared by everyone building here (default: /tmp/gradle-build.lock)
 #   GRADLE_WORKERS  --max-workers                          (default: 2)
-#   GRADLE_HEAP     most memory the Gradle process may use (default: 2048m)
+#   GRADLE_HEAP     most memory the Gradle process may use (default: 3072m)
 #   MIN_FREE_MEM_GB memory that must be available before Gradle starts (default: 8). With less
 #                   it waits, then builds one job at a time; under 3 GB it does not build
 #   MEM_WAIT        seconds to wait for that memory         (default: 300)
+#   MEM_MAX         hard memory limit of the whole build, see limited-run.sh  (default: 14G)
+#   EXTRA_LOCKS     more lock files to hold while building (default: none)
 #   LOW_MEMORY_ARGS extra Gradle arguments when it is short, e.g. "-PnativeJobs=1" (default: none)
 set -uo pipefail
-if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,43p' "$0"; exit 0; fi
+if [[ $# -eq 0 || "$1" == "-h" || "$1" == "--help" ]]; then sed -n '2,45p' "$0"; exit 0; fi
 
 project="$(cd "$1" 2>/dev/null && pwd)" || { echo "No such project folder: $1" >&2; exit 2; }
 shift
@@ -93,15 +95,15 @@ memory_check() {
   else say "memory: $now GB available$([[ $waited -gt 0 ]] && echo " after waiting $waited s")"; fi
 }
 memory_check
-export GRADLE_HEAP="${GRADLE_HEAP:-2048m}"
+export GRADLE_HEAP="${GRADLE_HEAP:-3072m}"
 # No background process is left behind, so its memory comes back when the build ends.
 run_gradle() { ( cd "$project" && nice ./gradlew "$@" --no-daemon "-Dorg.gradle.jvmargs=-Xmx$GRADLE_HEAP -Dfile.encoding=UTF-8" --max-workers="${GRADLE_WORKERS:-2}" --console=plain ); }
 start=$SECONDS
-if command -v flock >/dev/null; then
-  flock "${GRADLE_LOCK:-/tmp/gradle-build.lock}" bash -c "$(declare -f run_gradle); project='$project' run_gradle \"\$@\"" _ "${tasks[@]}" "${low_args[@]}" > "$log" 2>&1
-else
-  run_gradle "${tasks[@]}" "${low_args[@]}" > "$log" 2>&1
-fi
+# In a memory-limited scope (scripts/limited-run.sh), so that a build that grows too large ends itself and
+# nothing else. The Kotlin compiler runs inside Gradle: its shared background process would be outside the limit.
+MEM_MAX="${MEM_MAX:-14G}" MIN_FREE_MEM_GB=3 MEM_WAIT="${LOCK_WAIT:-1800}" RUN_LOCKS="${GRADLE_LOCK:-/tmp/gradle-build.lock}${EXTRA_LOCKS:+ $EXTRA_LOCKS}" \
+  "$(dirname "${BASH_SOURCE[0]}")/limited-run.sh" bash -c "$(declare -f run_gradle); project='$project' run_gradle \"\$@\"" _ \
+  "${tasks[@]}" "${low_args[@]}" -Pkotlin.compiler.execution.strategy=in-process > "$log" 2>&1
 code=$?
 if [[ $code -eq 0 ]]; then say "gradle: ok in $((SECONDS - start)) s"; else
   say "gradle: FAILED (exit $code) in $((SECONDS - start)) s, log: $log"

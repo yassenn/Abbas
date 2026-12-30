@@ -19,7 +19,7 @@ desktop-build:
 	NATIVE_OPTIONAL="libalal-gpu-vulkan.so|graphics card support for chat|the Vulkan headers, glslc and the spirv-headers package;libalal-sd-vulkan.so|graphics card support for images|the Vulkan headers, glslc and the spirv-headers package" \
 	PKG_FORMATS="deb appimage" PKG_ICON=desktop/packaging/alal.png PKG_DESCRIPTION="Private AI that runs on this computer" \
 	PKG_MAINTAINER="Alal <noreply@localhost>" PKG_CATEGORIES="Utility;Office;" \
-	SMOKE_ENV="ALAL_KEYRING=off" LOW_MEMORY_ARGS="-PnativeJobs=1" \
+	SMOKE_ENV="ALAL_KEYRING=off" LOW_MEMORY_ARGS="-PnativeJobs=1" EXTRA_LOCKS=/tmp/alal-gradle.lock \
 	APPIMAGETOOL="$${APPIMAGETOOL:-$$(command -v appimagetool || echo $$HOME/.local/share/alal-build-deps/appimagetool-x86_64.AppImage)}" \
 	./scripts/build-desktop.sh desktop
 
@@ -33,13 +33,18 @@ desktop-audit:
 	cd desktop && for c in runtimeClasspath sqliteDriver; do ./gradlew -q dependencies --configuration $$c --console=plain; done \
 	  | python3 ../scripts/gradle-libraries.py > ../dist/desktop-libraries.txt
 	folder=$$(mktemp -d) && echo "unpacked in $$folder" && tar xzf dist/Alal-$(DESKTOP_VERSION)-linux-x86_64.tar.gz -C "$$folder" && \
-	./scripts/desktop-audit.sh --app "$$folder/Alal/bin/Alal" --package "$$folder/Alal" \
+	RUN_LOCKS="/tmp/gradle-build.lock /tmp/alal-gradle.lock" ./scripts/limited-run.sh ./scripts/desktop-audit.sh --app "$$folder/Alal/bin/Alal" --package "$$folder/Alal" \
 	  --report dist/desktop-security-audit.md --env ALAL_KEYRING=off --deps dist/desktop-libraries.txt $(if $(ADVISORIES),--advisories) \
 	  --write-run "--self-test-store write" --proxy-run "--self-test-dead-proxy" --proxy 127.0.0.1:9 \
 	  $(if $(MODEL),--local-run "--self-test $(MODEL)" --local-run "--self-test-docs $(MODEL)") \
 	  --phrase "$$(sed -n 's/.*TEST_TEXT = "\([^"]*\)".*/\1/p' $(SELFTEST_SOURCE))" \
 	  --secret "$$(sed -n 's/.*TEST_PASSPHRASE = "\([^"]*\)".*/\1/p' $(SELFTEST_SOURCE))" \
 	  --allow-text 'ai/alal/desktop/SelfTest' --start-seconds 8 --crash-check
+
+# One self-test of the packaged app with a real model, inside a memory limit and never beside a build:
+#   make desktop-model-test TEST="--self-test /path/model.gguf"
+desktop-model-test:
+	RUN_LOCKS="/tmp/gradle-build.lock /tmp/alal-gradle.lock" ./scripts/limited-run.sh desktop/build/compose/binaries/main/app/Alal/bin/Alal $(TEST)
 
 # Asks each host whether every file the desktop app offers is still there with the listed size and checksum. Downloads none of them.
 desktop-links:

@@ -283,6 +283,7 @@ class AppModel(
             checker = checks::check,
             knowledge = DocumentSearch(state.database.knowledge),
             online = online,
+            availableMemory = ai.alal.desktop.models.Memory::availableBytes,
         )
         val summaries = Summaries(state.database.summaries, state.database.knowledge, state.database.messages)
         val voice = VoiceCenter(VoiceLibrary(vault.dir), state.database.settings, chat, scope, voiceParts)
