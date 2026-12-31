@@ -163,6 +163,55 @@ object SelfTest {
         1
     }
 
+    /**
+     * `Alal --self-test-computer <program id> [label to click ...]`: opens a program through the
+     * same code the agent's computer use tools call, reads its window, clicks the items with the
+     * given labels in order, reads the window again, and prints how long each step took. It
+     * prints how many items it read and the labels it was asked to click, never the screen's text.
+     * It opens a real window on this desktop, so it is run by hand, never by the build.
+     */
+    fun computer(id: String?, labels: List<String>): Int = try {
+        checkNotNull(id) { "name a program by its id, e.g. org.gnome.Calculator" }
+        val screen = ai.alal.desktop.computer.DesktopScreen(ai.alal.desktop.computer.ScreenHelper(), enabled = { true })
+        fun <T> timed(what: String, work: suspend () -> T): T {
+            val started = System.nanoTime()
+            val result = kotlinx.coroutines.runBlocking { work() }
+            println("self-test: $what took ${(System.nanoTime() - started) / 1_000_000} ms")
+            return result
+        }
+        timed("starting the helper") { screen.unavailable() }?.let { error(it) }
+        val app = screen.programs().firstOrNull { it.id == id } ?: error("no program with the id $id is installed")
+        check(!ai.alal.desktop.computer.DesktopComputerPolicy.blocked(app)) { "${app.name} is always blocked" }
+        println("self-test: ${screen.programs().size} programs in the menu, ${screen.programs().count { ai.alal.desktop.computer.DesktopComputerPolicy.blocked(it) }} of them always blocked")
+        check(timed("opening ${app.name}") { screen.launch(id) }) { "${app.name} did not come to the front" }
+        var snap = timed("reading the window") { screen.snapshot() } ?: error("the window could not be read")
+        check(snap.app == id) { "the window in front belongs to ${snap.app}" }
+        println("self-test: read ${snap.nodes.size} items, ${snap.nodes.count { it.editable }} of them inputs")
+        for (label in labels) {
+            if (label.startsWith("key:")) {
+                check(timed("pressing ${label.drop(4)}") { screen.keys(ai.alal.desktop.computer.PressKeyTool.parse(label.drop(4))) }) { "the key was not pressed" }
+            } else if (label.startsWith("type:")) {
+                val input = snap.nodes.firstOrNull { it.editable && !it.password } ?: error("no input in the window")
+                check(timed("typing ${label.length - 5} characters") { screen.setText(input.id, label.drop(5)) }) { "the text was not entered" }
+            } else {
+                val node = snap.nodes.firstOrNull { it.label == label && !it.role.startsWith("disabled") } ?: error("nothing labelled \"$label\" in the window")
+                check(timed("clicking \"$label\"") { screen.tap(node.id) }) { "the click did not work" }
+            }
+            check(kotlinx.coroutines.runBlocking { screen.foregroundApp() } == id) { "${app.name} is no longer in front" }
+            snap = timed("reading the window") { screen.snapshot() } ?: error("the window could not be read")
+        }
+        System.getenv("ALAL_EXPECT")?.let { want ->
+            check(snap.nodes.any { want in it.label }) { "the window does not show the expected result" }
+            println("self-test: the window shows the expected result")
+        }
+        screen.close()
+        println("self-test: ok")
+        0
+    } catch (e: Throwable) {
+        println("self-test: FAILED, computer use: ${e.message ?: e.javaClass.simpleName}")
+        1
+    }
+
     fun voice(): Int = try {
         val version = ai.alal.desktop.voice.SherpaLib.version()
         check(version.startsWith("1.13.8")) { "the speech engine is version $version, not the pinned 1.13.8" }
@@ -455,6 +504,111 @@ object SelfTest {
     }
 
     private const val AGENT_FACT = "Alal agent test 7421"
+
+    /**
+     * `Alal --self-test-desktop-agent <model file> [program id]`: a real model works as the agent on
+     * what the person can switch on. In a scratch folder standing in for the home folder it is
+     * first refused a file while reading is off, then reads one and writes another with both
+     * switches on. With a program id (e.g. org.gnome.Calculator) it then opens that program, which
+     * the test allowed, and is asked to work out 7 times 8 by clicking. Prints step counts and
+     * times, never what the model wrote. Opens a real window, so it is run by hand.
+     */
+    fun desktopAgent(modelPath: String?, program: String?): Int {
+        val scratch = Files.createTempDirectory("alal-self-test").toFile()
+        return try {
+            requireNotNull(modelPath) { "give the path of a model file" }
+            NativeLibs.loadLlama()
+            runBlocking { desktopAgentTasks(modelPath, scratch, program) }
+            println("self-test: ok")
+            0
+        } catch (e: Throwable) {
+            println("self-test: FAILED, desktop agent: ${e.message ?: e.javaClass.simpleName}")
+            1
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    private suspend fun CoroutineScope.desktopAgentTasks(modelPath: String, scratch: File, program: String?) {
+        val key = ByteArray(AlalDatabase.KEY_BYTES).also { SecureRandom().nextBytes(it) }
+        val scope = CoroutineScope(coroutineContext[ContinuationInterceptor]!! + SupervisorJob())
+        val home = File(scratch, "home").apply { File(this, "Documents").mkdirs() }
+        File(home, "Documents/plan.txt").writeText("$AGENT_FACT\n")
+        try {
+            AlalDatabase.open(File(scratch, "alal.db"), key).use { db ->
+                val chat = ChatController(LlamaChatEngine(), db.messages, scope, settings = { AppSettings(temperature = 0.1f) })
+                val loadStarted = System.nanoTime()
+                chat.loadModel(modelPath, check = false)
+                val loaded = withTimeout(600_000) { chat.state.first { it.model is ModelState.Ready || it.model is ModelState.Failed } }
+                (loaded.model as? ModelState.Failed)?.let { error("the model did not load: ${it.reason}") }
+                println("self-test: model loaded in ${"%.1f".format((System.nanoTime() - loadStarted) / 1e9)} s")
+                val agent = ai.alal.desktop.agent.AgentCenter(
+                    db.agent, db.settings, ai.alal.desktop.agent.ChatAgentModel(chat), ai.alal.desktop.agent.DesktopWorkspaceFs(File(scratch, "workspace")), null, null, scope,
+                    home = home, screen = { enabled -> ai.alal.desktop.computer.DesktopScreen(ai.alal.desktop.computer.ScreenHelper(), enabled) },
+                )
+                agent.awaitReady()
+                check(agent.state.value.let { !it.filesRead && !it.filesWrite && !it.computerUse }) { "a permission was on before anyone switched it on" }
+                val asked = java.util.concurrent.atomic.AtomicInteger()
+                val approver = scope.launch {
+                    agent.state.collect { now ->
+                        if (now.pending != null) {
+                            asked.incrementAndGet()
+                            agent.decide(ai.alal.app.mcp.ApprovalDecision.Approve)
+                        }
+                    }
+                }
+                suspend fun task(name: String, goal: String): ai.alal.desktop.agent.AgentState {
+                    asked.set(0)
+                    val started = System.nanoTime()
+                    agent.start(goal)
+                    val done = withTimeout(900_000) { agent.state.first { !it.running && (it.outcome != null || it.notice != null) } }
+                    done.notice?.let { error("the task did not start: $it") }
+                    val tools = done.steps.filter { it.kind == ai.alal.app.mcp.AgentStepKind.TOOL }
+                    println(
+                        "self-test: $name: ${done.outcome?.lowercase()}, ${tools.size} tool call(s) (${tools.mapNotNull { it.toolName }.joinToString(" ")}), " +
+                            "${asked.get()} confirmation(s) answered yes by the test, ${"%.1f".format((System.nanoTime() - started) / 1e9)} s",
+                    )
+                    agent.newTask()
+                    return done
+                }
+
+                val copy = File(home, "Documents/copy.txt")
+                val goal = "Read the file Home/Documents/plan.txt, then write exactly the same text to a new file Home/Documents/copy.txt. When the file is written, say that it is done."
+                task("files with the switches off", goal)
+                check(!copy.exists()) { "a file was written in the home folder while the switches were off" }
+
+                agent.setFilesRead(true)
+                task("files with reading on only", goal)
+                check(!copy.exists()) { "a file was written in the home folder while changing files was off" }
+
+                agent.setFilesWrite(true)
+                task("files with reading and changing on", goal)
+                check(copy.isFile && AGENT_FACT in copy.readText()) { "the agent did not write the copy with both switches on" }
+                check(asked.get() > 0) { "the file was written without the agent asking first" }
+
+                if (program != null) {
+                    agent.setComputerUse(true)
+                    withTimeout(30_000) { agent.state.first { it.apps.isNotEmpty() || it.computerWhy != null } }
+                    agent.state.value.computerWhy?.let { error(it) }
+                    val refused = task("another program before it is allowed", "Open the Calculator and tell me what its window shows.")
+                    check(refused.steps.none { it.toolName == "tap" && it.status == ai.alal.app.mcp.AgentStepStatus.DONE }) { "a click happened in a program that was not allowed" }
+                    agent.setAppAllowed(program, true)
+                    check(agent.state.value.apps.any { it.id == program && it.allowed }) { "$program could not be allowed" }
+                    val done = task(
+                        "another program, allowed",
+                        "Use the Calculator program to work out 7 times 8: open it, read its window, click the buttons 7, ×, 8 and =, read the window again, and tell me the result it shows.",
+                    )
+                    val clicks = done.steps.count { it.toolName == "tap" && it.status == ai.alal.app.mcp.AgentStepStatus.DONE }
+                    println("self-test: the agent clicked $clicks time(s); its answer ${if ("56" in done.answer.orEmpty()) "has" else "does NOT have"} the right result")
+                    check(clicks > 0) { "the agent never clicked in the program" }
+                    agent.setComputerUse(false)
+                }
+                approver.cancel()
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
 
     private suspend fun CoroutineScope.agentTask(modelPath: String, scratch: File) {
         val key = ByteArray(AlalDatabase.KEY_BYTES).also { SecureRandom().nextBytes(it) }

@@ -62,17 +62,17 @@ import kotlin.coroutines.ContinuationInterceptor
  */
 @OptIn(ExperimentalComposeUiApi::class)
 object ScreenCheck {
-    private const val WIDTH = 1180
-    private const val HEIGHT = 760
-    private const val SCALE = 2f
+    internal const val WIDTH = 1180
+    internal const val HEIGHT = 760
+    internal const val SCALE = 2f
 
-    private const val QUESTION = "What should I check before opening the greenhouse in spring?"
+    internal const val QUESTION = "What should I check before opening the greenhouse in spring?"
     private const val ANSWER = "The notes list three things: clean the glass, test the vents and check the heater. " +
         "They also say to wait for night temperatures above five degrees."
     private const val SUMMARY = "- Clean the glass and test the vents before spring.\n" +
         "- Check the heater and wait for nights above five degrees.\n- Water in the morning, not the evening."
 
-    private val NOTES = buildString {
+    internal val NOTES = buildString {
         appendLine("Greenhouse notes (test document made by Alal's screen check)")
         appendLine()
         repeat(6) {
@@ -84,7 +84,7 @@ object ScreenCheck {
     }
 
     /** A keyring that lives in memory, so the real one is never touched. */
-    private class MemoryKeyring(private val reachable: Boolean, private val isLocked: Boolean = false) : Keyring {
+    internal class MemoryKeyring(private val reachable: Boolean, private val isLocked: Boolean = false) : Keyring {
         override fun locked() = isLocked
         private val keys = HashMap<String, ByteArray>()
         override fun available() = reachable
@@ -94,7 +94,7 @@ object ScreenCheck {
     }
 
     /** Stands in for a model: fixed replies, no file, no native code. */
-    private class DemoEngine : ChatEngine {
+    internal class DemoEngine : ChatEngine {
         override suspend fun load(path: String, options: EngineOptions) =
             LoadedModel("Stand-in model (screen check)", path, 0, threads = 4, contextTokens = options.contextTokens)
 
@@ -112,7 +112,7 @@ object ScreenCheck {
     }
 
     /** Stands in for the speech engine and the sound devices: nothing is played or recorded. */
-    private fun demoVoice() = VoiceParts(
+    internal fun demoVoice() = VoiceParts(
         synthesizer = object : Synthesizer {
             override suspend fun load(pack: VoicePack, dir: File) = Unit
             override suspend fun synthesize(text: String, speakerId: Int, speed: Float): Audio? = null
@@ -148,7 +148,7 @@ object ScreenCheck {
     )
 
     /** Stands in for the image engine: draws a coloured test pattern, step by step. */
-    private class DemoImageEngine : ImageEngine {
+    internal class DemoImageEngine : ImageEngine {
         override fun unavailable(): String? = null
         override fun generate(model: File, request: ImageRequest, keepLoaded: Boolean, onProgress: (ImageProgress) -> Unit): SdImage {
             for (step in 1..request.steps) {
@@ -173,7 +173,7 @@ object ScreenCheck {
     }
 
     /** Stands in for the model in agent tasks: asks to write one test file, then says it is done. */
-    private class DemoAgentModel : AgentModel {
+    internal class DemoAgentModel : AgentModel {
         private val replies = ArrayDeque(
             listOf(
                 "I will save the list as a file in the workspace.\n<tool_call>{\"name\":\"write_file\",\"arguments\":{\"path\":\"Workspace/greenhouse/plants.md\"," +
@@ -293,6 +293,8 @@ object ScreenCheck {
 
             // 2. The app itself, unlocked, with test data.
             val model = AppModel(Vault(File(scratch, "open"), MemoryKeyring(true)), DemoEngine(), scope, File(scratch, "stand-in.gguf").path, demoVoice(), DemoImageEngine(), { DemoAgentModel() },
+                // A made-up home folder and no other programs: the screen check touches nothing of the person's.
+                agentHome = File(scratch, "home").apply { mkdirs() }, computer = null,
                 // A download that gets a third of the way and waits: the screen check never connects anywhere.
                 fetch = { item, progress ->
                     val total = if (item.sizeBytes > 0) item.sizeBytes else 3_600_000_000L
@@ -471,6 +473,11 @@ object ScreenCheck {
                 shoot(scene, "19-agent-memory")
                 session.agentUi.section = AgentSection.Tools
                 shoot(scene, "20-agent-tools")
+                check(session.agent.state.value.let { !it.filesRead && !it.filesWrite && !it.computerUse }) { "an agent permission was on before anyone switched it on" }
+                session.agent.setFilesRead(true)
+                until("reading files to be on") { session.agent.state.value.filesRead }
+                shoot(scene, "33-agent-permissions")
+                session.agent.setFilesRead(false)
                 session.agentUi.section = AgentSection.Tasks
 
                 model.destination = Destination.Voice

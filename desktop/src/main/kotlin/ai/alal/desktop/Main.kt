@@ -34,10 +34,13 @@ fun main(args: Array<String>) {
         "--self-test-images" -> exitProcess(SelfTest.images(args.getOrNull(1), args.getOrNull(2)))
         "--self-test-voice-import" -> exitProcess(SelfTest.voiceImport(args.getOrNull(1)))
         "--self-test-voice" -> exitProcess(SelfTest.voice())
+        "--self-test-desktop-agent" -> exitProcess(SelfTest.desktopAgent(args.getOrNull(1), args.getOrNull(2)))
+        "--self-test-computer" -> exitProcess(SelfTest.computer(args.getOrNull(1), args.drop(2)))
         "--self-test-list" -> exitProcess(SelfTest.list())
         "--self-test-get" -> exitProcess(SelfTest.get(args.drop(1)))
         "--self-test-dead-proxy" -> exitProcess(SelfTest.deadProxy())
         "--self-test-download" -> exitProcess(SelfTest.download(args.getOrNull(1) == "tor"))
+        "--button-sweep" -> exitProcess(ButtonSweep.run(args.getOrNull(1)))
         "--screen-check" -> exitProcess(ScreenCheck.run(args.getOrNull(1)))
     }
 

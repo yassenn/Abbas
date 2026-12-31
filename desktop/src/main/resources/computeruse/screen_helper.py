@@ -9,7 +9,7 @@ import sys
 import gi
 
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi  # noqa: E402
+from gi.repository import Atspi, GLib  # noqa: E402
 
 try:
     gi.require_version("Gdk", "3.0")
@@ -51,13 +51,32 @@ nodes = {}  # number given to Alal -> accessible object, for the last window rea
 
 def wnck_screen():
     screen = Wnck.Screen.get_default()
+    # This helper has no event loop of its own: let the news of opened and closed windows in first.
+    context = GLib.MainContext.default()
+    for _ in range(200):
+        if not context.iteration(False):
+            break
     screen.force_update()
     return screen
 
 
+clock_window = None
+
+
 def server_time():
+    """The display's own clock, which the window manager wants with a request to come forward."""
+    global clock_window
     try:
-        return GdkX11.x11_get_server_time(Gdk.get_default_root_window())
+        if clock_window is None:
+            # A window of one's own is needed to ask; it is never shown.
+            attr = Gdk.WindowAttr()
+            attr.window_type = Gdk.WindowType.TOPLEVEL
+            attr.wclass = Gdk.WindowWindowClass.INPUT_ONLY
+            attr.event_mask = Gdk.EventMask.PROPERTY_CHANGE_MASK
+            attr.width = 1
+            attr.height = 1
+            clock_window = Gdk.Window.new(None, attr, 0)
+        return GdkX11.x11_get_server_time(clock_window)
     except Exception:
         return 0
 
@@ -285,6 +304,7 @@ def activate(pid):
     for win in wnck_screen().get_windows():
         if win.get_pid() == pid and win.get_window_type() in (Wnck.WindowType.NORMAL, Wnck.WindowType.DIALOG):
             win.activate(server_time())
+            Gdk.Display.get_default().flush()
             return True
     return False
 

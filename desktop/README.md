@@ -38,6 +38,30 @@ header-only, so an unpacked copy also works: put its folder in `CMAKE_PREFIX_PAT
 self-tests; the Makefile lists them. They use test data and a scratch store opened with a test
 passphrase, never the keyring. Point `XDG_DATA_HOME` at a scratch folder when running them.
 
+## What the agent may reach
+
+Everything here is off until it is switched on in the app, under Agent > Tools > Permissions.
+
+- **Read my files**: the agent can list, search and read the home folder, which its paths call
+  `Home`. Names that start with a dot are never reachable, links are never followed.
+- **Change my files**: writing, moving and deleting in the home folder. Each change is shown and
+  waits for a yes. The folders directly inside the home folder cannot be moved or deleted.
+  Scheduled tasks never get the home folder.
+- **Use other apps**: the agent reads the window of a program on the allow list as a numbered
+  list (through AT-SPI, the desktop's accessibility service; no screenshots), clicks items by
+  number, types into inputs and presses keys. Password fields are never read or filled.
+  Terminals, system settings, installers, and banking, payment and password programs cannot be
+  allowed. It needs an X11 session, `/usr/bin/python3`, and the packages `python3-gi`,
+  `gir1.2-atspi-2.0`, `gir1.2-wnck-3.0` and `gir1.2-gtk-3.0` (all part of a standard Ubuntu
+  desktop). It cannot work while the screen is locked.
+- **Say the task**: on the Agent screen, with a speech recognition pack installed. The result is
+  read aloud when a voice is installed.
+
+Checks that open real windows, run by hand: `Alal --self-test-computer org.gnome.Calculator 7 + 8 =`
+and `Alal --self-test-desktop-agent <model.gguf> org.gnome.Calculator`. `Alal --button-sweep <folder>`
+presses every button on every screen with test data; run it as `unshare -rn Alal --button-sweep <folder>`
+so that nothing it presses can connect.
+
 ## Icon
 
 `packaging/alal.png` is drawn from the Android launcher icon:

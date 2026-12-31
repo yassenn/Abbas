@@ -84,7 +84,14 @@ class DesktopScreen(
 
     override suspend fun snapshot(): ScreenSnapshot? = withContext(io) {
         val window = front() ?: return@withContext null
-        val read = ask("snapshot") { put("pid", window.pid); put("title", window.title) }?.optJSONObject("snapshot") ?: return@withContext null
+        // A program that has just opened takes a moment to tell the accessibility service about its window.
+        var read: JSONObject? = null
+        for (attempt in 0 until READ_TRIES) {
+            read = ask("snapshot") { put("pid", window.pid); put("title", window.title) }?.optJSONObject("snapshot")
+            if (read != null && (read.optJSONArray("nodes")?.length() ?: 0) > 0) break
+            if (attempt < READ_TRIES - 1) delay(READ_WAIT_MS)
+        }
+        if (read == null) return@withContext null
         val list = read.optJSONArray("nodes") ?: JSONArray()
         val nodes = (0 until list.length()).mapNotNull { i ->
             val n = list.optJSONObject(i) ?: return@mapNotNull null
@@ -168,6 +175,8 @@ class DesktopScreen(
         private const val START_WAIT_MS = 12_000L
         private const val RAISE_WAIT_MS = 4_000L
         private const val POLL_MS = 250L
+        private const val READ_TRIES = 6
+        private const val READ_WAIT_MS = 400L
 
         fun launchProcess(app: DesktopApp): Boolean = try {
             val launcher = File("/usr/bin/gtk-launch")

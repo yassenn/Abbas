@@ -212,6 +212,9 @@ class AgentCenter(
     private val busy = Mutex()
     private var job: Job? = null
 
+    /** When the last task ended, on the clock that only counts. Long ago at the start. */
+    @Volatile private var endedAt = System.nanoTime() - 3_600_000_000_000L
+
     @Volatile private var approval: CompletableDeferred<ApprovalDecision>? = null
     private val redirects = ArrayList<String>()
     private val memory = DesktopMemorySource(dao, settings, clock)
@@ -384,9 +387,13 @@ class AgentCenter(
         val text = goal.trim()
         val now = _state.value
         if (text.isEmpty() || now.running) return
-        model.unavailable()?.let { why ->
-            _state.update { it.copy(notice = why) }
-            return
+        // Right after a task of the agent's own the model is still being handed back: the wait below covers that.
+        val justEnded = System.nanoTime() - endedAt < MODEL_TRIES * MODEL_WAIT_MS * 1_000_000
+        if (!justEnded) {
+            model.unavailable()?.let { why ->
+                _state.update { it.copy(notice = why) }
+                return
+            }
         }
         val config = AgentConfig(now.maxSteps, now.approvalMode, now.pinnedSkill)
         synchronized(redirects) { redirects.clear() }
@@ -400,7 +407,13 @@ class AgentCenter(
                 return@launch
             }
             try {
-                val ran = model.use("Working on an agent task") { replier -> runTask(text, config, replier, tools(attended = true), null, null) }
+                // The task before this one may still be handing the model back: that takes a moment, not a refusal.
+                var ran: Any? = null
+                for (attempt in 0 until MODEL_TRIES) {
+                    ran = model.use("Working on an agent task") { replier -> runTask(text, config, replier, tools(attended = true), null, null) }
+                    if (ran != null) break
+                    delay(MODEL_WAIT_MS)
+                }
                 if (ran == null) _state.update { it.copy(running = false, notice = "The model is busy. Try again when it has finished.") }
             } catch (e: CancellationException) {
                 throw e
@@ -442,6 +455,7 @@ class AgentCenter(
         } catch (e: Exception) {
             status = "FAILED"
         } finally {
+            endedAt = System.nanoTime()
             withContext(NonCancellable) {
                 val open = host.open()
                 try {
@@ -740,6 +754,8 @@ class AgentCenter(
     }
 
     companion object {
+        private const val MODEL_TRIES = 15
+        private const val MODEL_WAIT_MS = 200L
         const val KEY_FILES_READ = "agent_files_read"
         const val KEY_FILES_WRITE = "agent_files_write"
         const val KEY_COMPUTER_USE = "agent_computer_use"
