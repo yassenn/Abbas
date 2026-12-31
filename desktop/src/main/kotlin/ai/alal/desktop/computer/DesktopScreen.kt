@@ -293,11 +293,130 @@ object DesktopComputerTools {
         "read_screen" to "Read the window in front as a numbered list of items (buttons, inputs, text). Works only in programs the user allowed. Call it before tap, type_text, scroll or press_key.",
     )
 
-    fun all(screen: DesktopScreen, gate: ComputerUseGate): List<McpTool> =
-        ComputerTools.all(screen, gate, DesktopScreen.OWN)
+    fun all(screen: DesktopScreen, gate: ComputerUseGate): List<McpTool> {
+        val shared = ComputerTools.all(screen, gate, DesktopScreen.OWN)
+        val read = shared.first { it.name == "read_screen" }
+        return shared
             // press_button is the phone's Back and Home buttons; press_key takes its place.
             .filterNot { it.name == "press_button" }
-            .map { tool -> WORDING[tool.name]?.let { Reworded(tool, it) } ?: tool } + PressKeyTool(screen, gate)
+            .map { tool ->
+                when (tool.name) {
+                    "open_app" -> OpenAndRead(tool, read)
+                    "tap" -> ClickSeveral(tool, read, screen)
+                    else -> WORDING[tool.name]?.let { Reworded(tool, it) } ?: tool
+                }
+            } + PressKeyTool(screen, gate)
+    }
+
+    /**
+     * Opening a program is always followed by reading its window, so the two are one step:
+     * every step is a whole reply from the model, and that is where the time goes.
+     */
+    private class OpenAndRead(private val open: McpTool, private val read: McpTool) : McpTool by open {
+        override val description =
+            "Open a program the user allowed for computer use, by its name, or bring its window to the front. The result is the window as a numbered list of items, so read_screen is not needed after it."
+
+        override suspend fun call(args: JSONObject): String {
+            val opened = open.call(args)
+            if (opened.startsWith("error")) return opened
+            val window = read.call(JSONObject())
+            return opened.substringBefore(" Call read_screen") + "\n" + window
+        }
+    }
+
+    /**
+     * Clicks one item, or several in order, and says what changed in the window. Each item
+     * goes through the shared tap tool, so every check it makes is made for every click.
+     */
+    private class ClickSeveral(private val tap: McpTool, private val read: McpTool, private val screen: DesktopScreen) : McpTool by tap {
+        override val description =
+            "Click items in the window in front, in order, in ONE call. Name each item by the text in quotes in the last listing, or by its number, e.g. items [\"9\", \"+\", \"6\", \"=\"]. The result says what changed in the window."
+        override val inputSchema: JSONObject = JSONObject().put("type", "object").put(
+            "properties",
+            JSONObject().put("items", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "Names or numbers of the items to click, in order (max $MAX_CLICKS).")),
+        ).put("required", JSONArray().put("items"))
+
+        /** A number is an item's number; anything else is the name of something that can be pressed. */
+        private fun ids(args: JSONObject): List<Int> {
+            val many = args.optJSONArray("items") ?: args.optJSONArray("ids")
+            val asked = when {
+                many != null -> (0 until many.length()).map { many.opt(it) }
+                args.has("id") -> listOf(args.opt("id"))
+                else -> throw McpArgException("'items' is required")
+            }
+            if (asked.isEmpty()) throw McpArgException("'items' is empty")
+            if (asked.size > MAX_CLICKS) throw McpArgException("too many items (max $MAX_CLICKS in one call)")
+            val listed = screen.last()?.nodes.orEmpty()
+            return asked.map { item ->
+                if (item is Number) return@map item.toInt()
+                val name = (item as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: throw McpArgException("'items' must be names or numbers")
+                val named = listed.filter { !it.password && it.label.trim().equals(name, ignoreCase = true) }
+                // A name wins over a number: "9" is the button that says 9, not the ninth item.
+                (named.firstOrNull { "button" in it.role } ?: named.firstOrNull())?.id
+                    ?: name.toIntOrNull()
+                    ?: throw McpArgException("nothing in the window is called \"${name.take(40)}\". Use the names in quotes from the listing, or call read_screen.")
+            }
+        }
+
+        private fun one(id: Int) = JSONObject().put("id", id)
+
+        override suspend fun preApprovedFor(args: JSONObject): Boolean = try {
+            ids(args).all { tap.preApprovedFor(one(it)) }
+        } catch (e: McpArgException) {
+            false
+        }
+
+        override suspend fun preview(args: JSONObject): String? = ids(args).mapNotNull { tap.preview(one(it)) }.joinToString("\n")
+
+        override suspend fun call(args: JSONObject): String {
+            val ids = try {
+                ids(args)
+            } catch (e: McpArgException) {
+                return "error: " + e.message
+            }
+            val before = screen.last()?.let { lines(it.asText("")) }
+            val done = ArrayList<String>()
+            for (id in ids) {
+                val result = tap.call(one(id))
+                if (result.startsWith("error")) return (if (done.isEmpty()) "" else "Clicked ${done.joinToString(", ")}. Then: ") + result
+                done += result.substringAfter("Tapped ").substringBefore(". Call read_screen")
+            }
+            val after = read.call(JSONObject())
+            val clicked = "Clicked ${done.joinToString(", ")}."
+            if (after.startsWith("error")) return "$clicked Call read_screen to see the result."
+            val now = lines(after)
+            if (before != null) {
+                // The same items in the same places: only what reads differently is worth the model's time.
+                if (before.size == now.size) {
+                    val changed = now.filterIndexed { i, line -> line != before[i] }
+                    return when {
+                        changed.isEmpty() -> "$clicked Nothing in the window reads differently."
+                        changed.size <= MAX_CHANGED -> "$clicked The item numbers are the same. These now read:\n" + changed.joinToString("\n")
+                        else -> "$clicked The window now:\n$after"
+                    }
+                }
+                // Items came or went, so the numbers moved: what is new is named, and the rest is as it was.
+                val had = before.groupingBy(::unnumbered).eachCount().toMutableMap()
+                val fresh = now.filter { line ->
+                    val key = unnumbered(line)
+                    val left = had[key] ?: 0
+                    if (left > 0) { had[key] = left - 1; false } else true
+                }
+                if (fresh.size <= MAX_CHANGED) {
+                    return "$clicked The window changed and its item numbers moved (names still work). " +
+                        (if (fresh.isEmpty()) "Nothing new is shown." else "New in it:\n" + fresh.joinToString("\n"))
+                }
+            }
+            return "$clicked The window changed. It is now:\n$after"
+        }
+
+        private fun unnumbered(line: String) = line.substringAfter("] ")
+
+        private fun lines(listing: String) = listing.lines().drop(1)
+    }
+
+    private const val MAX_CLICKS = 12
+    private const val MAX_CHANGED = 12
 
     val NAMES: Set<String> = ComputerTools.NAMES - "press_button" + PressKeyTool.NAME
 }

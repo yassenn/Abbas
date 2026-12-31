@@ -37,12 +37,16 @@ fun ControlScreen(
     control: ControlLoop, agent: AgentCenter, voice: VoiceCenter,
     text: String, onText: (String) -> Unit,
     onOpenPermissions: () -> Unit, onOpenVoice: () -> Unit,
+    /** The loaded model runs on the processor alone although this copy of Alal could use a graphics card. */
+    slowWithoutCard: Boolean = false, onOpenSettings: () -> Unit = {},
 ) {
     val state by control.state.collectAsState()
     val work by agent.state.collectAsState()
     val voiceState by voice.state.collectAsState()
     val blocked = agent.controlProblem()
     val working = state.phase == ControlPhase.Working
+    // The model reads its instructions while the person is still thinking of the command.
+    androidx.compose.runtime.LaunchedEffect(blocked == null) { if (blocked == null) control.prepare() }
 
     Column(
         Modifier.fillMaxSize().padding(horizontal = Space.xl).padding(bottom = Space.xl).verticalScroll(rememberScrollState()),
@@ -58,6 +62,17 @@ fun ControlScreen(
                 Column(Modifier.padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
                     Text(blocked, style = MaterialTheme.typography.bodyMedium)
                     OutlinedButton(onClick = onOpenPermissions) { Text("Open permissions") }
+                }
+            }
+        }
+        if (slowWithoutCard) {
+            SettingsGroup("Faster commands") {
+                Column(Modifier.padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+                    Text(
+                        "The model is running on the processor alone. If this computer has a graphics card, switch it on in Settings and load the model again: commands then take about a third of the time.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedButton(onClick = onOpenSettings) { Text("Open Settings") }
                 }
             }
         }

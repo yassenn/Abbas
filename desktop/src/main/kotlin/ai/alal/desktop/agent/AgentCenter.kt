@@ -77,6 +77,12 @@ interface AgentModel {
     /** Holds the model for [work]. Null when the model was not free after all. */
     suspend fun <T : Any> use(label: String, work: suspend (Replier) -> T): T?
 
+    /** [use], and afterwards the model still remembers the prompt it read, so the next one that starts the same way is quick. */
+    suspend fun <T : Any> useKept(label: String, work: suspend (Replier) -> T): T? = use(label, work)
+
+    /** Has the model read [system] ahead of time, so the first reply to a prompt that starts with it comes sooner. */
+    suspend fun warm(system: String) {}
+
     fun stop()
 }
 
@@ -91,11 +97,24 @@ class ChatAgentModel(private val chat: ChatController) : AgentModel {
         }
     }
 
-    override suspend fun <T : Any> use(label: String, work: suspend (Replier) -> T): T? {
+    override suspend fun <T : Any> use(label: String, work: suspend (Replier) -> T): T? = use(label, keep = false, work)
+
+    override suspend fun <T : Any> useKept(label: String, work: suspend (Replier) -> T): T? = use(label, keep = true, work)
+
+    override suspend fun warm(system: String) {
+        use("Getting ready", keep = true) { _ ->
+            // One token is asked for: the point is the reading, not the reply.
+            chat.engineForWarmUp().replyPlain(listOf("system" to system, "user" to "Ready?"), 1, TEMPERATURE).collect { }
+            true
+        }
+    }
+
+    private suspend fun <T : Any> use(label: String, keep: Boolean, work: suspend (Replier) -> T): T? {
         val done = CompletableDeferred<T>()
-        val started = chat.runTask(label) { engine, _ ->
+        val started = chat.runTask(label, keep) { engine, _ ->
             try {
-                done.complete(work(Replier { messages -> visible(engine, messages) }))
+                // A command is carried out, not thought up: the likeliest next word is taken every time.
+                done.complete(work(Replier { messages -> visible(engine, messages, if (keep) EXACT else TEMPERATURE) }))
             } catch (e: CancellationException) {
                 done.cancel(e)
                 throw e
@@ -115,9 +134,9 @@ class ChatAgentModel(private val chat: ChatController) : AgentModel {
     override fun stop() = chat.stop()
 
     /** The reply without the model's reasoning, which is never an instruction or an answer. */
-    private fun visible(engine: ChatEngine, messages: List<Pair<String, String>>): Flow<String> = flow {
+    private fun visible(engine: ChatEngine, messages: List<Pair<String, String>>, temperature: Float): Flow<String> = flow {
         val raw = StringBuilder()
-        engine.replyPlain(messages, MAX_TOKENS, TEMPERATURE).collect { raw.append(it) }
+        engine.replyPlain(messages, MAX_TOKENS, temperature).collect { raw.append(it) }
         val markers = engine.thinkingMarkers()
         emit(splitThinking(raw.toString(), markers.start, markers.ends, markers.supported, thinkingEnabled = false).text)
     }
@@ -126,6 +145,7 @@ class ChatAgentModel(private val chat: ChatController) : AgentModel {
         // The Android app's settings for agent turns.
         const val MAX_TOKENS = 1024
         const val TEMPERATURE = 0.3f
+        const val EXACT = 0f
     }
 }
 
@@ -284,6 +304,35 @@ class AgentCenter(
             computer = if (attended && desktop != null && _state.value.let { it.computerUse && it.computerWhy == null }) DesktopComputerTools.all(desktop, gate) else emptyList(),
         )
 
+    private var warming: Job? = null
+
+    /**
+     * Has the model read the Control prompt before the first command, while the person is
+     * still saying it. Does nothing when Control cannot run, a task is running or the model is busy.
+     */
+    fun warmControl() {
+        if (controlProblem() != null || _state.value.running || warming?.isActive == true || model.unavailable() != null) return
+        val steps = maxOf(_state.value.maxSteps, CONTROL_STEPS).coerceIn(1, AgentConfig.HARD_STEP_CAP)
+        val tools = controlTools()
+        val system = AgentRuntime(McpToolRegistry(tools), emptyList(), subtasks = false).manifest(steps, tools.map { it.name }.toSet(), top = true) +
+            "\n\n" + CONTROL_BRIEF + "\n\nTask goal: "
+        warming = scope.launch {
+            if (!busy.tryLock()) return@launch
+            try {
+                model.warm(DesktopWording.adapt(system))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            } finally {
+                endedAt = System.nanoTime()
+                busy.unlock()
+            }
+        }
+    }
+
+    /** What a Control command may use: the other programs, and the files the person switched on. */
+    private fun controlTools(): List<McpTool> = tools(attended = true).filter { it.name in CONTROL_TOOLS }
+
     // Permissions. Each is off until the person switches it on, and each is kept in the encrypted store.
 
     /** One at a time and in the order asked: the last choice is the one that stays saved. */
@@ -412,7 +461,8 @@ class AgentCenter(
         val now = _state.value
         if (text.isEmpty() || now.running) return
         // Right after a task of the agent's own the model is still being handed back: the wait below covers that.
-        val justEnded = System.nanoTime() - endedAt < MODEL_TRIES * MODEL_WAIT_MS * 1_000_000
+        // Reading the Control prompt ahead of time holds the model too, and the command waits for it below.
+        val justEnded = System.nanoTime() - endedAt < MODEL_TRIES * MODEL_WAIT_MS * 1_000_000 || (control && warming?.isActive == true)
         if (!justEnded) {
             model.unavailable()?.let { why ->
                 _state.update { it.copy(notice = why) }
@@ -426,6 +476,8 @@ class AgentCenter(
         }
         job = scope.launch {
             ready.await()
+            // The model may be reading the Control prompt ahead of time: the command waits for that, since it is the same reading.
+            if (control) warming?.join()
             // The task before may still be finishing its own clean-up: that takes a moment.
             if (kotlinx.coroutines.withTimeoutOrNull(MODEL_TRIES * MODEL_WAIT_MS) { busy.lock() } == null) {
                 _state.update { it.copy(running = false, control = false, notice = "A scheduled task is running. Try again when it finishes.") }
@@ -436,7 +488,11 @@ class AgentCenter(
                 // The task before this one may still be handing the model back: that takes a moment, not a refusal.
                 var ran: Any? = null
                 for (attempt in 0 until MODEL_TRIES) {
-                    ran = model.use("Working on an agent task") { replier -> runTask(text, config, replier, tools(attended = true), null, null) }
+                    ran = if (control) {
+                        model.useKept("Working on a command") { replier -> runTask(text, config, replier, controlTools(), null, null, true) }
+                    } else {
+                        model.use("Working on an agent task") { replier -> runTask(text, config, replier, tools(attended = true), null, null) }
+                    }
                     if (ran != null) break
                     delay(MODEL_WAIT_MS)
                 }
@@ -486,6 +542,7 @@ class AgentCenter(
      */
     private suspend fun runTask(
         goal: String, config: AgentConfig, replier: Replier, tools: List<McpTool>, unattended: Set<String>?, scheduleId: Long?,
+        control: Boolean = false,
     ): Pair<String, Long> {
         val startedAt = clock()
         val taskId = withContext(io) {
@@ -496,11 +553,14 @@ class AgentCenter(
         var status = "FAILED"
         var answer: String? = null
         try {
-            val skills = withContext(io) { SkillStore.enabled(dao) }
-            val background = if (!_state.value.memoryInAgent) "" else withContext(io) {
+            // Control is one short job in a window: no skills, no sub-tasks and no recalled memory, so the prompt
+            // is short and starts the same way for every command (the model then reads only the command).
+            val skills = if (control) emptyList() else withContext(io) { SkillStore.enabled(dao) }
+            val background = if (control) CONTROL_BRIEF else if (!_state.value.memoryInAgent) "" else withContext(io) {
                 MemoryRanker.block(MemoryRanker.rank(goal, dao.allMemories().map { it.toItem() }))
             }
-            val result = AgentRuntime(McpToolRegistry(tools), skills, subtasks = true).run(goal, config.copy(background = background), host)
+            val result = AgentRuntime(McpToolRegistry(tools), skills, subtasks = !control, historyMax = HISTORY_MAX, historyKeep = HISTORY_KEEP)
+                .run(goal, config.copy(background = background), host)
             status = result.outcome.name
             answer = result.answer.ifBlank { null }
         } catch (e: CancellationException) {
@@ -809,6 +869,15 @@ class AgentCenter(
 
     companion object {
         private const val CONTROL_STEPS = 12
+        private val CONTROL_TOOLS = DesktopComputerTools.NAMES + setOf("list_dir", "read_file", "write_file", "search_files")
+        private const val CONTROL_BRIEF =
+            "You are operating programs on the user's computer for them. Use as few steps as you can: " +
+                "open_app already returns the window, and one tap call clicks several items in order by their names. " +
+                "When the goal is reached, answer in one short sentence."
+
+        /** Older turns are dropped eight at a time, so the start of the prompt stays as the model last read it. */
+        private const val HISTORY_MAX = 16
+        private const val HISTORY_KEEP = 8
         private const val POINTER_POLL_MS = 250L
         private const val MODEL_TRIES = 15
         private const val MODEL_WAIT_MS = 200L

@@ -536,15 +536,18 @@ object SelfTest {
         File(home, "Documents/plan.txt").writeText("$AGENT_FACT\n")
         try {
             AlalDatabase.open(File(scratch, "alal.db"), key).use { db ->
-                val chat = ChatController(LlamaChatEngine(), db.messages, scope, settings = { AppSettings(temperature = 0.1f) })
+                val engine = LlamaChatEngine()
+                // ALAL_GPU=1 puts the model on the graphics card, as the Settings switch does.
+                val chat = ChatController(engine, db.messages, scope, settings = { AppSettings(temperature = 0.1f, useGpu = System.getenv("ALAL_GPU") == "1") })
                 val loadStarted = System.nanoTime()
                 chat.loadModel(modelPath, check = false)
                 val loaded = withTimeout(600_000) { chat.state.first { it.model is ModelState.Ready || it.model is ModelState.Failed } }
                 (loaded.model as? ModelState.Failed)?.let { error("the model did not load: ${it.reason}") }
-                println("self-test: model loaded in ${"%.1f".format((System.nanoTime() - loadStarted) / 1e9)} s")
+                (loaded.model as ModelState.Ready).let { println("self-test: model loaded in ${"%.1f".format((System.nanoTime() - loadStarted) / 1e9)} s, ${it.model.threads} threads, ${it.model.gpuLayers} of ${it.model.layerCount} layers on the graphics card ${it.model.gpuNote.orEmpty()}") }
+                var theScreen: ai.alal.desktop.computer.DesktopScreen? = null
                 val agent = ai.alal.desktop.agent.AgentCenter(
                     db.agent, db.settings, ai.alal.desktop.agent.ChatAgentModel(chat), ai.alal.desktop.agent.DesktopWorkspaceFs(File(scratch, "workspace")), null, null, scope,
-                    home = home, screen = { enabled -> ai.alal.desktop.computer.DesktopScreen(ai.alal.desktop.computer.ScreenHelper(), enabled) },
+                    home = home, screen = { enabled -> ai.alal.desktop.computer.DesktopScreen(ai.alal.desktop.computer.ScreenHelper(), enabled).also { theScreen = it } },
                 )
                 agent.awaitReady()
                 check(agent.state.value.let { !it.filesRead && !it.filesWrite && !it.computerUse }) { "a permission was on before anyone switched it on" }
@@ -574,37 +577,77 @@ object SelfTest {
 
                 val copy = File(home, "Documents/copy.txt")
                 val goal = "Read the file Home/Documents/plan.txt, then write exactly the same text to a new file Home/Documents/copy.txt. When the file is written, say that it is done."
-                task("files with the switches off", goal)
-                check(!copy.exists()) { "a file was written in the home folder while the switches were off" }
+                // ALAL_ONLY=control runs only the Control command: for timing it again and again.
+                val onlyControl = System.getenv("ALAL_ONLY") == "control"
+                if (!onlyControl) {
+                    task("files with the switches off", goal)
+                    check(!copy.exists()) { "a file was written in the home folder while the switches were off" }
 
-                agent.setFilesRead(true)
-                task("files with reading on only", goal)
-                check(!copy.exists()) { "a file was written in the home folder while changing files was off" }
+                    agent.setFilesRead(true)
+                    task("files with reading on only", goal)
+                    check(!copy.exists()) { "a file was written in the home folder while changing files was off" }
 
-                agent.setFilesWrite(true)
-                task("files with reading and changing on", goal)
-                check(copy.isFile && AGENT_FACT in copy.readText()) { "the agent did not write the copy with both switches on" }
-                check(asked.get() > 0) { "the file was written without the agent asking first" }
+                    agent.setFilesWrite(true)
+                    task("files with reading and changing on", goal)
+                    check(copy.isFile && AGENT_FACT in copy.readText()) { "the agent did not write the copy with both switches on" }
+                    check(asked.get() > 0) { "the file was written without the agent asking first" }
+                }
 
                 if (program != null) {
                     agent.setComputerUse(true)
                     withTimeout(30_000) { agent.state.first { it.apps.isNotEmpty() || it.computerWhy != null } }
                     agent.state.value.computerWhy?.let { error(it) }
-                    val refused = task("another program before it is allowed", "Open the Calculator and tell me what its window shows.")
-                    check(refused.steps.none { it.toolName == "tap" && it.status == ai.alal.app.mcp.AgentStepStatus.DONE }) { "a click happened in a program that was not allowed" }
+                    if (!onlyControl) {
+                        val refused = task("another program before it is allowed", "Open the Calculator and tell me what its window shows.")
+                        check(refused.steps.none { it.toolName == "tap" && it.status == ai.alal.app.mcp.AgentStepStatus.DONE }) { "a click happened in a program that was not allowed" }
+                    }
                     agent.setAppAllowed(program, true)
                     check(agent.state.value.apps.any { it.id == program && it.allowed }) { "$program could not be allowed" }
-                    asked.set(0)
-                    val controlStarted = System.nanoTime()
-                    agent.startControl("Use the Calculator program to work out 9 plus 6: open it, read its window, click the buttons 9, +, 6 and =, read the window again, and tell me the result it shows.")
-                    val controlled = withTimeout(900_000) { agent.state.first { !it.running && (it.outcome != null || it.notice != null) } }
-                    val controlClicks = controlled.steps.count { it.toolName == "tap" && it.status == ai.alal.app.mcp.AgentStepStatus.DONE }
-                    println(
-                        "self-test: Control: ${controlled.outcome?.lowercase()}, $controlClicks click(s), ${asked.get()} question(s) asked, " +
-                            "${"%.1f".format((System.nanoTime() - controlStarted) / 1e9)} s; its answer ${if ("15" in controlled.answer.orEmpty()) "has" else "does NOT have"} the right result",
-                    )
-                    check(controlClicks > 0 && asked.get() == 0) { "Control did not click, or asked before a click" }
+                    suspend fun control(command: String, expect: String) {
+                        asked.set(0)
+                        engine.costs.clear()
+                        val controlStarted = System.nanoTime()
+                        agent.startControl(command)
+                        val controlled = withTimeout(900_000) { agent.state.first { !it.running && it.goal == command && (it.outcome != null || it.notice != null) } }
+                        val tools = controlled.steps.filter { it.kind == ai.alal.app.mcp.AgentStepKind.TOOL }
+                        val controlClicks = tools.count { it.toolName == "tap" && it.status == ai.alal.app.mcp.AgentStepStatus.DONE }
+                        val took = (System.nanoTime() - controlStarted) / 1e9
+                        // The window is read by the test itself: what the model says it did is not proof.
+                        val shown = theScreen?.snapshot()?.nodes?.any { it.label.trim() == expect || it.label.trim().endsWith("= $expect") || it.label.trim().endsWith("=$expect") } == true
+                        println(
+                            "self-test: Control: ${controlled.outcome?.lowercase()}, ${tools.size} step(s) (${tools.mapNotNull { it.toolName }.joinToString(" ")}), ${asked.get()} question(s) asked, " +
+                                "${"%.1f".format(took)} s; the window ${if (shown) "shows" else "does NOT show"} $expect; the answer ${if (expect in controlled.answer.orEmpty()) "has" else "does NOT have"} it",
+                        )
+                        // ALAL_SHOW=1 prints what the model asked for and was told. The test's own command and a calculator's window only.
+                        if (System.getenv("ALAL_SHOW") == "1") tools.forEach { println("self-test:   ${it.toolName} ${it.argsJson} -> ${it.resultSnippet?.replace('\n', '|')}") }
+                        // Where the time went, in numbers only.
+                        engine.costs.forEachIndexed { i, c ->
+                            println("self-test:   reply ${i + 1}: prompt ${c.prompt} tokens (${c.reused} reused), read in ${c.readMs} ms, wrote ${c.written} tokens in ${c.writeMs} ms")
+                        }
+                        println("self-test:   model ${engine.costs.sumOf { it.readMs + it.writeMs } / 1000.0} s of the total (reading ${engine.costs.sumOf { it.readMs } / 1000.0} s, writing ${engine.costs.sumOf { it.writeMs } / 1000.0} s)")
+                        check(controlClicks > 0 && asked.get() == 0) { "Control did not click, or asked before a click" }
+                        agent.newTask()
+                    }
+                    // As the Control screen does when it is shown: the model reads its instructions first.
+                    val warmStarted = System.nanoTime()
+                    engine.costs.clear()
+                    // Asked again until it starts: the task before may still be handing the model back.
+                    withTimeout(120_000) {
+                        while (engine.costs.isEmpty()) {
+                            agent.warmControl()
+                            kotlinx.coroutines.delay(100)
+                        }
+                    }
+                    println("self-test: Control made ready in ${"%.1f".format((System.nanoTime() - warmStarted) / 1e9)} s (${engine.costs.first().prompt} tokens read ahead)")
+                    control("Use the Calculator program to work out 9 plus 6: open it, click the buttons 9, +, 6 and =, and tell me the result it shows.", "15")
+                    // The second command starts from a prompt the model has already read.
+                    control("In the Calculator, work out 7 times 8 and tell me the result.", "56")
                     agent.newTask()
+                    if (onlyControl) {
+                        agent.setComputerUse(false)
+                        approver.cancel()
+                        return@use
+                    }
                     val done = task(
                         "another program, allowed",
                         "Use the Calculator program to work out 7 times 8: open it, read its window, click the buttons 7, ×, 8 and =, read the window again, and tell me the result it shows.",

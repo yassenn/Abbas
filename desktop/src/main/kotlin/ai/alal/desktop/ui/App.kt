@@ -166,6 +166,9 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                         model.destination = Destination.Agent
                     },
                     onOpenVoice = { model.destination = Destination.Voice },
+                    slowWithoutCard = !settings.useGpu && ai.alal.desktop.nativelib.NativeLibs.gpuBackend() != null &&
+                        (chat.model as? ai.alal.desktop.chat.ModelState.Ready)?.model?.gpu?.isEmpty() == true,
+                    onOpenSettings = { model.destination = Destination.Settings },
                 )
                 Destination.Images -> ImagesScreen(
                     session.images, session.imagesUi,

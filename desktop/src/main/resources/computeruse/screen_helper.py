@@ -178,6 +178,7 @@ def describe(obj):
     return {
         "role": obj.get_role_name() or "item", "label": label, "editable": editable, "password": password,
         "scrollable": scrollable, "checked": checked, "enabled": states.contains(Atspi.StateType.ENABLED) or states.contains(Atspi.StateType.SENSITIVE),
+        "clickable": bool(actions),
     }
 
 
@@ -189,23 +190,31 @@ def snapshot(pid, title):
     nodes.clear()
     out = []
     visited = 0
-    stack = [(frame, 0)]
+    stack = [(frame, 0, None)]
     while stack and visited < MAX_VISITED and len(out) < MAX_NODES:
-        obj, depth = stack.pop()
+        obj, depth, inside = stack.pop()
         visited += 1
         try:
             line = describe(obj)
             if line is not None and depth > 0:
-                number = len(out) + 1
-                line["id"] = number
-                nodes[number] = obj
-                out.append(line)
+                plain = not (line["clickable"] or line["editable"])
+                # A button's own caption says nothing the button did not, and clicking it does nothing.
+                caption = not line["editable"] and inside is not None and line["label"] == inside
+                # A bare container with no name: nothing to read and nothing to press.
+                bare = plain and not line["label"]
+                if not (caption or bare):
+                    number = len(out) + 1
+                    line["id"] = number
+                    nodes[number] = obj
+                    out.append(line)
+                    if line["clickable"] and line["label"]:
+                        inside = line["label"]
             if depth < MAX_DEPTH and obj.get_state_set().contains(Atspi.StateType.SHOWING):
                 count = min(obj.get_child_count(), 400)
                 for i in range(count - 1, -1, -1):
                     child = obj.get_child_at_index(i)
                     if child is not None:
-                        stack.append((child, depth + 1))
+                        stack.append((child, depth + 1, inside))
         except Exception:
             continue
     return {"title": frame.get_name() or "", "nodes": out, "more": bool(stack)}

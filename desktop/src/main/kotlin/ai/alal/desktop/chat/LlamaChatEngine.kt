@@ -37,6 +37,12 @@ class LlamaChatEngine : ChatEngine {
     var lastPromptTokens: Int = 0
         private set
 
+    /** One reply's cost in numbers only: tokens in the prompt, tokens reused from the last prompt, ms reading the prompt, tokens written, ms writing. */
+    class ReplyCost(val prompt: Int, val reused: Int, val readMs: Long, val written: Int, val writeMs: Long)
+
+    /** The costs of the latest replies, newest last. Numbers only, in memory only. */
+    val costs = java.util.concurrent.ConcurrentLinkedDeque<ReplyCost>()
+
     override suspend fun load(path: String, options: EngineOptions): LoadedModel = withContext(dispatcher) {
         val file = File(path)
         if (!file.isFile) throw IllegalStateException("That file no longer exists.")
@@ -68,10 +74,11 @@ class LlamaChatEngine : ChatEngine {
                 if (layers <= 0) {
                     reason = "the graphics card has too little free memory for this model"
                 } else {
-                    // If the card runs out all the same, half as many layers are tried, twice at most.
+                    // If the card runs out all the same, three quarters as many layers are tried, four times at most:
+                    // every layer kept on the card is time saved on every reply.
                     var tryLayers = if (layers == Gpu.ALL_LAYERS && blocks > 0) blocks + 1 else layers
                     var ok = false
-                    for (attempt in 0 until 3) {
+                    for (attempt in 0 until 5) {
                         GpuJni.setLayers(if (blocks > 0 && tryLayers >= blocks + 1) Gpu.ALL_LAYERS else tryLayers)
                         ok = Stderr.quiet {
                             LlamaJni.loadModel(file.absolutePath, true) == 0 &&
@@ -80,7 +87,7 @@ class LlamaChatEngine : ChatEngine {
                         if (ok) break
                         LlamaJni.unload()
                         if (layers == Gpu.ALL_LAYERS && blocks <= 0) break
-                        tryLayers /= 2
+                        tryLayers = tryLayers * 3 / 4
                         if (tryLayers < 1) break
                     }
                     GpuJni.setLayers(-1)
@@ -128,8 +135,12 @@ class LlamaChatEngine : ChatEngine {
     private fun reply(messages: List<Pair<String, String>>, maxTokens: Int, temperature: Float, thinking: Boolean): Flow<String> = flow {
         check(loaded) { "No model is loaded." }
         LlamaJni.setSamplerParams(temperature.coerceIn(0f, 2f), TOP_P, -1)
+        val submitted = System.nanoTime()
         val result = LlamaJni.submitMessages(messagesJson(messages), maxTokens, thinking)
-        lastPromptTokens = LlamaJni.lastSubmitStats()?.getOrNull(0) ?: 0
+        val stats = LlamaJni.lastSubmitStats()
+        lastPromptTokens = stats?.getOrNull(0) ?: 0
+        val read = System.nanoTime()
+        var written = 0
         if (result != 0) {
             throw IllegalStateException(
                 when (result) {
@@ -142,10 +153,13 @@ class LlamaChatEngine : ChatEngine {
         val text = Utf8Stream()
         while (true) {
             val bytes = LlamaJni.nextToken() ?: break
+            written++
             if (bytes.isEmpty()) continue
             val piece = text.feed(bytes)
             if (piece.isNotEmpty()) emit(piece)
         }
+        costs += ReplyCost(lastPromptTokens, stats?.getOrNull(1) ?: 0, (read - submitted) / 1_000_000, written, (System.nanoTime() - read) / 1_000_000)
+        while (costs.size > 64) costs.pollFirst()
         val rest = text.finish()
         if (rest.isNotEmpty()) emit(rest)
     }.flowOn(dispatcher)

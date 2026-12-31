@@ -86,7 +86,14 @@ interface AgentHost {
 class AgentRuntime(
     private val registry: McpToolRegistry,
     private val skills: List<AgentSkill> = emptyList(),
-    private val subtasks: Boolean = false
+    private val subtasks: Boolean = false,
+    /**
+     * Turns kept: once there are more than [historyMax], only the newest [historyKeep] stay.
+     * Dropping several at once, and not one at every step, leaves the start of the prompt the
+     * same from step to step, so the model reads only what is new.
+     */
+    private val historyMax: Int = MAX_HISTORY,
+    private val historyKeep: Int = MAX_HISTORY
 ) {
 
     private class Counter { var next = 0 }
@@ -375,7 +382,7 @@ class AgentRuntime(
 
     private fun push(history: List<AgentTurn>, prompt: String, reply: String): List<AgentTurn> =
         (history + AgentTurn("user", prompt) + AgentTurn("assistant", reply.trim().take(MAX_REPLY)))
-            .takeLast(MAX_HISTORY)
+            .let { if (it.size > historyMax) it.takeLast(historyKeep) else it }
 
     private fun clean(reply: String): String {
         val t = THINK.replace(reply, "")

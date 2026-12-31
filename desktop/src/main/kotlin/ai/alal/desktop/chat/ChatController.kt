@@ -419,7 +419,14 @@ class ChatController(
      * what it is doing, in words for the person.
      * @return false when there is no model or it is busy; [work] is then not run
      */
-    fun runTask(label: String, work: suspend (ChatEngine, LoadedModel) -> Unit): Boolean {
+    fun runTask(label: String, work: suspend (ChatEngine, LoadedModel) -> Unit): Boolean = runTask(label, keep = false, work)
+
+    /**
+     * The same, and with [keep] the model is not made to forget what it read once the work is
+     * done: the next piece of work that starts with the same words then reads only what is new.
+     * What it remembers is held in memory only, as it is during a conversation.
+     */
+    fun runTask(label: String, keep: Boolean, work: suspend (ChatEngine, LoadedModel) -> Unit): Boolean {
         val now = _state.value
         val model = (now.model as? ModelState.Ready)?.model
         if (model == null || now.busy) return false
@@ -433,8 +440,10 @@ class ChatController(
             } catch (e: Exception) {
                 problem = e.message ?: "The model stopped unexpectedly."
             } finally {
-                withContext(NonCancellable) {
-                    try { engine.reset() } catch (_: Exception) { }
+                if (!keep || resetWhenDone) {
+                    withContext(NonCancellable) {
+                        try { engine.reset() } catch (_: Exception) { }
+                    }
                 }
                 resetWhenDone = false
                 taskJob = null
@@ -443,6 +452,9 @@ class ChatController(
         }
         return true
     }
+
+    /** The engine, for reading a prompt ahead of time inside [runTask]. */
+    internal fun engineForWarmUp(): ChatEngine = engine
 
     /** Ends the running reply and keeps what was written so far. */
     fun stop() {

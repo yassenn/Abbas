@@ -59,6 +59,12 @@ Everything here is off until it is switched on in the app, under Agent > Tools >
   stops it at once. Changes to files still wait for a yes. It is Alal's own design, made from
   what is publicly known of how voice computer-use assistants behave; no other product's code
   or model is in it, and everything runs on this computer.
+  How fast it is: nearly all of a command's time is the model reading its prompt, so the
+  prompt is kept short (only the tools a command needs), read ahead of the first command and
+  remembered between commands; opening a program returns its window, and one step can click
+  several named items. With the graphics card on (Settings), the Calculator check takes about
+  8 seconds on the test machine, and about 23 on the processor alone.
+  `ALAL_ONLY=control --self-test-desktop-agent <model> <program>` prints the timing of every reply.
 - **Say the task**: on the Agent screen, with a speech recognition pack installed. The result is
   read aloud when a voice is installed.
 

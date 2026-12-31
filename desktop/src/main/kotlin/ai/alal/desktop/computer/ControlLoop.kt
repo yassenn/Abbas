@@ -53,6 +53,9 @@ class ControlLoop(
     private var micJob: Job? = null
     private var workJob: Job? = null
 
+    /** Called when the Control screen is shown or listening starts: the model reads its instructions before the first command. */
+    fun prepare() = agent.warmControl()
+
     /** Carries out one command. Returns false, with the reason in [ControlState.problem], when it cannot start. */
     fun run(command: String): Boolean {
         val text = command.trim()
@@ -89,6 +92,7 @@ class ControlLoop(
             _state.update { it.copy(problem = why) }
             return
         }
+        prepare()
         _state.update { it.copy(listening = true, phase = if (it.phase == ControlPhase.Idle) ControlPhase.Listening else it.phase, heard = "", problem = null) }
         micJob = scope.launch {
             try {

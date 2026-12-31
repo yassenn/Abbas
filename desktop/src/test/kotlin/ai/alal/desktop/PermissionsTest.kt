@@ -458,6 +458,37 @@ class PermissionsTest {
     }
 
     @Test
+    fun `a Control command opens and reads in one step, clicks several named items in one step, and its prompt is short`() {
+        val backend = FakeBackend()
+        val model = FakeModel(
+            call("open_app", """{"app":"Calculator"}"""),
+            call("tap", """{"items":["7","7",1]}"""),
+            call("tap", """{"items":["hunter2"]}"""),
+            call("tap", """{"items":["7","nothing here"]}"""),
+            "Pressed 7 three times.",
+        )
+        val agent = screenCenter(model, backend)
+        agent.setComputerUse(true)
+        waitFor("the programs to be listed") { agent.state.value.apps.size == 3 }
+        agent.setAppAllowed(calculator.id, true)
+        agent.startControl("Press 7 three times")
+        agent.finish()
+        val steps = agent.state.value.steps.filter { it.toolName != null }
+        assertTrue("opening shows the window", steps[0].resultSnippet!!.contains("push button \"7\""))
+        assertFalse(steps[0].resultSnippet!!.contains("hunter2"))
+        assertTrue(steps[1].resultSnippet!!.startsWith("Clicked push button \"7\", push button \"7\", push button \"7\""))
+        // A password field has no name to click it by, and a name that is not there clicks nothing at all.
+        assertTrue(steps[2].resultSnippet!!.contains("nothing in the window is called"))
+        assertTrue(steps[3].resultSnippet!!.contains("nothing in the window is called"))
+        assertEquals(3, backend.asked.count { it.getString("do") == "click" })
+        // Only what a command needs is offered, and the prompt starts the same way for every command.
+        val system = model.seen.first().first().second
+        assertTrue("tap" in system && "open_app" in system)
+        assertFalse("run_code" in system || "spawn" in system || "remember" in system)
+        assertTrue(system.endsWith("Task goal: Press 7 three times"))
+    }
+
+    @Test
     fun `when the computer cannot do it the reason is shown and no tool is offered`() {
         val backend = FakeBackend().apply { why = "Using other apps works in an X11 session for now." }
         val agent = screenCenter(FakeModel(), backend)
