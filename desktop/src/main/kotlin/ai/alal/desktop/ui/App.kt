@@ -157,7 +157,7 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                         model.destination = Destination.Documents
                     },
                 )
-                Destination.Agent -> AgentScreen(session.agent, session.agentUi, pickSkill = { pickSkillFile(window) })
+                Destination.Agent -> AgentScreen(session.agent, session.agentUi, pickSkill = { pickSkillFile(window) }, voice = session.voice)
                 Destination.Images -> ImagesScreen(
                     session.images, session.imagesUi,
                     onOpenModels = { model.destination = Destination.Models },

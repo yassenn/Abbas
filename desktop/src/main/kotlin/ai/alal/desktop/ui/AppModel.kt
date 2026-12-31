@@ -18,6 +18,8 @@ import ai.alal.desktop.agent.AgentCenter
 import ai.alal.desktop.agent.AgentModel
 import ai.alal.desktop.agent.ChatAgentModel
 import ai.alal.desktop.agent.DesktopWorkspaceFs
+import ai.alal.desktop.computer.DesktopScreen
+import ai.alal.desktop.computer.ScreenHelper
 import ai.alal.desktop.chat.ModelState
 import ai.alal.desktop.images.ChatSlot
 import ai.alal.desktop.images.ImageController
@@ -206,6 +208,9 @@ class AppModel(
     private val imageEngine: ImageEngine = SdImageEngine(),
     /** The model as the agent uses it. Null for the chat model; the screen check passes a stand-in. */
     private val agentModel: ((ChatController) -> AgentModel)? = null,
+    /** The folder the agent may be allowed into, and the way it reaches other programs. Tests replace both. */
+    private val agentHome: File? = File(System.getProperty("user.home")),
+    private val computer: ((() -> Boolean) -> DesktopScreen)? = { enabled -> DesktopScreen(ScreenHelper(), enabled) },
     /** Downloads one file. Null for the real downloader; the screen check passes a stand-in. */
     private val fetch: (suspend (Remote, (Long, Long) -> Unit) -> Unit)? = null,
 ) {
@@ -300,6 +305,8 @@ class AppModel(
             state.database.agent, state.database.settings, agentModel?.invoke(chat) ?: ChatAgentModel(chat),
             DesktopWorkspaceFs(File(vault.dir, "workspace")), DocumentSearch(state.database.knowledge), images, scope,
             online = online,
+            // Both stay closed until the person switches them on in Agent > Tools.
+            home = agentHome, screen = computer,
         )
         agent.startScheduler()
         scope.launch {

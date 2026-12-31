@@ -32,6 +32,10 @@ import ai.alal.app.mcp.UnattendedPolicy
 import ai.alal.app.mcp.WorkspaceTools
 import ai.alal.app.viewmodel.splitThinking
 import ai.alal.desktop.chat.ChatController
+import ai.alal.desktop.computer.DesktopComputerGate
+import ai.alal.desktop.computer.DesktopComputerPolicy
+import ai.alal.desktop.computer.DesktopComputerTools
+import ai.alal.desktop.computer.DesktopScreen
 import ai.alal.desktop.chat.ChatEngine
 import ai.alal.desktop.chat.KnowledgeSource
 import ai.alal.desktop.chat.ModelState
@@ -152,7 +156,19 @@ data class AgentState(
     /** Tools a schedule may be allowed to use without asking. */
     val preApprovable: List<String> = emptyList(),
     val notice: String? = null,
+    /** What the task on screen ended with, in the agent's words. In memory only. */
+    val answer: String? = null,
+    /** The person's permissions. All off until they switch them on. */
+    val filesRead: Boolean = false,
+    val filesWrite: Boolean = false,
+    val computerUse: Boolean = false,
+    /** Why other programs cannot be operated on this computer, or null. Known once computer use is switched on. */
+    val computerWhy: String? = null,
+    val apps: List<AppChoice> = emptyList(),
 )
+
+/** One installed program on the computer use list. */
+data class AppChoice(val id: String, val name: String, val allowed: Boolean, val trusted: Boolean, val blocked: Boolean)
 
 fun AgentScheduleEntity.spec(): ScheduleSpec = ScheduleSpec(
     runCatching { ScheduleKind.valueOf(kind) }.getOrDefault(ScheduleKind.DAILY), hour, minute, dayOfWeek, dayOfMonth, intervalHours, onceAt,
@@ -184,6 +200,10 @@ class AgentCenter(
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val online: Online? = null,
+    /** The person's home folder, reachable only while they allow it. Null: the agent has its workspace only. */
+    home: File? = null,
+    /** Other programs' windows. Null where computer use does not exist (tests without a screen). */
+    private val screen: ((enabled: () -> Boolean) -> DesktopScreen)? = null,
 ) {
     private val _state = MutableStateFlow(AgentState())
     val state: StateFlow<AgentState> = _state.asStateFlow()
@@ -200,6 +220,19 @@ class AgentCenter(
     private val ready = CompletableDeferred<Unit>()
 
     val workspaceDir: File get() = fs.root
+    val homeDir: File? = home
+
+    /** The workspace plus, while the person allows it, their home folder. Only a task they are watching gets it. */
+    private val granted: DesktopWorkspaceFs =
+        if (home == null) fs else fs.withHome(HomeGrant(home, { _state.value.filesRead }, { _state.value.filesWrite }))
+
+    private val desktop: DesktopScreen? = screen?.invoke { _state.value.computerUse }
+    private val gate = DesktopComputerGate(
+        enabled = { _state.value.computerUse },
+        allowedIds = { _state.value.apps.filter { it.allowed }.map { it.id }.toSet() },
+        trustedIds = { _state.value.apps.filter { it.allowed && it.trusted }.map { it.id }.toSet() },
+        why = { _state.value.computerWhy },
+    )
 
     /** Returns once tasks left running by the last run of the app are marked and the built-in skills are there. */
     suspend fun awaitReady() = ready.await()
@@ -217,8 +250,12 @@ class AgentCenter(
                     it.copy(
                         memoryAutoSave = prefs[DesktopMemorySource.KEY_AUTO_SAVE] == "true",
                         memoryInAgent = prefs[DesktopMemorySource.KEY_USE_IN_AGENT] != "false",
+                        filesRead = home != null && prefs[KEY_FILES_READ] == "true",
+                        filesWrite = home != null && prefs[KEY_FILES_READ] == "true" && prefs[KEY_FILES_WRITE] == "true",
+                        computerUse = desktop != null && prefs[KEY_COMPUTER_USE] == "true",
                     )
                 }
+                if (_state.value.computerUse) loadApps(ids(prefs[KEY_COMPUTER_ALLOWED]), ids(prefs[KEY_COMPUTER_TRUSTED]))
                 refreshTools()
             } catch (e: CancellationException) {
                 throw e
@@ -233,8 +270,86 @@ class AgentCenter(
         scope.launch { dao.schedules().collect { rows -> _state.update { it.copy(schedules = rows) } } }
     }
 
+    /** A schedule runs with nobody there: it gets the workspace only, never the home folder or other programs. */
     private fun tools(attended: Boolean): List<McpTool> =
-        DesktopToolbox.tools(fs, memory.takeIf { _state.value.memoryInAgent }, documents, images.takeIf { attended }, online.takeIf { attended })
+        DesktopToolbox.tools(
+            if (attended) granted else fs.workspaceOnly(), memory.takeIf { _state.value.memoryInAgent }, documents, images.takeIf { attended },
+            online.takeIf { attended },
+            computer = if (attended && desktop != null && _state.value.let { it.computerUse && it.computerWhy == null }) DesktopComputerTools.all(desktop, gate) else emptyList(),
+        )
+
+    // Permissions. Each is off until the person switches it on, and each is kept in the encrypted store.
+
+    /** One at a time and in the order asked: the last choice is the one that stays saved. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val saving = io.limitedParallelism(1)
+
+    private fun keep(key: String, value: String) {
+        scope.launch(saving) { runCatching { settings.put(key, value) } }
+    }
+
+    /** Lets the agent read the home folder. Switching it off also ends changing files. */
+    fun setFilesRead(on: Boolean) {
+        if (homeDir == null) return
+        _state.update { it.copy(filesRead = on, filesWrite = it.filesWrite && on) }
+        keep(KEY_FILES_READ, on.toString())
+        if (!on) keep(KEY_FILES_WRITE, "false")
+        refreshTools()
+    }
+
+    /** Lets the agent change files in the home folder. Each change is still shown and asked about first. */
+    fun setFilesWrite(on: Boolean) {
+        if (homeDir == null || (on && !_state.value.filesRead)) return
+        _state.update { it.copy(filesWrite = on) }
+        keep(KEY_FILES_WRITE, on.toString())
+    }
+
+    fun setComputerUse(on: Boolean) {
+        val screen = desktop ?: return
+        _state.update { it.copy(computerUse = on, computerWhy = null) }
+        keep(KEY_COMPUTER_USE, on.toString())
+        if (!on) {
+            scope.launch(io) { screen.close() }
+            refreshTools()
+            return
+        }
+        scope.launch {
+            val stored = withContext(io) { runCatching { settings.all() }.getOrDefault(emptyMap()) }
+            loadApps(ids(stored[KEY_COMPUTER_ALLOWED]), ids(stored[KEY_COMPUTER_TRUSTED]))
+            refreshTools()
+        }
+    }
+
+    private suspend fun loadApps(allowed: Set<String>, trusted: Set<String>) {
+        val screen = desktop ?: return
+        val (why, programs) = withContext(io) {
+            screen.refreshPrograms()
+            screen.unavailable() to screen.programs()
+        }
+        _state.update { now ->
+            now.copy(
+                computerWhy = why,
+                apps = programs.map { app ->
+                    val blocked = DesktopComputerPolicy.blocked(app)
+                    AppChoice(app.id, app.name, !blocked && app.id in allowed, !blocked && app.id in allowed && app.id in trusted, blocked)
+                },
+            )
+        }
+    }
+
+    fun setAppAllowed(id: String, on: Boolean) = changeApps { if (it.id == id && !it.blocked) it.copy(allowed = on, trusted = it.trusted && on) else it }
+
+    /** A trusted program is operated without asking before each click. */
+    fun setAppTrusted(id: String, on: Boolean) = changeApps { if (it.id == id && it.allowed) it.copy(trusted = on) else it }
+
+    private fun changeApps(how: (AppChoice) -> AppChoice) {
+        _state.update { it.copy(apps = it.apps.map(how)) }
+        val apps = _state.value.apps
+        keep(KEY_COMPUTER_ALLOWED, apps.filter { it.allowed }.joinToString("\n") { it.id })
+        keep(KEY_COMPUTER_TRUSTED, apps.filter { it.trusted }.joinToString("\n") { it.id })
+    }
+
+    private fun ids(stored: String?): Set<String> = stored.orEmpty().split('\n').filter { it.isNotBlank() }.toSet()
 
     /** Works out again which tools there are (an image model may have been added since). */
     fun refreshTools() {
@@ -244,6 +359,12 @@ class AgentCenter(
             now.copy(
                 tools = all.map { ToolInfo(it.name, it.description, it.risk) },
                 missing = DesktopToolbox.NOT_ON_DESKTOP + listOfNotNull(
+                    when {
+                        desktop == null -> MissingTool(DesktopToolbox.COMPUTER_USE, "Not available in this copy of Alal.")
+                        !now.computerUse -> MissingTool(DesktopToolbox.COMPUTER_USE, "It is off. Switch it on under Permissions above, then choose the programs the agent may use.")
+                        now.computerWhy != null -> MissingTool(DesktopToolbox.COMPUTER_USE, now.computerWhy)
+                        else -> null
+                    },
                     DesktopToolbox.WEB_IS_OFF.takeIf { all.none { tool -> tool.name == WebSearchTool.NAME } },
                     imageWhy?.let { MissingTool("Making images", it) },
                 ),
@@ -270,7 +391,7 @@ class AgentCenter(
         val config = AgentConfig(now.maxSteps, now.approvalMode, now.pinnedSkill)
         synchronized(redirects) { redirects.clear() }
         _state.update {
-            it.copy(goal = text, openTaskId = null, running = true, scheduled = false, steps = emptyList(), pending = null, outcome = null, notice = null)
+            it.copy(goal = text, openTaskId = null, running = true, scheduled = false, steps = emptyList(), pending = null, outcome = null, notice = null, answer = null)
         }
         job = scope.launch {
             ready.await()
@@ -332,7 +453,7 @@ class AgentCenter(
                 }
                 _state.update { now ->
                     if (now.openTaskId != taskId) now else now.copy(
-                        running = false, pending = null, outcome = label(status),
+                        running = false, pending = null, outcome = label(status), answer = answer,
                         steps = now.steps.map { s -> open.firstOrNull { it.index == s.index } ?: s },
                     )
                 }
@@ -414,7 +535,7 @@ class AgentCenter(
             val (saved, steps) = withContext(io) { (dao.taskById(task.id) ?: task) to dao.stepsFor(task.id).map { it.toStep() } }
             if (_state.value.running) return@launch
             _state.update {
-                it.copy(goal = saved.goal, openTaskId = saved.id, steps = steps, pending = null, outcome = label(saved.status), scheduled = saved.scheduleId != null)
+                it.copy(goal = saved.goal, openTaskId = saved.id, steps = steps, pending = null, outcome = label(saved.status), scheduled = saved.scheduleId != null, answer = null)
             }
         }
     }
@@ -422,7 +543,7 @@ class AgentCenter(
     /** Clears the run view for a new task. */
     fun newTask() {
         if (_state.value.running) return
-        _state.update { it.copy(goal = "", openTaskId = null, steps = emptyList(), pending = null, outcome = null) }
+        _state.update { it.copy(goal = "", openTaskId = null, steps = emptyList(), pending = null, outcome = null, answer = null) }
     }
 
     fun delete(task: AgentTaskEntity) {
@@ -587,7 +708,7 @@ class AgentCenter(
                     // As on Android: no image generation in a run nobody watches, and only the tools the policy lets through.
                     val tools = UnattendedPolicy.tools(tools(attended = false), allowed)
                     _state.update {
-                        it.copy(goal = schedule.goal, openTaskId = null, running = true, scheduled = true, steps = emptyList(), pending = null, outcome = null)
+                        it.copy(goal = schedule.goal, openTaskId = null, running = true, scheduled = true, steps = emptyList(), pending = null, outcome = null, answer = null)
                     }
                     result = try {
                         model.use("Working on a scheduled task") { replier ->
@@ -619,6 +740,11 @@ class AgentCenter(
     }
 
     companion object {
+        const val KEY_FILES_READ = "agent_files_read"
+        const val KEY_FILES_WRITE = "agent_files_write"
+        const val KEY_COMPUTER_USE = "agent_computer_use"
+        const val KEY_COMPUTER_ALLOWED = "agent_computer_allowed"
+        const val KEY_COMPUTER_TRUSTED = "agent_computer_trusted"
         const val SKIPPED_BUSY = "SKIPPED_BUSY"
         const val SKIPPED_CLOSED = "SKIPPED_CLOSED"
         const val NO_MODEL = "NO_MODEL"

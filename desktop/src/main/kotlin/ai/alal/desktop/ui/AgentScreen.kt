@@ -64,6 +64,8 @@ import ai.alal.app.mcp.TaskSummarizer
 import ai.alal.app.mcp.ToolRisk
 import ai.alal.app.ui.theme.Space
 import ai.alal.desktop.agent.AgentCenter
+import ai.alal.desktop.agent.AppChoice
+import ai.alal.desktop.voice.VoiceCenter
 import ai.alal.desktop.agent.AgentState
 import ai.alal.desktop.agent.DesktopWorkspaceFs
 import ai.alal.desktop.agent.spec
@@ -85,6 +87,11 @@ class AgentUi {
     var goal by mutableStateOf("")
     var redirect by mutableStateOf("")
     var deletingTask by mutableStateOf<AgentTaskEntity?>(null)
+
+    /** The running task was said aloud, so its result is read aloud. */
+    var spokenTask by mutableStateOf(false)
+    var voiceNotice by mutableStateOf<String?>(null)
+    var appFilter by mutableStateOf("")
 
     var memoryText by mutableStateOf("")
     var memoryKind by mutableStateOf(MemoryKind.PREFERENCE)
@@ -160,9 +167,17 @@ private fun Notice(text: String, onDismiss: () -> Unit) {
 
 /** The agent: tasks with their step log and approvals, then schedules, memory, skills and tools. */
 @Composable
-fun AgentScreen(center: AgentCenter, ui: AgentUi, pickSkill: () -> File?) {
+fun AgentScreen(center: AgentCenter, ui: AgentUi, pickSkill: () -> File?, voice: VoiceCenter? = null) {
     val state by center.state.collectAsState()
     LaunchedEffect(center) { center.refreshTools() }
+    // A task that was said aloud is answered aloud, when a voice is installed.
+    LaunchedEffect(state.running, state.answer) {
+        val answer = state.answer
+        if (!state.running && ui.spokenTask && state.outcome != null) {
+            ui.spokenTask = false
+            if (answer != null && voice != null && voice.state.value.canSpeak) voice.speaker.speak("agent-${state.openTaskId}", answer)
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = Space.xl).padding(bottom = Space.xl), verticalArrangement = Arrangement.spacedBy(Space.m)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -171,11 +186,11 @@ fun AgentScreen(center: AgentCenter, ui: AgentUi, pickSkill: () -> File?) {
             }
         }
         when (ui.section) {
-            AgentSection.Tasks -> TasksPane(center, state, ui)
+            AgentSection.Tasks -> TasksPane(center, state, ui, voice)
             AgentSection.Schedules -> SchedulesPane(center, state, ui)
             AgentSection.Memory -> MemoryPane(center, state, ui)
             AgentSection.Skills -> SkillsPane(center, state, pickSkill)
-            AgentSection.Tools -> ToolsPane(center, state)
+            AgentSection.Tools -> ToolsPane(center, state, ui)
         }
     }
 
@@ -211,7 +226,7 @@ fun AgentScreen(center: AgentCenter, ui: AgentUi, pickSkill: () -> File?) {
 // Tasks.
 
 @Composable
-private fun TasksPane(center: AgentCenter, state: AgentState, ui: AgentUi) {
+private fun TasksPane(center: AgentCenter, state: AgentState, ui: AgentUi, voice: VoiceCenter?) {
     val zone = ZoneId.systemDefault()
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.xl)) {
         Column(Modifier.width(340.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.m)) {
@@ -244,7 +259,37 @@ private fun TasksPane(center: AgentCenter, state: AgentState, ui: AgentUi) {
                     }
                 }
             }
-            Button(onClick = { center.start(ui.goal) }, enabled = !state.running && ui.goal.isNotBlank()) { Text("Start task") }
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { ui.spokenTask = false; center.start(ui.goal) }, enabled = !state.running && ui.goal.isNotBlank()) { Text("Start task") }
+                if (voice != null) {
+                    val heard by voice.dictation.state.collectAsState()
+                    val voiceState by voice.state.collectAsState()
+                    OutlinedButton(
+                        onClick = {
+                            when {
+                                heard.listening -> voice.dictation.stop()
+                                !voiceState.canListen -> ui.voiceNotice =
+                                    if (voiceState.recognition == null) "To say a task, add a speech recognition pack on the Voice screen." else "No microphone was found."
+                                else -> {
+                                    ui.voiceNotice = null
+                                    voice.speaker.stop()
+                                    voice.dictation.start { said ->
+                                        ui.goal = said.take(2000)
+                                        ui.spokenTask = true
+                                        center.start(ui.goal)
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !state.running,
+                    ) { Text(if (heard.listening) "Done talking" else "Say the task") }
+                }
+            }
+            if (voice != null) {
+                val heard by voice.dictation.state.collectAsState()
+                if (heard.listening) Quiet("Listening… " + heard.heard)
+                (ui.voiceNotice ?: heard.problem)?.let { Notice(it) { ui.voiceNotice = null; voice.dictation.dismissProblem() } }
+            }
             state.notice?.let { Notice(it, center::dismissNotice) }
 
             Text("Earlier tasks", style = MaterialTheme.typography.titleSmall)
@@ -607,13 +652,14 @@ private fun SkillsPane(center: AgentCenter, state: AgentState, pickSkill: () -> 
 // Tools.
 
 @Composable
-private fun ToolsPane(center: AgentCenter, state: AgentState) {
+private fun ToolsPane(center: AgentCenter, state: AgentState, ui: AgentUi) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.l)) {
+        PermissionsGroup(center, state, ui)
         SettingsGroup("Workspace folder") {
             Column(Modifier.padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                 SelectionContainer { Text(center.workspaceDir.path, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace) }
                 Quiet(
-                    "The only folder the agent can read or change. In its paths it is called “${DesktopWorkspaceFs.ROOT}”. " +
+                    "The agent's own folder, which it can always read and change. In its paths it is called “${DesktopWorkspaceFs.ROOT}”. " +
                         "Files here are ordinary files that you can open with other programs: they are not encrypted like chats and documents.",
                 )
             }
@@ -644,6 +690,61 @@ private fun ToolsPane(center: AgentCenter, state: AgentState) {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         Text(tool.name, style = MaterialTheme.typography.labelLarge)
                         Quiet(tool.why)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What the agent may reach outside its own folder. Everything here is off until the person switches it on. */
+@Composable
+private fun PermissionsGroup(center: AgentCenter, state: AgentState, ui: AgentUi) {
+    SettingsGroup("Permissions") {
+        Column(Modifier.padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+            val home = center.homeDir
+            if (home != null) {
+                LabeledSwitch("Let the agent read my files", state.filesRead, enabled = !state.running, onChange = center::setFilesRead)
+                Quiet(
+                    "The agent can list, search and read the files in your home folder (${home.path}), called “${DesktopWorkspaceFs.HOME}” in its paths. " +
+                        "Hidden files and folders, whose names start with a dot, are never reachable: keys, passwords and browser data are kept there. " +
+                        "Nothing it reads leaves this computer.",
+                )
+                LabeledSwitch("Let the agent change my files", state.filesWrite, enabled = state.filesRead && !state.running, onChange = center::setFilesWrite)
+                Quiet(
+                    "The agent can write, move and delete files in your home folder. It shows you each change and waits for your yes. " +
+                        "Your main folders (Documents, Pictures and the like) cannot be moved or deleted. A scheduled task never gets your home folder.",
+                )
+            }
+            LabeledSwitch("Let the agent use other apps", state.computerUse, enabled = !state.running, onChange = center::setComputerUse)
+            Quiet(
+                "The agent can read the window of a program you allow below, click in it and type into it, through the desktop's accessibility service. " +
+                    "No screenshot is taken. Password fields are never read or filled. Terminals, system settings, installers, and banking, payment and password programs are always blocked.",
+            )
+            if (state.computerUse) {
+                state.computerWhy?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                if (state.computerWhy == null) {
+                    OutlinedTextField(
+                        value = ui.appFilter, onValueChange = { ui.appFilter = it.take(60) }, label = { Text("Find a program") },
+                        singleLine = true, modifier = Modifier.width(340.dp),
+                    )
+                    val wanted = ui.appFilter.trim()
+                    val shown = state.apps.filter { wanted.isEmpty() || it.name.contains(wanted, ignoreCase = true) }
+                        .sortedWith(compareByDescending<AppChoice> { it.allowed }.thenBy { it.name.lowercase() })
+                    if (shown.isEmpty()) Quiet("No program matches.")
+                    shown.forEach { app ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+                            Text(app.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            if (app.blocked) {
+                                Text("Always blocked", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                if (app.allowed) {
+                                    Checkbox(checked = app.trusted, onCheckedChange = { center.setAppTrusted(app.id, it) }, enabled = !state.running)
+                                    Text("Without asking each time", style = MaterialTheme.typography.labelMedium)
+                                }
+                                Switch(checked = app.allowed, onCheckedChange = { center.setAppAllowed(app.id, it) }, enabled = !state.running)
+                            }
+                        }
                     }
                 }
             }

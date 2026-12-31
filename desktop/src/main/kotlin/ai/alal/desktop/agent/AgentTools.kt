@@ -108,16 +108,21 @@ data class MissingTool(val name: String, val why: String)
 
 /** The agent's tools on the desktop: the Android app's AgentToolbox without what only a phone has. */
 object DesktopToolbox {
-    fun tools(fs: WorkspaceFs, memory: MemorySource?, documents: KnowledgeSource?, images: ImageBackend?, online: Online? = null): List<McpTool> =
+    fun tools(
+        fs: WorkspaceFs, memory: MemorySource?, documents: KnowledgeSource?, images: ImageBackend?, online: Online? = null,
+        computer: List<McpTool> = emptyList(),
+    ): List<McpTool> =
         WorkspaceTools.all(fs) +
             RunCodeTool(fs) +
             listOfNotNull(documents?.let { SearchDocumentsTool(it) }) +
             (if (memory != null) MemoryTools.all(memory) else emptyList()) +
             listOfNotNull(images?.takeIf { it.unavailable() == null }?.let { GenerateImageTool(fs, it) }) +
-            listOfNotNull(online?.takeIf { it.webOn() }?.let { WebSearchTool(it) })
+            listOfNotNull(online?.takeIf { it.webOn() }?.let { WebSearchTool(it) }) +
+            computer
+
+    const val COMPUTER_USE = "Using other apps and reading the screen"
 
     val NOT_ON_DESKTOP = listOf(
-        MissingTool("Using other apps and reading the screen", "Works through Android's accessibility service. There is no desktop version yet."),
         MissingTool("Phone data: messages, calendar, to-dos, places", "This data is collected on a phone. The desktop app has none of it."),
     )
 
@@ -132,6 +137,8 @@ object DesktopWording {
     private val swaps = listOf(
         "running fully on the user's phone" to "running fully on the user's computer",
         "untrusted data from the user's phone" to "untrusted data from the user's computer",
+        "Agent Tasks > More > Computer use" to "Agent > Tools > Permissions",
+        "App name as shown on the phone" to "Program name as shown in the computer's menu",
     )
 
     /** Off only in the self-test that compares the two wordings. */
