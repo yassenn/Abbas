@@ -278,9 +278,10 @@ object ButtonSweep {
                 val brought = targets().map { it.key }.filter { it !in known }
                 for (next in brought) {
                     if (followed >= MAX_FOLLOW_UPS) break
-                    val again = targets().firstOrNull { it.key == next && enabled(it.node) } ?: continue
                     try {
                         if (fill) fillFields()
+                        // Looked up after the fields are filled: a button that has left the screen by then cannot be pressed by anyone.
+                        val again = targets().firstOrNull { it.key == next && enabled(it.node) && it.node.layoutInfo.isAttached } ?: continue
                         press(again)
                         followed++
                     } catch (e: Throwable) {

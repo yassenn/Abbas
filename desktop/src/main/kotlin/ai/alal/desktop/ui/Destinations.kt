@@ -37,6 +37,10 @@ enum class Destination(
         "No tasks yet",
         "Tasks you give the agent, and what it did for each one, will be listed here.",
     ),
+    Control(
+        "Control", AlalIcons.Control,
+        "", "",
+    ),
     Voice(
         "Voice", AlalIcons.Voice,
         "No voices installed",

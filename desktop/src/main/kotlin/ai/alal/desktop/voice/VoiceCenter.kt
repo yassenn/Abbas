@@ -188,6 +188,9 @@ class VoiceCenter(
         return ActiveVoice(pack.voice ?: return null, pack.dir, now.settings.speakerId, now.settings.speed)
     }
 
+    /** A recogniser of the chosen pack for another listener (Control), or null when no pack is installed. */
+    fun recognizer(): TurnRecognizer? = newRecognizer()
+
     private fun newRecognizer(): TurnRecognizer? = _state.value.recognition?.let { parts.recognizer(it.dir) }
 
     private fun change(how: (VoiceSettings) -> VoiceSettings) {

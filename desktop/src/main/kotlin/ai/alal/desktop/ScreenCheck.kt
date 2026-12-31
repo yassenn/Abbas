@@ -480,6 +480,9 @@ object ScreenCheck {
                 session.agent.setFilesRead(false)
                 session.agentUi.section = AgentSection.Tasks
 
+                model.destination = Destination.Control
+                shoot(scene, "34-control")
+
                 model.destination = Destination.Voice
                 shoot(scene, "11-voice")
                 session.voice.downloadable().firstOrNull()?.let { pack ->

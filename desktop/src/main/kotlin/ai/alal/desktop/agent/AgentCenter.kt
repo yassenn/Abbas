@@ -165,6 +165,8 @@ data class AgentState(
     /** Why other programs cannot be operated on this computer, or null. Known once computer use is switched on. */
     val computerWhy: String? = null,
     val apps: List<AppChoice> = emptyList(),
+    /** The running task was started in Control: allowed programs are operated without asking, and moving the mouse stops it. */
+    val control: Boolean = false,
 )
 
 /** One installed program on the computer use list. */
@@ -233,7 +235,8 @@ class AgentCenter(
     private val gate = DesktopComputerGate(
         enabled = { _state.value.computerUse },
         allowedIds = { _state.value.apps.filter { it.allowed }.map { it.id }.toSet() },
-        trustedIds = { _state.value.apps.filter { it.allowed && it.trusted }.map { it.id }.toSet() },
+        // In Control the person is watching and can take the mouse at any moment, so every allowed program is operated without asking.
+        trustedIds = { _state.value.let { now -> now.apps.filter { it.allowed && (it.trusted || now.control) }.map { it.id }.toSet() } },
         why = { _state.value.computerWhy },
     )
 
@@ -383,7 +386,28 @@ class AgentCenter(
 
     // Running a task.
 
-    fun start(goal: String) {
+    /** Whether Control could run a command now, in words for the person when it could not. */
+    fun controlProblem(): String? {
+        val now = _state.value
+        return when {
+            desktop == null -> "Control is not available in this copy of Alal."
+            !now.computerUse -> "Switch on “Let the agent use other apps” in Agent > Tools > Permissions, and allow the programs Alal may operate."
+            now.computerWhy != null -> now.computerWhy
+            now.apps.none { it.allowed } -> "No program is allowed yet. Choose the programs Alal may operate in Agent > Tools > Permissions."
+            else -> null
+        }
+    }
+
+    /**
+     * A command given in Control: the same runtime and the same tools, but the programs the
+     * person allowed are operated without a question before each click, and the task stops
+     * the moment the person moves the mouse. Changes to files still wait for a yes.
+     */
+    fun startControl(command: String) = start(command, control = true)
+
+    fun start(goal: String) = start(goal, control = false)
+
+    private fun start(goal: String, control: Boolean) {
         val text = goal.trim()
         val now = _state.value
         if (text.isEmpty() || now.running) return
@@ -395,17 +419,19 @@ class AgentCenter(
                 return
             }
         }
-        val config = AgentConfig(now.maxSteps, now.approvalMode, now.pinnedSkill)
+        val config = if (control) AgentConfig(maxOf(now.maxSteps, CONTROL_STEPS), false, null) else AgentConfig(now.maxSteps, now.approvalMode, now.pinnedSkill)
         synchronized(redirects) { redirects.clear() }
         _state.update {
-            it.copy(goal = text, openTaskId = null, running = true, scheduled = false, steps = emptyList(), pending = null, outcome = null, notice = null, answer = null)
+            it.copy(goal = text, openTaskId = null, running = true, scheduled = false, steps = emptyList(), pending = null, outcome = null, notice = null, answer = null, control = control)
         }
         job = scope.launch {
             ready.await()
-            if (!busy.tryLock()) {
-                _state.update { it.copy(running = false, notice = "A scheduled task is running. Try again when it finishes.") }
+            // The task before may still be finishing its own clean-up: that takes a moment.
+            if (kotlinx.coroutines.withTimeoutOrNull(MODEL_TRIES * MODEL_WAIT_MS) { busy.lock() } == null) {
+                _state.update { it.copy(running = false, control = false, notice = "A scheduled task is running. Try again when it finishes.") }
                 return@launch
             }
+            val watcher = if (control && desktop != null) launch { stopWhenMouseMoves(desktop) } else null
             try {
                 // The task before this one may still be handing the model back: that takes a moment, not a refusal.
                 var ran: Any? = null
@@ -414,13 +440,41 @@ class AgentCenter(
                     if (ran != null) break
                     delay(MODEL_WAIT_MS)
                 }
-                if (ran == null) _state.update { it.copy(running = false, notice = "The model is busy. Try again when it has finished.") }
+                if (ran == null) _state.update { it.copy(running = false, control = false, notice = "The model is busy. Try again when it has finished.") }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _state.update { it.copy(running = false, pending = null, outcome = label("FAILED")) }
+                _state.update { it.copy(running = false, control = false, pending = null, outcome = label("FAILED")) }
             } finally {
+                // The state is left alone here: the next task may already have been started.
+                watcher?.cancel()
                 busy.unlock()
+            }
+        }
+    }
+
+    /** Ends the running task when the pointer leaves the place Alal left it, except while a question waits for the person. */
+    private suspend fun stopWhenMouseMoves(screen: DesktopScreen) {
+        screen.watchPointer()
+        var asking = false
+        while (true) {
+            delay(POINTER_POLL_MS)
+            val now = _state.value
+            if (!now.running) return
+            if (now.pending != null) {
+                // They are reaching for Allow or Don't allow.
+                asking = true
+                continue
+            }
+            if (asking) {
+                asking = false
+                screen.watchPointer()
+                continue
+            }
+            if (screen.pointerMoved()) {
+                _state.update { it.copy(notice = "You moved the mouse, so Alal stopped and the computer is yours.") }
+                stop()
+                return
             }
         }
     }
@@ -467,7 +521,7 @@ class AgentCenter(
                 }
                 _state.update { now ->
                     if (now.openTaskId != taskId) now else now.copy(
-                        running = false, pending = null, outcome = label(status), answer = answer,
+                        running = false, pending = null, outcome = label(status), answer = answer, control = false,
                         steps = now.steps.map { s -> open.firstOrNull { it.index == s.index } ?: s },
                     )
                 }
@@ -754,6 +808,8 @@ class AgentCenter(
     }
 
     companion object {
+        private const val CONTROL_STEPS = 12
+        private const val POINTER_POLL_MS = 250L
         private const val MODEL_TRIES = 15
         private const val MODEL_WAIT_MS = 200L
         const val KEY_FILES_READ = "agent_files_read"

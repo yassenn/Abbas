@@ -158,6 +158,15 @@ private fun Sections(model: AppModel, session: Session, window: Frame?) {
                     },
                 )
                 Destination.Agent -> AgentScreen(session.agent, session.agentUi, pickSkill = { pickSkillFile(window) }, voice = session.voice)
+                Destination.Control -> ControlScreen(
+                    session.control, session.agent, session.voice,
+                    text = session.controlText, onText = { session.controlText = it },
+                    onOpenPermissions = {
+                        session.agentUi.section = AgentSection.Tools
+                        model.destination = Destination.Agent
+                    },
+                    onOpenVoice = { model.destination = Destination.Voice },
+                )
                 Destination.Images -> ImagesScreen(
                     session.images, session.imagesUi,
                     onOpenModels = { model.destination = Destination.Models },

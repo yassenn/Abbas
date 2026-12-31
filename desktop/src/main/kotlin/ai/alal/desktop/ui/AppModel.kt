@@ -18,6 +18,7 @@ import ai.alal.desktop.agent.AgentCenter
 import ai.alal.desktop.agent.AgentModel
 import ai.alal.desktop.agent.ChatAgentModel
 import ai.alal.desktop.agent.DesktopWorkspaceFs
+import ai.alal.desktop.computer.ControlLoop
 import ai.alal.desktop.computer.DesktopScreen
 import ai.alal.desktop.computer.ScreenHelper
 import ai.alal.desktop.chat.ModelState
@@ -69,6 +70,7 @@ class Session(
     val voice: VoiceCenter,
     val images: ImageController,
     val agent: AgentCenter,
+    val control: ControlLoop,
     val downloads: Downloads,
     val cloud: CloudAccounts,
     val online: DesktopOnline,
@@ -188,6 +190,7 @@ class Session(
     }
 
     val agentUi = AgentUi()
+    var controlText by mutableStateOf("")
     val cloudUi = CloudUi()
     val emailUi = EmailUi()
     val imagesUi = ImagesUi()
@@ -320,7 +323,8 @@ class AppModel(
         val mail = MailCenter(
             state.database.mail, MailAccounts(state.database.settings), summaries, chat, scope, onSummary = library::reload,
         )
-        session = Session(settings, chat, library, state.keyKeptIn, voice, images, agent,
+        val control = ControlLoop(scope, agent, voice.speaker, voiceParts.microphone, voice::recognizer, { voice.state.value.canSpeak })
+        session = Session(settings, chat, library, state.keyKeptIn, voice, images, agent, control,
             Downloads(scope, fetch ?: Downloader(Net.gate)::fetch), cloud, online, mail, vault.dir, state.database.settings, scope,
         )
         val explicit = startModel

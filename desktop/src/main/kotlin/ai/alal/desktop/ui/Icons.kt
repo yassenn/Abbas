@@ -102,6 +102,13 @@ object AlalIcons {
         )
     }
 
+    /** A pointer: Alal operating other programs. */
+    val Control: ImageVector by lazy {
+        materialIcon("Control", mirror = false,
+            "M7,2 l12,11.2 l-5.8,0.5 l3.3,7.3 l-2.2,1 l-3.2,-7.4 L7,18.5 V2 Z",
+        )
+    }
+
     val Error: ImageVector by lazy {
         materialIcon("Error", mirror = false,
             "M11,15 h2 v2 h-2 v-2 Z M11,7 h2 v6 h-2 L11,7 Z M11.99,2 C6.47,2,2,6.48,2,12 s4.47,10,9.99,10 C17.52,22,22,17.52,22,12 S17.52,2,11.99,2 Z M12,20 c-4.42,0,-8,-3.58,-8,-8 s3.58,-8,8,-8 s8,3.58,8,8 s-3.58,8,-8,8 Z",

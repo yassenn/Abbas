@@ -152,7 +152,24 @@ class DesktopScreen(
         val window = lastWindow ?: return@withContext false
         val done = ask(what) { put("pid", window.pid); put("title", window.title); fill() } != null
         if (done) delay(settleMs)
+        // A click or a scroll of Alal's own may have moved the pointer: that is not the person taking over.
+        expectedPointer = readPointer()
         done
+    }
+
+    /** Where the pointer was after Alal's last action, or when [watchPointer] was last called. */
+    @Volatile private var expectedPointer: Pair<Int, Int>? = null
+
+    private fun readPointer(): Pair<Int, Int>? = ask("pointer")?.optJSONArray("at")?.let { it.optInt(0) to it.optInt(1) }
+
+    /** Takes where the pointer is now as the place it is expected to stay. */
+    suspend fun watchPointer() = withContext(io) { expectedPointer = readPointer() }
+
+    /** True when the pointer is no longer where Alal left it: the person has taken the mouse. */
+    suspend fun pointerMoved(): Boolean = withContext(io) {
+        val before = expectedPointer ?: return@withContext false
+        val now = readPointer() ?: return@withContext false
+        kotlin.math.abs(now.first - before.first) > POINTER_SLACK || kotlin.math.abs(now.second - before.second) > POINTER_SLACK
     }
 
     override suspend fun tap(id: Int): Boolean = act("click") { put("id", id) }
@@ -175,6 +192,7 @@ class DesktopScreen(
         private const val START_WAIT_MS = 12_000L
         private const val RAISE_WAIT_MS = 4_000L
         private const val POLL_MS = 250L
+        private const val POINTER_SLACK = 24
         private const val READ_TRIES = 6
         private const val READ_WAIT_MS = 400L
 

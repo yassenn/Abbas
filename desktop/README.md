@@ -54,6 +54,11 @@ Everything here is off until it is switched on in the app, under Agent > Tools >
   allowed. It needs an X11 session, `/usr/bin/python3`, and the packages `python3-gi`,
   `gir1.2-atspi-2.0`, `gir1.2-wnck-3.0` and `gir1.2-gtk-3.0` (all part of a standard Ubuntu
   desktop). It cannot work while the screen is locked.
+- **Control**: its own screen. Say or type a command; Alal carries it out in the allowed programs
+  without a question before each click, says what happened and listens again. Moving the mouse
+  stops it at once. Changes to files still wait for a yes. It is Alal's own design, made from
+  what is publicly known of how voice computer-use assistants behave; no other product's code
+  or model is in it, and everything runs on this computer.
 - **Say the task**: on the Agent screen, with a speech recognition pack installed. The result is
   read aloud when a voice is installed.
 

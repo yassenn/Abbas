@@ -250,10 +250,15 @@ class PermissionsTest {
         @Volatile var frontPid = 100L
         @Volatile var frontNames = listOf("org.gnome.Calculator", "gnome-calculator")
         val asked = CopyOnWriteArrayList<JSONObject>()
+        @Volatile var pointer = listOf(100, 100)
+        /** Runs when a click is asked for: a test moves the mouse here, or holds the click. */
+        @Volatile var onClick: () -> Unit = {}
         override fun unavailable() = why
         override fun ask(request: JSONObject): JSONObject? {
             asked += request
             return when (request.getString("do")) {
+                "pointer" -> JSONObject().put("ok", true).put("at", JSONArray(pointer))
+                "click" -> { onClick(); JSONObject().put("ok", true) }
                 "front" -> JSONObject().put("ok", true).put("front", JSONObject().put("pid", frontPid).put("wm", JSONArray(frontNames)).put("title", "Calculator"))
                 "windows" -> JSONObject().put("ok", true).put("windows", JSONArray().put(JSONObject().put("pid", 100).put("wm", JSONArray(listOf("org.gnome.Calculator")))))
                 "snapshot" -> JSONObject().put("ok", true).put(
@@ -397,6 +402,59 @@ class PermissionsTest {
         again.finish()
         assertFalse(backend.asked.any { it.getString("do") == "click" })
         assertTrue(next.seen[2].last().second.contains("always blocked"))
+    }
+
+    @Test
+    fun `in Control an allowed program is operated without asking, and nothing starts before a program is allowed`() {
+        val backend = FakeBackend()
+        val model = FakeModel(call("read_screen", "{}"), call("tap", """{"id":1}"""), "Pressed 7.")
+        val agent = screenCenter(model, backend)
+        assertTrue(agent.controlProblem()!!.contains("Switch on"))
+        agent.setComputerUse(true)
+        waitFor("the programs to be listed") { agent.state.value.apps.size == 3 }
+        assertTrue(agent.controlProblem()!!.contains("No program is allowed"))
+        agent.setAppAllowed(calculator.id, true)
+        assertNull(agent.controlProblem())
+
+        agent.startControl("Press 7 in the calculator")
+        agent.finish()
+        assertEquals("Completed", agent.state.value.outcome)
+        assertEquals(1, backend.asked.count { it.getString("do") == "click" })
+        assertEquals("Pressed 7.", agent.state.value.answer)
+        assertFalse("Control ends with the task", agent.state.value.control)
+        // The same program in an ordinary task still asks: Control did not make it trusted for good.
+        assertFalse(agent.state.value.apps.first { it.id == calculator.id }.trusted)
+    }
+
+    @Test
+    fun `in Control moving the mouse stops Alal, and a change to a file still waits for a yes`() {
+        val backend = FakeBackend()
+        val model = FakeModel(call("read_screen", "{}"), call("tap", """{"id":1}"""), call("tap", """{"id":1}"""), call("tap", """{"id":1}"""), "Done.")
+        val agent = screenCenter(model, backend)
+        agent.setComputerUse(true)
+        waitFor("the programs to be listed") { agent.state.value.apps.size == 3 }
+        agent.setAppAllowed(calculator.id, true)
+        // The person grabs the mouse during the first click; the click is slow enough for that to be seen.
+        backend.onClick = {
+            backend.pointer = listOf(700, 500)
+            backend.onClick = {}
+            Thread.sleep(1500)
+        }
+        agent.startControl("Press 7 three times")
+        agent.finish()
+        assertEquals("Stopped", agent.state.value.outcome)
+        assertTrue(agent.state.value.notice!!.contains("moved the mouse"))
+        assertTrue(backend.asked.count { it.getString("do") == "click" } < 3)
+
+        val writer = FakeModel(call("write_file", """{"path":"Workspace/a.txt","content":"x"}"""), "Written.")
+        val second = screenCenter(writer, backend)
+        waitFor("the saved choices") { second.state.value.apps.any { it.allowed } }
+        second.startControl("Write a file")
+        waitFor("the write to wait for a yes") { second.state.value.pending != null }
+        assertFalse(File(workspace, "a.txt").exists())
+        second.decide(ApprovalDecision.Reject)
+        second.finish()
+        assertFalse(File(workspace, "a.txt").exists())
     }
 
     @Test

@@ -594,6 +594,17 @@ object SelfTest {
                     check(refused.steps.none { it.toolName == "tap" && it.status == ai.alal.app.mcp.AgentStepStatus.DONE }) { "a click happened in a program that was not allowed" }
                     agent.setAppAllowed(program, true)
                     check(agent.state.value.apps.any { it.id == program && it.allowed }) { "$program could not be allowed" }
+                    asked.set(0)
+                    val controlStarted = System.nanoTime()
+                    agent.startControl("Use the Calculator program to work out 9 plus 6: open it, read its window, click the buttons 9, +, 6 and =, read the window again, and tell me the result it shows.")
+                    val controlled = withTimeout(900_000) { agent.state.first { !it.running && (it.outcome != null || it.notice != null) } }
+                    val controlClicks = controlled.steps.count { it.toolName == "tap" && it.status == ai.alal.app.mcp.AgentStepStatus.DONE }
+                    println(
+                        "self-test: Control: ${controlled.outcome?.lowercase()}, $controlClicks click(s), ${asked.get()} question(s) asked, " +
+                            "${"%.1f".format((System.nanoTime() - controlStarted) / 1e9)} s; its answer ${if ("15" in controlled.answer.orEmpty()) "has" else "does NOT have"} the right result",
+                    )
+                    check(controlClicks > 0 && asked.get() == 0) { "Control did not click, or asked before a click" }
+                    agent.newTask()
                     val done = task(
                         "another program, allowed",
                         "Use the Calculator program to work out 7 times 8: open it, read its window, click the buttons 7, ×, 8 and =, read the window again, and tell me the result it shows.",
